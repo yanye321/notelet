@@ -18,7 +18,7 @@ notelet-shell = { path = "crates/shell", default-features = false }
 
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 getrandom = "0.4"
-# GPUI 后端（gpui-fast / gpui-pre）不在这里选，由 notelet-app 的同名 feature 选择。
+# GPUI 后端（gpui-pre / gpui-fast）不在这里选，由 notelet-app 的同名 feature 选择。
 gpui-kit = { version = "=1.0.0", default-features = false, features = [
     "component",
     "assets",

@@ -8,7 +8,9 @@
 #   pwsh -File scripts/m0-ime.ps1 -Exe target/release/notelet.exe -Out target/m0-ime.png
 param(
     [Parameter(Mandatory)] [string]$Exe,
-    [Parameter(Mandatory)] [string]$Out
+    [Parameter(Mandatory)] [string]$Out,
+    # 不切输入法模式，直接输入，检查普通按键的出帧
+    [switch]$Ascii
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,7 +18,6 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace M0 -Name Ime -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -29,17 +30,15 @@ function Key([byte]$vk) {
     Start-Sleep -Milliseconds 80
 }
 
+# 直接从屏幕读像素，不向窗口发任何消息。PrintWindow 会让窗口重绘，掩盖「不出帧」的问题。
 function Shot([IntPtr]$hwnd, [string]$path) {
     $rect = New-Object M0.Ime+RECT
     [void][M0.Ime]::GetWindowRect($hwnd, [ref]$rect)
-    $full = New-Object System.Drawing.Bitmap ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
-    $graphics = [System.Drawing.Graphics]::FromImage($full)
-    $hdc = $graphics.GetHdc()
-    [void][M0.Ime]::PrintWindow($hwnd, $hdc, 2)
-    $graphics.ReleaseHdc($hdc)
-    $crop = $full.Clone((New-Object System.Drawing.Rectangle 0, 0, 900, 250), $full.PixelFormat)
-    $crop.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $graphics.Dispose(); $full.Dispose(); $crop.Dispose()
+    $bitmap = New-Object System.Drawing.Bitmap 900, 250
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Dispose(); $bitmap.Dispose()
 }
 
 [void][M0.Ime]::SetProcessDPIAware()
@@ -58,14 +57,14 @@ if ([M0.Ime]::GetForegroundWindow() -ne $hwnd) {
     throw 'Notelet 窗口没有拿到前台，已中止，避免把按键发给别的窗口'
 }
 
-Key 0x10
+if (-not $Ascii) { Key 0x10 }
 foreach ($ch in 'nihao'.ToCharArray()) { Key ([byte][char]::ToUpper($ch)) }
 Start-Sleep -Milliseconds 400
 Shot $hwnd ($Out.Replace('.png', '-compose.png'))
 Key 0x20
 Start-Sleep -Milliseconds 400
 Shot $hwnd ($Out.Replace('.png', '-commit.png'))
-Key 0x10
+if (-not $Ascii) { Key 0x10 }
 
 $p.Kill()
 Get-Item ($Out.Replace('.png', '-*.png')) | Select-Object FullName, Length

@@ -57,26 +57,11 @@ impl TextEditor {
                 })
                 .default_value(text)
         });
-        // gpui-fast 0.1.23 在 Windows 上有一个出帧问题：输入法组合（WM_IME_COMPOSITION）改动文本后，
-        // 窗口被标记为待重绘却没有唤醒平台出帧，界面要等到下一次别的输入才刷新。
-        // 这里在每次文本变化后、当前事件处理结束时，显式请求下一帧。
-        // TODO(upstream)：上游修复后删除。
-        let subscription =
-            cx.subscribe_in(&state, window, |_, _, event: &InputEvent, window, cx| {
-                if !matches!(event, InputEvent::Change) {
-                    return;
-                }
-
+        let subscription = cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
                 cx.emit(TextEditorEvent::Changed);
-                cx.spawn_in(window, async move |_, cx| {
-                    cx.update(|window, _| {
-                        window.refresh();
-                        window.on_next_frame(|_, _| {});
-                    })
-                    .ok();
-                })
-                .detach();
-            });
+            }
+        });
 
         Self {
             state,

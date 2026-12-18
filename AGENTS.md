@@ -33,7 +33,7 @@ Notelet 是面向开发者与运维的「临时文本工作台」：粘贴、处
 | 维度 | 选型 |
 | --- | --- |
 | 语言 | Rust，2024 edition |
-| UI | GPUI Kit 1.x（gpui-base + gpui-component）：Rust 原生、GPU 绘制、无 WebView；GPUI 后端用 `gpui-fast`（M0 选定，`gpui-pre` 保留为退路） |
+| UI | GPUI Kit 1.x（gpui-base + gpui-component）：Rust 原生、GPU 绘制、无 WebView；GPUI 后端用 `gpui-pre`（M0 选定；`gpui-fast` 因 Windows 上输入后不刷新暂不可用） |
 | 持久化 | `session.json`（元数据）+ `drafts/<id>.txt`（正文），原子写（`notelet-core::fileio`） |
 | 构建 | cargo workspace，`resolver = "3"` |
 | 质量 | rustfmt、clippy、cargo test |

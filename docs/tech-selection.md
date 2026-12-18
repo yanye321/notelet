@@ -36,14 +36,12 @@ gpui-kit 通过 feature 选择 GPUI 后端，应用代码的导入路径不变�
 
 性能是本项目的首要指标，M0 两个后端都跑了一遍验证门。
 
-**结论（Windows，2026-12-18）：选用 `gpui-fast`**，数据见 [M0 验证报告](./m0-report.md)：
+**结论（Windows，2026-12-18）：选用 `gpui-pre`**，数据见 [M0 验证报告](./m0-report.md)：
 
-- gpui-pre 的 Windows 后端在空闲时仍每个刷新周期唤醒一次并让窗口重绘，空闲 CPU 约 0.03 %；gpui-fast 按需唤醒，空闲 CPU 约 0.003 %，失焦时为 0。
-- 冷启动首帧 gpui-fast 104 ms，gpui-pre 245 ms。
-- 其余指标两者相当。
+- gpui-fast 的冷启动（约 100 ms 对 250 ms）和空闲 CPU 更好，但 0.1.23 在 Windows 上输入后不刷新，要拖动窗口才显示，属于红线问题，暂不可用。
+- gpui-pre 输入流畅，冷启动在通过线内。它的 Windows 后端空闲时仍每个刷新周期唤醒一次，实测 CPU 已到测量精度，记为已知偏差，M1 结束前评估是否打补丁。
 
-`gpui-pre` 保留为 `notelet-app` 的 feature，作为退路。macOS 数据待补。feature 是叠加的：依赖图里任何一处开了 `gpui-pre`，它都会被编译进来，所以要确认依赖图里只剩一个后端（`cargo tree -i gpui -p notelet-app` 应报告找不到 `gpui` 包）。
-
+`gpui-fast` 保留为 `notelet-app` 的 feature，上游修复后重测。macOS 数据待补。feature 是叠加的：依赖图里任何一处开了 `gpui-pre`，它都会被编译进来；用 gpui-fast 对比时要确认依赖图里只剩一个后端（`cargo tree -i gpui -p notelet-app --no-default-features --features gpui-fast` 应报告找不到 `gpui` 包）。
 ## 4. 接入方式
 
 - **只直接依赖 `gpui-kit`**，不在 `Cargo.toml` 里单独列 gpui、gpui-base、gpui-component。
