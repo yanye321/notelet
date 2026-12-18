@@ -14,7 +14,7 @@ macOS 部分待补，统一在 Windows 之后处理。
 | 依赖 | gpui-kit 1.0.0；`gpui-pre` = gpui 0.3.0，`gpui-fast` = gpui-fast 0.1.23 |
 | 构建 | release，`lto = "thin"`、`codegen-units = 1`、`strip = true`；对比时 `opt-level` 见第 4 节 |
 
-测量脚本：`scripts/m0-data.ps1` 生成样例，`scripts/m0-bench.ps1` 测量，`scripts/m0-shot.ps1` 截图。口径见[路线图](./roadmap.md)第 3 节。
+测量脚本：`scripts/m0-data.ps1` 生成样例，`scripts/m0-bench.ps1` 测量，`scripts/m0-shot.ps1` 截图，`scripts/m0-ime.ps1` 检查输入法组合时的出帧。口径见[路线图](./roadmap.md)第 3 节。
 
 样例文件：
 
@@ -84,6 +84,11 @@ macOS 部分待补，统一在 Windows 之后处理。
 
 ## 6. 需要人工确认（Windows）
 
+人工试用中发现并已修复的问题：
+
+- **gpui-fast 输入法组合不刷新**：微软拼音中文模式下打字，组合中的拼音不显示，界面要等到下一次别的输入才刷新，看起来像卡住。gpui-pre 无此问题。原因在 gpui-fast 0.1.23 的 Windows 后端：`WM_IME_COMPOSITION` 改动文本后窗口被标记为待重绘，但没有唤醒平台出帧（只在「由干净变脏」时唤醒一次）。`notelet-shell` 的编辑器在每次文本变化后显式请求下一帧作为绕过，用 `scripts/m0-ime.ps1` 复现并验证（切到中文模式输入 `nihao`，组合串立即显示）。需要向上游报告，修复后删除绕过代码。
+
+仍需人工确认：
 - 中文输入法：微软拼音在编辑器中组合输入，候选框跟随光标。
 - 多光标与列选择：`Alt` + 点击添加光标、`Alt` + 拖动列选择、`Ctrl` + `Alt` + `↑` / `↓` 在上方 / 下方添加光标，以及选中所有相同词。
 - 前台窗口下滚动三份大文本的手感。
@@ -104,6 +109,7 @@ macOS 部分待补，统一在 Windows 之后处理。
 - **单行超长的绘制耗时**：10 MB 单行每帧约 6 ms（`opt-level = 3`），够用，但比多行文本高一个数量级。大文件模式下同时关闭软换行。
 - **编辑器的行数说明**：`EditorState::new` 的文档注释写的是「约 5 万行」，实测 132 万行仍可打开和滚动。
 - **多选区撤销**：见第 5 节，需要上游公开多范围替换接口。
+- **gpui-fast 的出帧唤醒**：见第 6 节。gpui-fast 比 gpui-pre 新，类似的「不刷新」问题可能还有别的触发路径，M1 试用中遇到即记录；严重时退回 gpui-pre。
 
 ## 8. 结论
 
@@ -112,4 +118,4 @@ Windows 上的验证门除需要人工确认的项目外全部通过，继续使
 - GPUI 后端选 **gpui-fast**，gpui-pre 保留为 feature；
 - release 用 **`opt-level = 3`**；
 - 大文件模式在 M1 实现：超过阈值关闭 tree-sitter 高亮与软换行；
-- 向上游提需求：公开多范围替换（一步撤销）。
+- 向上游提需求：公开多范围替换（一步撤销）；报告 gpui-fast 输入法组合后不出帧的问题。
