@@ -41,6 +41,16 @@ gpui-kit 通过 feature 选择 GPUI 后端，应用代码的导入路径不变�
 - gpui-fast 的冷启动（约 100 ms 对 250 ms）和空闲 CPU 更好，但 0.1.23 在 Windows 上输入后不刷新，要拖动窗口才显示，属于红线问题，暂不可用。
 - gpui-pre 输入流畅，冷启动在通过线内。它的 Windows 后端空闲时仍每个刷新周期唤醒一次，实测 CPU 已到测量精度，记为已知偏差，M1 结束前评估是否打补丁。
 
+**两者的关系**：都是 GPUI 的实现，gpui-kit 通过 feature 在两者之间切换，应用代码不变。gpui-pre 是 Zed 官方 GPUI 发布到 crates.io 的快照，Zed 自己在用，最成熟。gpui-fast 是 Longbridge 从 GPUI 分出的分支，改了渲染与布局（保留式渲染），Windows 上改为按需出帧，2026-10 才首发，版本 0.1.x。
+
+**切回 gpui-fast 的条件**，三条同时满足才切，不因 issue 关闭就切：
+
+1. 修复已随 gpui-fast 新版本发布，不只是合进主分支（[gpui-kit#4880](https://github.com/longbridge/gpui-kit/issues/4880)）。
+2. Windows 与 macOS 都重跑 M0 验证门；输入法与普通打字必须人工确认，自动截图不可信（见 [M0 验证报告](./m0-report.md)第 6 节）。
+3. macOS 上空闲 CPU 不比 gpui-pre 差。上游 [gpui-kit#4754](https://github.com/longbridge/gpui-kit/issues/4754)：macOS 上 gpui-fast 的空闲窗口仍按刷新率出帧，约 1.5–2 % CPU，gpui-pre 约 0.1 %。
+
+切回的收益在 Windows：冷启动首帧约 100 ms 对 250 ms，空闲不再按刷新率唤醒。后者也可以给 gpui-pre 打补丁解决，所以不急于切回。切换只需改 `crates/app/Cargo.toml` 的默认 feature 并重跑性能基线；每次升级 gpui-kit 时顺带用 gpui-fast 测一遍。
+
 `gpui-fast` 保留为 `notelet-app` 的 feature，上游修复后重测。macOS 数据待补。feature 是叠加的：依赖图里任何一处开了 `gpui-pre`，它都会被编译进来；用 gpui-fast 对比时要确认依赖图里只剩一个后端（`cargo tree -i gpui -p notelet-app --no-default-features --features gpui-fast` 应报告找不到 `gpui` 包）。
 ## 4. 接入方式
 
