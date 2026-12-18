@@ -22,6 +22,7 @@
     "camel_case": "转为 camelCase"
   },
   "error": {
-    "invalid_input": "输入无法处理"
+    "invalid_input": "输入无法处理",
+    "random_unavailable": "系统随机数源不可用"
   }
 }

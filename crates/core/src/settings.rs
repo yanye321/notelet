@@ -2,8 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::i18n;
-
 /// 主题。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -19,7 +17,7 @@ pub enum Theme {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "snake_case")]
 pub struct Settings {
-    /// 界面语言：`zh-CN` 或 `en-US`。
+    /// 界面语言：`zh-CN` 或 `en-US`；为空表示跟随系统，由 [`crate::i18n::resolve`] 决定实际语言。
     pub locale: String,
     pub theme: Theme,
     /// 等宽字体；留空使用系统默认。
@@ -39,7 +37,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            locale: i18n::DEFAULT_LOCALE.to_string(),
+            locale: String::new(),
             theme: Theme::System,
             font_family: String::new(),
             font_size: 14.0,
@@ -72,7 +70,7 @@ mod tests {
     fn empty_json_gives_defaults() {
         let settings = Settings::from_json("{}").expect("deserialize");
         assert_eq!(settings, Settings::default());
-        assert_eq!(settings.locale, "zh-CN");
+        assert!(settings.locale.is_empty(), "默认跟随系统语言");
         assert_eq!(settings.theme, Theme::System);
         assert_eq!(settings.autosave_ms, 500);
     }

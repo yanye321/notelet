@@ -1,11 +1,11 @@
 //! 行级算子：去重、排序、反转、删除空行、去除首尾空白。行结构保持不变。
 
-use super::{OpOutput, OpResult, OpScope, TextOp, join_lines, split_lines};
+use super::{OpInput, OpOutput, OpResult, OpScope, TextOp, join_lines, split_lines};
 
-/// 对输入的每一行做转换，输出全选。
+/// 对输入的每一行做转换，输出选中全部新文本。
 fn transform(input: &str, f: impl FnOnce(Vec<&str>) -> Vec<String>) -> OpResult {
     let (lines, trailing) = split_lines(input);
-    Ok(OpOutput::replaced(join_lines(&f(lines), trailing)))
+    Ok(OpOutput::replace(join_lines(&f(lines), trailing)))
 }
 
 /// 去重：保留首次出现的行，顺序不变。
@@ -24,8 +24,8 @@ impl TextOp for DedupeLines {
         OpScope::Document
     }
 
-    fn apply(&self, input: &str) -> OpResult {
-        transform(input, |lines| {
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        transform(input.text, |lines| {
             let mut seen = std::collections::HashSet::new();
             lines
                 .into_iter()
@@ -52,8 +52,8 @@ impl TextOp for SortLines {
         OpScope::Document
     }
 
-    fn apply(&self, input: &str) -> OpResult {
-        transform(input, |mut lines| {
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        transform(input.text, |mut lines| {
             lines.sort_unstable();
             lines.into_iter().map(str::to_owned).collect()
         })
@@ -76,8 +76,8 @@ impl TextOp for ReverseLines {
         OpScope::Document
     }
 
-    fn apply(&self, input: &str) -> OpResult {
-        transform(input, |lines| {
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        transform(input.text, |lines| {
             lines.into_iter().rev().map(str::to_owned).collect()
         })
     }
@@ -99,8 +99,8 @@ impl TextOp for RemoveEmptyLines {
         OpScope::Document
     }
 
-    fn apply(&self, input: &str) -> OpResult {
-        transform(input, |lines| {
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        transform(input.text, |lines| {
             lines
                 .into_iter()
                 .filter(|line| !line.trim().is_empty())
@@ -126,8 +126,8 @@ impl TextOp for TrimLines {
         OpScope::Line
     }
 
-    fn apply(&self, input: &str) -> OpResult {
-        transform(input, |lines| {
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        transform(input.text, |lines| {
             lines.iter().map(|line| line.trim().to_owned()).collect()
         })
     }
@@ -135,15 +135,8 @@ impl TextOp for TrimLines {
 
 #[cfg(test)]
 mod tests {
-    use super::{DedupeLines, RemoveEmptyLines, ReverseLines, SortLines, TextOp, TrimLines};
-    use crate::textops::{ReplaceMode, registry};
-
-    fn run(op: &dyn TextOp, input: &str) -> String {
-        let out = op.apply(input).expect("op must succeed");
-        assert_eq!(out.selection, Some(0..out.text.len()));
-        assert_eq!(out.mode, ReplaceMode::ReplaceSelection);
-        out.text
-    }
+    use super::{DedupeLines, RemoveEmptyLines, ReverseLines, SortLines, TrimLines};
+    use crate::textops::testing::replace_text as run;
 
     #[test]
     fn dedupe_keeps_first_occurrence_order() {
@@ -174,12 +167,5 @@ mod tests {
     #[test]
     fn crlf_input_is_normalized() {
         assert_eq!(run(&SortLines, "b\r\na\r\n"), "a\nb\n");
-    }
-
-    #[test]
-    fn registry_ids_are_unique() {
-        let ids: Vec<_> = registry().iter().map(|op| op.id()).collect();
-        let unique: std::collections::HashSet<_> = ids.iter().collect();
-        assert_eq!(ids.len(), unique.len());
     }
 }

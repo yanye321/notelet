@@ -1,15 +1,21 @@
 //! 标签 / 草稿 / 会话模型。草稿是第一等公民：内容、光标与滚动位置都要能原样恢复。
 //!
+//! `session.json` 只存元数据；正文由编辑器控件持有，落盘为 `drafts/<id>.txt`，见 [`Tab::draft_file_name`]。
 //! 格式变更必须向后兼容：新增字段加 `#[serde(default)]`，需要迁移时递增 [`SESSION_VERSION`]。
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::fileio::LineEnding;
+
 /// 会话文件格式版本。
 pub const SESSION_VERSION: u32 = 1;
+
+/// 「最近关闭」的保留天数，超过后在启动时清理。
+pub const RECENTLY_CLOSED_DAYS: i64 = 7;
 
 fn default_language() -> String {
     "plain".to_string()
@@ -31,10 +37,14 @@ pub enum TabKind {
         path: PathBuf,
         #[serde(default)]
         dirty: bool,
+        /// 文件原有的换行符，保存时还原。
+        #[serde(default)]
+        line_ending: LineEnding,
     },
 }
 
 /// 一个光标：锚点到偏移量是选区，二者相等时是单个光标。多光标即多个 `CaretState`。
+/// 偏移量是 UTF-8 字节偏移，与编辑器控件一致。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaretState {
     pub anchor: usize,
@@ -56,24 +66,25 @@ impl CaretState {
     }
 }
 
-/// 滚动位置，单位由 UI 层定义并解释。
+/// 滚动位置。纵向存首个可见行而不是像素，改字号后仍能对上。
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Scroll {
+    /// 首个可见行，从 0 开始。
+    pub top_line: usize,
+    /// 水平滚动，像素。
     pub x: f32,
-    pub y: f32,
 }
 
-/// 一个标签：草稿或文件，连同它的视图状态。
+/// 一个标签：草稿或文件，连同它的视图状态。正文不在这里，见 [`Tab::draft_file_name`]。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tab {
     pub id: Uuid,
     /// 显示名：首行截断或文件名；为空时由 UI 层显示「未命名」。
+    #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub kind: TabKind,
-    /// 落盘时的内容快照；编辑中的文本由编辑器控件持有。
-    #[serde(default)]
-    pub content: String,
     /// 语言标识，如 `json`、`sql`、`markdown`；默认 `plain`。
     #[serde(default = "default_language")]
     pub language: String,
@@ -98,7 +109,6 @@ impl Tab {
             id: Uuid::new_v4(),
             title: String::new(),
             kind: TabKind::Draft,
-            content: String::new(),
             language: default_language(),
             carets: vec![CaretState::at(0)],
             scroll: Scroll::default(),
@@ -120,6 +130,18 @@ impl Tab {
             TabKind::File { path, .. } => Some(path.as_path()),
         }
     }
+
+    /// 正文在 `drafts/` 目录下的文件名。
+    pub fn draft_file_name(&self) -> String {
+        format!("{}.txt", self.id)
+    }
+}
+
+/// 「最近关闭」里的一项。草稿文件保留到被清理为止。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClosedTab {
+    pub tab: Tab,
+    pub closed_at: DateTime<Utc>,
 }
 
 /// 窗口位置与大小；`x` / `y` 为 `None` 时由系统决定。
@@ -147,15 +169,18 @@ impl Default for WindowState {
     }
 }
 
-/// 一次会话：打开的标签、活动标签与窗口状态。启动时整体恢复。
+/// 一次会话：打开的标签、活动标签、最近关闭与窗口状态。启动时整体恢复。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Session {
     #[serde(default = "default_version")]
     pub version: u32,
     #[serde(default)]
     pub tabs: Vec<Tab>,
+    /// 活动标签的 id。用 id 而不是下标，重排与关闭标签时不会错位。
     #[serde(default)]
-    pub active: usize,
+    pub active: Option<Uuid>,
+    #[serde(default)]
+    pub recently_closed: Vec<ClosedTab>,
     #[serde(default)]
     pub window: WindowState,
 }
@@ -176,7 +201,8 @@ impl Session {
         let mut session = Self {
             version: SESSION_VERSION,
             tabs: Vec::new(),
-            active: 0,
+            active: None,
+            recently_closed: Vec::new(),
             window: WindowState::default(),
         };
         session.push_draft();
@@ -184,11 +210,13 @@ impl Session {
     }
 
     pub fn active_tab(&self) -> Option<&Tab> {
-        self.tabs.get(self.active)
+        let id = self.active?;
+        self.tabs.iter().find(|tab| tab.id == id)
     }
 
     pub fn active_tab_mut(&mut self) -> Option<&mut Tab> {
-        self.tabs.get_mut(self.active)
+        let id = self.active?;
+        self.tabs.iter_mut().find(|tab| tab.id == id)
     }
 
     /// 追加一个草稿标签并激活，返回它的 id。
@@ -196,23 +224,53 @@ impl Session {
         let tab = Tab::new_draft();
         let id = tab.id;
         self.tabs.push(tab);
-        self.active = self.tabs.len() - 1;
+        self.active = Some(id);
         id
     }
 
-    /// 关闭标签并返回它。活动标签落在相邻位置；关掉最后一个标签时自动新建草稿。
-    pub fn close_tab(&mut self, id: Uuid) -> Option<Tab> {
-        let index = self.tabs.iter().position(|tab| tab.id == id)?;
-        let removed = self.tabs.remove(index);
+    /// 关闭标签，把它移入「最近关闭」。关闭活动标签时激活同一位置的下一个标签，
+    /// 没有下一个时激活上一个；关掉最后一个标签时自动新建草稿。标签不存在时返回 `false`。
+    pub fn close_tab(&mut self, id: Uuid, closed_at: DateTime<Utc>) -> bool {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return false;
+        };
+
+        let tab = self.tabs.remove(index);
+        self.recently_closed.push(ClosedTab { tab, closed_at });
 
         if self.tabs.is_empty() {
             self.push_draft();
-        } else if index < self.active {
-            self.active -= 1;
-        } else {
-            self.active = self.active.min(self.tabs.len() - 1);
+        } else if self.active == Some(id) {
+            let next = index.min(self.tabs.len() - 1);
+            self.active = Some(self.tabs[next].id);
         }
-        Some(removed)
+        true
+    }
+
+    /// 清理超过 [`RECENTLY_CLOSED_DAYS`] 的「最近关闭」，返回其 id，调用方据此删除草稿文件。
+    pub fn purge_closed(&mut self, now: DateTime<Utc>) -> Vec<Uuid> {
+        let cutoff = now - TimeDelta::days(RECENTLY_CLOSED_DAYS);
+        let mut purged = Vec::new();
+        self.recently_closed.retain(|closed| {
+            let keep = closed.closed_at > cutoff;
+            if !keep {
+                purged.push(closed.tab.id);
+            }
+            keep
+        });
+        purged
+    }
+
+    /// 保证会话可用：至少有一个标签，且活动标签存在。
+    pub fn ensure_valid(&mut self) {
+        if self.tabs.is_empty() {
+            self.push_draft();
+            return;
+        }
+
+        if self.active_tab().is_none() {
+            self.active = Some(self.tabs[0].id);
+        }
     }
 
     /// 序列化为 JSON 文本。
@@ -220,96 +278,145 @@ impl Session {
         serde_json::to_string(self)
     }
 
-    /// 从 JSON 文本恢复；缺失字段取默认值。
+    /// 从 JSON 文本恢复；缺失字段取默认值，并保证会话可用（见 [`Session::ensure_valid`]）。
     pub fn from_json(json: &str) -> serde_json::Result<Self> {
-        serde_json::from_str(json)
+        let mut session: Self = serde_json::from_str(json)?;
+        session.ensure_valid();
+        Ok(session)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CaretState, SESSION_VERSION, Session, Tab, TabKind};
+    use chrono::{TimeDelta, Utc};
+
+    use super::{CaretState, SESSION_VERSION, Scroll, Session, Tab, TabKind};
+    use crate::fileio::LineEnding;
+
+    fn active_id(session: &Session) -> uuid::Uuid {
+        session.active_tab().expect("active tab").id
+    }
 
     #[test]
     fn new_session_has_one_draft() {
         let session = Session::new_empty();
         assert_eq!(session.tabs.len(), 1);
-        assert_eq!(session.active, 0);
-        assert!(matches!(session.active_tab().unwrap().kind, TabKind::Draft));
+        assert_eq!(session.active, Some(session.tabs[0].id));
+        assert!(matches!(session.tabs[0].kind, TabKind::Draft));
     }
 
     #[test]
     fn close_active_tab_moves_to_neighbor() {
         let mut session = Session::new_empty();
+        let first = active_id(&session);
         let second = session.push_draft();
         let third = session.push_draft();
-        assert_eq!(session.active_tab().unwrap().id, third);
 
-        session.close_tab(third);
-        assert_eq!(session.active_tab().unwrap().id, second);
+        // 关闭中间的活动标签：激活同一位置的下一个。
+        session.active = Some(second);
+        assert!(session.close_tab(second, Utc::now()));
+        assert_eq!(active_id(&session), third);
 
-        session.close_tab(second);
-        assert_eq!(session.active, 0);
+        // 关闭末尾的活动标签：激活上一个。
+        assert!(session.close_tab(third, Utc::now()));
+        assert_eq!(active_id(&session), first);
+
+        // 关掉最后一个：自动新建草稿。
+        assert!(session.close_tab(first, Utc::now()));
         assert_eq!(session.tabs.len(), 1);
+        assert_ne!(active_id(&session), first);
+        assert_eq!(session.recently_closed.len(), 3);
     }
 
     #[test]
     fn close_inactive_tab_keeps_active() {
         let mut session = Session::new_empty();
-        let first = session.active_tab().unwrap().id;
-        let _second = session.push_draft();
-        let third = session.push_draft();
+        let first = active_id(&session);
+        let third = {
+            session.push_draft();
+            session.push_draft()
+        };
 
-        // 关掉活动标签之前的标签：活动标签不变，索引前移。
-        session.close_tab(first);
-        assert_eq!(session.active, 1);
-        assert_eq!(session.active_tab().unwrap().id, third);
-
-        let fourth = session.push_draft();
-        assert_eq!(session.active, 2);
-        session.close_tab(third);
-        assert_eq!(session.active, 1);
-        assert_eq!(session.active_tab().unwrap().id, fourth);
+        assert!(session.close_tab(first, Utc::now()));
+        assert_eq!(active_id(&session), third);
         assert_eq!(session.tabs.len(), 2);
     }
 
     #[test]
     fn close_unknown_tab_is_noop() {
         let mut session = Session::new_empty();
-        assert!(session.close_tab(uuid::Uuid::new_v4()).is_none());
+        assert!(!session.close_tab(uuid::Uuid::new_v4(), Utc::now()));
         assert_eq!(session.tabs.len(), 1);
+        assert!(session.recently_closed.is_empty());
+    }
+
+    #[test]
+    fn purge_drops_only_expired_closed_tabs() {
+        let now = Utc::now();
+        let mut session = Session::new_empty();
+        let old = session.push_draft();
+        let recent = session.push_draft();
+        session.close_tab(old, now - TimeDelta::days(8));
+        session.close_tab(recent, now - TimeDelta::days(1));
+
+        assert_eq!(session.purge_closed(now), vec![old]);
+        assert_eq!(session.recently_closed.len(), 1);
+        assert_eq!(session.recently_closed[0].tab.id, recent);
     }
 
     #[test]
     fn json_round_trip_keeps_view_state() {
         let mut session = Session::new_empty();
-        let tab = session.active_tab_mut().unwrap();
-        tab.content = "select 1;\n".into();
+        let tab = session.active_tab_mut().expect("active tab");
         tab.language = "sql".into();
         tab.carets = vec![CaretState {
             anchor: 0,
             offset: 9,
         }];
+        tab.scroll = Scroll {
+            top_line: 42,
+            x: 0.0,
+        };
+        tab.kind = TabKind::File {
+            path: "a.sql".into(),
+            dirty: true,
+            line_ending: LineEnding::CrLf,
+        };
         tab.touch();
 
         let json = session.to_json().expect("serialize");
-        let restored: Session = Session::from_json(&json).expect("deserialize");
+        let restored = Session::from_json(&json).expect("deserialize");
         assert_eq!(restored, session);
         assert!(json.contains(&format!("\"version\":{SESSION_VERSION}")));
     }
 
     #[test]
     fn missing_fields_fall_back_to_defaults() {
-        let restored: Session = Session::from_json("{}").expect("deserialize");
+        let restored = Session::from_json("{}").expect("deserialize");
         assert_eq!(restored.version, SESSION_VERSION);
-        assert!(restored.tabs.is_empty());
+        assert_eq!(restored.tabs.len(), 1, "空会话补一个草稿");
+        assert_eq!(restored.active, Some(restored.tabs[0].id));
 
-        // `id` 和 `title` 是必填字段，其余字段缺失时取默认值。
-        let tab: Tab =
-            serde_json::from_str(r#"{"id":"00000000-0000-0000-0000-000000000001","title":""}"#)
-                .expect("deserialize tab");
+        // 只有 `id` 是必填字段。
+        let tab: Tab = serde_json::from_str(r#"{"id":"00000000-0000-0000-0000-000000000001"}"#)
+            .expect("deserialize tab");
         assert!(matches!(tab.kind, TabKind::Draft));
         assert_eq!(tab.language, "plain");
-        assert_eq!(tab.carets.len(), 0);
+        assert!(tab.carets.is_empty());
+        assert_eq!(
+            tab.draft_file_name(),
+            "00000000-0000-0000-0000-000000000001.txt"
+        );
+    }
+
+    #[test]
+    fn dangling_active_falls_back_to_first_tab() {
+        let mut session = Session::new_empty();
+        session.push_draft();
+        session.active = Some(uuid::Uuid::new_v4());
+        let json = session.to_json().expect("serialize");
+
+        let restored = Session::from_json(&json).expect("deserialize");
+        assert_eq!(restored.active, Some(restored.tabs[0].id));
     }
 }

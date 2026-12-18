@@ -1,12 +1,12 @@
 //! 大小写算子：整词大写 / 小写，以及 snake_case、kebab-case、camelCase。行结构保持不变。
 
-use super::{OpOutput, OpResult, OpScope, TextOp, join_lines, split_lines};
+use super::{OpInput, OpOutput, OpResult, OpScope, TextOp, join_lines, split_lines};
 
-/// 对输入逐行做转换，行结构不变，输出全选。
+/// 对输入逐行做转换，行结构不变，输出选中全部新文本。
 fn per_line(input: &str, f: impl Fn(&str) -> String) -> OpResult {
     let (lines, trailing) = split_lines(input);
     let out: Vec<String> = lines.iter().map(|line| f(line)).collect();
-    Ok(OpOutput::replaced(join_lines(&out, trailing)))
+    Ok(OpOutput::replace(join_lines(&out, trailing)))
 }
 
 /// 把一行切成单词。边界：非字母数字字符、小写后接大写、连续大写后接「大写 + 小写」。
@@ -88,8 +88,8 @@ macro_rules! case_op {
                 OpScope::Selection
             }
 
-            fn apply(&self, input: &str) -> OpResult {
-                per_line(input, $f)
+            fn apply(&self, input: OpInput<'_>) -> OpResult {
+                per_line(input.text, $f)
             }
         }
     };
@@ -111,11 +111,8 @@ case_op!(CamelCase, "camel_case", "op.camel_case", camel);
 
 #[cfg(test)]
 mod tests {
-    use super::{CamelCase, KebabCase, LowerCase, SnakeCase, TextOp, UpperCase};
-
-    fn run(op: &dyn TextOp, input: &str) -> String {
-        op.apply(input).expect("op must succeed").text
-    }
+    use super::{CamelCase, KebabCase, LowerCase, SnakeCase, UpperCase};
+    use crate::textops::testing::replace_text as run;
 
     #[test]
     fn upper_and_lower_keep_line_structure() {

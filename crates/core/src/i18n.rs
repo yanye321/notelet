@@ -9,11 +9,11 @@ use serde_json::Value;
 const ZH_CN: &str = include_str!("../locales/zh-CN.json");
 const EN_US: &str = include_str!("../locales/en-US.json");
 
-/// 默认语言。
-pub const DEFAULT_LOCALE: &str = "zh-CN";
-
 /// 支持的语言，顺序即设置界面里的顺序。
 pub const SUPPORTED: [&str; 2] = ["zh-CN", "en-US"];
+
+/// 系统语言也无法识别时使用的语言。
+pub const FALLBACK_LOCALE: &str = "en-US";
 
 fn parse(raw: &'static str) -> Value {
     // 词条随二进制编译进来，解析失败只可能是开发期错误。
@@ -36,8 +36,27 @@ pub fn normalize(locale: &str) -> &'static str {
     if lower == "zh" || lower.starts_with("zh-") {
         "zh-CN"
     } else {
-        "en-US"
+        FALLBACK_LOCALE
     }
+}
+
+/// 决定界面语言。`setting` 是设置里的 `locale`，为空表示跟随系统；
+/// `system` 是启动时读到的系统语言，读不到时为 `None`。
+pub fn resolve(setting: &str, system: Option<&str>) -> &'static str {
+    if !setting.is_empty() {
+        return normalize(setting);
+    }
+
+    system.map_or(FALLBACK_LOCALE, normalize)
+}
+
+/// 查找词条并替换插值参数：词条中的 `{name}` 替换为 `args` 中同名参数的值。
+pub fn t_args(locale: &str, key: &str, args: &[(&str, String)]) -> String {
+    let mut text = t(locale, key);
+    for (name, value) in args {
+        text = text.replace(&format!("{{{name}}}"), value);
+    }
+    text
 }
 
 /// 查找词条。当前语言缺失时回退英文，再缺失时返回键名本身。
@@ -82,7 +101,7 @@ fn keys(value: &Value, prefix: &str, out: &mut std::collections::BTreeSet<String
 
 #[cfg(test)]
 mod tests {
-    use super::{en_us, keys, normalize, t, zh_cn};
+    use super::{en_us, keys, normalize, resolve, t, t_args, zh_cn};
     use crate::textops::registry;
     use std::collections::BTreeSet;
 
@@ -129,5 +148,34 @@ mod tests {
         assert_eq!(t("zh-CN", "does.not.exist"), "does.not.exist");
         assert_eq!(t("zh-CN", "app.name"), "Notelet");
         assert_ne!(t("zh-CN", "op.dedupe_lines"), t("en-US", "op.dedupe_lines"));
+    }
+
+    #[test]
+    fn empty_setting_follows_system() {
+        assert_eq!(resolve("", Some("zh-Hans-CN")), "zh-CN");
+        assert_eq!(resolve("", Some("de-DE")), "en-US");
+        assert_eq!(resolve("", None), "en-US");
+        assert_eq!(resolve("en-US", Some("zh-CN")), "en-US");
+        assert_eq!(resolve("zh-CN", Some("en-US")), "zh-CN");
+    }
+
+    #[test]
+    fn args_replace_placeholders() {
+        // 缺失的键原样返回，借此验证占位符替换。
+        let text = t_args(
+            "en-US",
+            "line {line}, column {column}",
+            &[("line", "3".to_string()), ("column", "14".to_string())],
+        );
+        assert_eq!(text, "line 3, column 14");
+    }
+
+    #[test]
+    fn error_keys_exist_in_both_locales() {
+        for key in ["error.invalid_input", "error.random_unavailable"] {
+            for locale in super::SUPPORTED {
+                assert_ne!(t(locale, key), key, "{key} lacks {locale}");
+            }
+        }
     }
 }

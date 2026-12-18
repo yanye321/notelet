@@ -22,6 +22,7 @@
     "camel_case": "toCamelCase"
   },
   "error": {
-    "invalid_input": "The input could not be processed"
+    "invalid_input": "The input could not be processed",
+    "random_unavailable": "The system random number source is unavailable"
   }
 }

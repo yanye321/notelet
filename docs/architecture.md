@@ -64,7 +64,7 @@ struct Session {
 }
 
 struct Tab {
-    id: Uuid,                     // 正文存在 drafts/<id>.txt
+    id: Uuid,                     // 正文存在 drafts/<id>.txt，见 Tab::draft_file_name
     title: String,                // 首行截断，或文件名
     kind: TabKind,
     language: String,             // 自动识别或手动指定
@@ -77,7 +77,7 @@ struct Tab {
 
 enum TabKind {
     Draft,
-    File { path: PathBuf, dirty: bool, line_ending: LineEnding }, // LineEnding: Lf | CrLf
+    File { path: PathBuf, dirty: bool, line_ending: LineEnding }, // LineEnding: Lf | CrLf，定义在 fileio
 }
 
 struct Scroll {
@@ -114,6 +114,12 @@ struct OpInput<'a> {
     text: &'a str,               // 按 scope 取到的文本；Cursor 为空串
     params: &'a OpParams,        // 算子参数：排序方向、随机串长度等，带默认值
     env: &'a dyn OpEnv,          // 当前时间、本地时区、随机源；测试时替换为固定值
+}
+
+trait OpEnv {                    // 生产环境用 SystemEnv
+    fn now(&self) -> DateTime<Utc>;
+    fn local_offset(&self) -> FixedOffset;
+    fn fill_random(&self, buf: &mut [u8]) -> Result<(), OpError>;
 }
 
 enum OpOutput {
