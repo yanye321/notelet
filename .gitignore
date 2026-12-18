@@ -5,6 +5,7 @@
 .DS_Store
 Thumbs.db
 .idea/
+.openidea/
 .vscode/*
 !.vscode/extensions.json
 *.suo
@@ -19,3 +20,6 @@ Thumbs.db
 # 本地 AI 工具配置：留在本机用，不进版本库
 .claude
 .codex
+.opencode
+.kiro
+.omp

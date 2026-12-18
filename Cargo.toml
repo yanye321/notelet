@@ -14,12 +14,32 @@ publish = false
 # 升级只在专门的提交中做（一起更新版本与 Cargo.lock），升级后重新跑一遍性能基线。
 [workspace.dependencies]
 notelet-core = { path = "crates/core" }
-notelet-shell = { path = "crates/shell" }
+notelet-shell = { path = "crates/shell", default-features = false }
 
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 getrandom = "0.4"
+# GPUI 后端（gpui-pre / gpui-fast）不在这里选，由 notelet-app 的同名 feature 选择。
+gpui-kit = { version = "=1.0.0", default-features = false, features = [
+    "component",
+    "assets",
+    "tree-sitter-bash",
+    "tree-sitter-css",
+    "tree-sitter-go",
+    "tree-sitter-html",
+    "tree-sitter-java",
+    "tree-sitter-javascript",
+    "tree-sitter-markdown",
+    "tree-sitter-markdown-inline",
+    "tree-sitter-python",
+    "tree-sitter-rust",
+    "tree-sitter-sql",
+    "tree-sitter-toml",
+    "tree-sitter-typescript",
+    "tree-sitter-yaml",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }

@@ -22,6 +22,10 @@
     "camel_case": "toCamelCase"
   },
   "error": {
+    "selection_required": "Select some text first",
+    "open_failed": "Could not open the file: {path}",
+    "not_utf8": "The file is not UTF-8 encoded and is not supported yet: {path}",
+    "new_tab_unavailable": "Opening results in a new tab is not available yet",
     "invalid_input": "The input could not be processed",
     "random_unavailable": "The system random number source is unavailable"
   }

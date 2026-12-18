@@ -22,6 +22,10 @@
     "camel_case": "转为 camelCase"
   },
   "error": {
+    "selection_required": "请先选中文本",
+    "open_failed": "无法打开文件：{path}",
+    "not_utf8": "文件不是 UTF-8 编码，暂不支持：{path}",
+    "new_tab_unavailable": "当前版本还不能在新标签中打开结果",
     "invalid_input": "输入无法处理",
     "random_unavailable": "系统随机数源不可用"
   }
