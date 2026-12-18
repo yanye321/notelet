@@ -68,6 +68,16 @@ impl DataDir {
         dirs::data_local_dir().map(|dir| dir.join("Notelet"))
     }
 
+    /// 便携模式的位置：程序所在目录 `exe_dir` 下有 `portable` 文件或 `data` 目录时，
+    /// 数据存到 `<exe_dir>/data`；否则返回 `None`。
+    pub fn portable_root(exe_dir: &Path) -> Option<PathBuf> {
+        let data = exe_dir.join("data");
+        if exe_dir.join("portable").is_file() || data.is_dir() {
+            return Some(data);
+        }
+        None
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -374,6 +384,20 @@ mod tests {
         assert_eq!(data.purge_closed(&mut loaded, now).expect("purge"), 1);
         assert!(loaded.recently_closed.is_empty());
         assert!(!data.draft_path_for(closed).exists());
+    }
+
+    #[test]
+    fn portable_marker_or_data_dir_selects_exe_dir() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let exe_dir = dir.path();
+        assert_eq!(DataDir::portable_root(exe_dir), None);
+
+        std::fs::write(exe_dir.join("portable"), b"").expect("marker");
+        assert_eq!(DataDir::portable_root(exe_dir), Some(exe_dir.join("data")));
+
+        std::fs::remove_file(exe_dir.join("portable")).expect("remove marker");
+        std::fs::create_dir(exe_dir.join("data")).expect("data dir");
+        assert_eq!(DataDir::portable_root(exe_dir), Some(exe_dir.join("data")));
     }
 
     #[test]

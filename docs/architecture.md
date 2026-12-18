@@ -148,7 +148,13 @@ struct OpError {
 
 **(a) 启动与恢复**
 
-数据目录默认在 Windows 的 `%LOCALAPPDATA%\Notelet`、macOS 的 `~/Library/Application Support/Notelet`；环境变量 `NOTELET_DATA_DIR` 可以改到别处，测试与性能验证脚本用它隔离用户数据。TODO(M3)：Windows 便携版的数据放在程序同目录。
+数据目录按优先级选择：
+
+1. 环境变量 `NOTELET_DATA_DIR`，测试与性能验证脚本用它隔离用户数据；
+2. 便携模式：程序所在目录下有 `portable` 文件或 `data` 目录时，数据存到程序目录下的 `data/`；
+3. 平台默认位置：Windows 的 `%LOCALAPPDATA%\Notelet`，macOS 的 `~/Library/Application Support/Notelet`。
+
+便携模式主要面向 Windows 便携版（解压即用，整个目录可以拷走）。macOS 的 `.app` 里程序在 `Contents/MacOS/` 下，规则相同，但一般不这样用。
 
 `main` → 获取实例锁 `notelet.lock` → 同步读取 `session.json`（只有元数据，很小）→ 同步读取活动标签的 `drafts/<id>.txt` → 创建窗口，填充活动标签的内容与光标 → 聚焦 → 进入事件循环 → 其余标签的正文在后台读取，或在切换到该标签时读取。首帧之前不做任何网络请求和多余的磁盘 IO。
 

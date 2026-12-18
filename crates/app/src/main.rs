@@ -34,12 +34,21 @@ use workbench::{
     SaveFileAs, Startup, Workbench, apply_settings,
 };
 
-/// 数据目录：`NOTELET_DATA_DIR`，否则平台默认位置，再否则临时目录。
+/// 数据目录，按优先级：环境变量 `NOTELET_DATA_DIR`；便携模式（程序目录下有 `portable`
+/// 文件或 `data` 目录）；平台默认位置；都拿不到时用临时目录。
 fn data_root() -> PathBuf {
-    std::env::var_os("NOTELET_DATA_DIR")
-        .map(PathBuf::from)
-        .or_else(DataDir::default_root)
-        .unwrap_or_else(|| std::env::temp_dir().join("Notelet"))
+    if let Some(dir) = std::env::var_os("NOTELET_DATA_DIR") {
+        return PathBuf::from(dir);
+    }
+
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from));
+    if let Some(root) = exe_dir.as_deref().and_then(DataDir::portable_root) {
+        return root;
+    }
+
+    DataDir::default_root().unwrap_or_else(|| std::env::temp_dir().join("Notelet"))
 }
 
 /// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
