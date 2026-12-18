@@ -19,6 +19,7 @@ Add-Type -Namespace M0 -Name Shot -MemberDefinition @'
 '@
 
 [void][M0.Shot]::SetProcessDPIAware()
+$env:NOTELET_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) "notelet-shot-$([guid]::NewGuid())"
 $p = Start-Process -FilePath (Resolve-Path $Exe) -ArgumentList "`"$((Resolve-Path $File).Path)`"" -PassThru
 Start-Sleep -Seconds $WaitSeconds
 $p.Refresh()

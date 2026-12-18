@@ -137,6 +137,23 @@ impl Tab {
     }
 }
 
+/// 标题最多显示的字符数。
+const TITLE_MAX_CHARS: usize = 32;
+
+/// 由正文生成草稿标题：第一个非空行，去掉首尾空白，超长截断并加 `…`。全文为空时返回空串，
+/// 由 UI 层显示「未命名」。
+pub fn title_from_text(text: &str) -> String {
+    let Some(line) = text.lines().map(str::trim).find(|line| !line.is_empty()) else {
+        return String::new();
+    };
+
+    let mut title: String = line.chars().take(TITLE_MAX_CHARS).collect();
+    if line.chars().nth(TITLE_MAX_CHARS).is_some() {
+        title.push('…');
+    }
+    title
+}
+
 /// 「最近关闭」里的一项。草稿文件保留到被清理为止。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClosedTab {
@@ -407,6 +424,21 @@ mod tests {
             tab.draft_file_name(),
             "00000000-0000-0000-0000-000000000001.txt"
         );
+    }
+
+    #[test]
+    fn title_uses_first_non_empty_line() {
+        assert_eq!(
+            super::title_from_text("\n  \n  select 1;\nfrom t"),
+            "select 1;"
+        );
+        assert_eq!(super::title_from_text(""), "");
+        assert_eq!(super::title_from_text("   \n"), "");
+
+        let long = "中".repeat(40);
+        let title = super::title_from_text(&long);
+        assert_eq!(title.chars().count(), 33);
+        assert!(title.ends_with('…'));
     }
 
     #[test]

@@ -35,6 +35,8 @@ function Start-Notelet([hashtable]$Env, [string[]]$ArgList) {
         Remove-Item "Env:$key" -ErrorAction SilentlyContinue
     }
     foreach ($key in $Env.Keys) { Set-Item "Env:$key" $Env[$key] }
+    # 每次启动用一个新的空数据目录：不碰用户的草稿，也不会被已打开的 Notelet 的实例锁挡住。
+    $env:NOTELET_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) "notelet-bench-$([guid]::NewGuid())"
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Exe

@@ -1,138 +1,214 @@
-//! Notelet 应用外壳：窗口、标签栏、菜单、命令面板、状态栏与启动流程。
+//! Notelet 应用外壳：窗口、标签栏、状态栏与启动流程。
 //!
-//! M0 阶段只有一个编辑器窗口：右键菜单接入 `notelet_core::textops::registry()`，
-//! 命令行参数可以打开一个文件，用于大文本验证。
-//!
-//! 性能验证用的环境变量：
-//! - `NOTELET_BENCH=1`：首帧绘制后向标准输出打印 `first-frame-ms=<毫秒>`；
-//! - `NOTELET_BENCH_EXIT=1`：同上，打印后立即退出，便于脚本重复测量冷启动；
-//! - `NOTELET_BENCH_SCROLL=<帧数>`：首帧后先直接重复绘制并打印 `draw-ms=<毫秒>`，再按平台节奏每帧滚动一次，结束时打印 `scroll-fps=<帧率>`。
-//!   多行文本纵向滚动，单行文本横向滚动。
+//! 启动流程：读设置 → 获取实例锁 → 读会话并与草稿对账 → 打开窗口并恢复活动标签。
+//! 数据目录默认在平台的用户数据目录下，可用环境变量 `NOTELET_DATA_DIR` 指定（测试与性能验证用）。
+//! 测速相关的环境变量见 [`bench`]。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 // gpui-kit 的派生宏通过 `gpui::` 路径引用框架，按 gpui-kit 文档把它别名为 `gpui`。
 extern crate gpui_kit as gpui;
 
+mod bench;
 mod workbench;
 
 use std::path::PathBuf;
 use std::time::Instant;
 
+use chrono::Utc;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
-    App, AppContext as _, Bounds, Entity, Size, TaskExt as _, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, px,
+    App, AppContext as _, Bounds, Context, IntoElement, KeyBinding, ParentElement as _, Render,
+    SharedString, Size, Styled as _, TaskExt as _, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, div, point, px,
 };
-use notelet_core::fileio::LineEnding;
 use notelet_core::i18n;
-use notelet_shell::TextEditor;
+use notelet_core::session::{Session, WindowState};
+use notelet_core::settings::Settings;
+use notelet_core::store::{DataDir, StoreError};
 
-use workbench::Workbench;
+use bench::Bench;
+use workbench::{
+    CloseTab, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab, ReopenClosedTab, SaveFile,
+    SaveFileAs, Startup, Workbench, apply_settings,
+};
 
-/// 启动参数：可选的一个文件路径。
-fn file_arg() -> Option<PathBuf> {
-    std::env::args_os().nth(1).map(PathBuf::from)
+/// 数据目录：`NOTELET_DATA_DIR`，否则平台默认位置，再否则临时目录。
+fn data_root() -> PathBuf {
+    std::env::var_os("NOTELET_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(DataDir::default_root)
+        .unwrap_or_else(|| std::env::temp_dir().join("Notelet"))
 }
 
-fn env_flag(name: &str) -> bool {
-    std::env::var_os(name).is_some_and(|value| value == "1")
+/// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
+#[cfg(target_os = "macos")]
+macro_rules! primary {
+    ($key:literal) => {
+        concat!("cmd-", $key)
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! primary {
+    ($key:literal) => {
+        concat!("ctrl-", $key)
+    };
 }
 
-/// 读取启动时要打开的文件。失败时返回词条键与参数，由界面展示。
-fn load_file(path: &PathBuf) -> Result<String, (&'static str, String)> {
-    let display = path.display().to_string();
-    let bytes = std::fs::read(path).map_err(|_| ("error.open_failed", display.clone()))?;
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-    let text = std::str::from_utf8(bytes).map_err(|_| ("error.not_utf8", display))?;
-    Ok(LineEnding::normalize(text))
+/// 全局快捷键。
+fn key_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new(primary!("t"), NewTab, None),
+        KeyBinding::new(primary!("w"), CloseTab, None),
+        KeyBinding::new(primary!("shift-t"), ReopenClosedTab, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        KeyBinding::new(primary!("o"), OpenFile, None),
+        KeyBinding::new(primary!("s"), SaveFile, None),
+        KeyBinding::new(primary!("shift-s"), SaveFileAs, None),
+        KeyBinding::new(primary!(","), OpenSettings, None),
+    ]
 }
 
-/// 按扩展名推断语言；认不出时用纯文本。
-fn language_for(path: &std::path::Path) -> &'static str {
-    let ext = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(str::to_ascii_lowercase);
-    match ext.as_deref() {
-        Some("json") => "json",
-        Some("md" | "markdown") => "markdown",
-        Some("rs") => "rust",
-        Some("go") => "go",
-        Some("py") => "python",
-        Some("js" | "mjs" | "cjs") => "javascript",
-        Some("ts") => "typescript",
-        Some("yaml" | "yml") => "yaml",
-        Some("toml") => "toml",
-        Some("sql") => "sql",
-        Some("sh" | "bash") => "bash",
-        Some("html" | "htm") => "html",
-        Some("css") => "css",
-        Some("java") => "java",
-        _ => "plain",
+/// 恢复上次的窗口大小与位置；没有记录位置时居中。
+fn window_bounds(state: &WindowState, cx: &App) -> WindowBounds {
+    let size = Size::new(px(state.width.max(320.)), px(state.height.max(240.)));
+    let bounds = match (state.x, state.y) {
+        (Some(x), Some(y)) => Bounds::new(point(px(x), px(y)), size),
+        _ => Bounds::centered(None, size, cx),
+    };
+
+    if state.maximized {
+        WindowBounds::Maximized(bounds)
+    } else {
+        WindowBounds::Windowed(bounds)
     }
 }
 
-/// 每帧滚动一步：多行文本纵向，单行文本横向。
-fn scroll_step(editor: &Entity<TextEditor>, cx: &mut App) {
-    editor.update(cx, |editor, cx| {
-        if editor.line_count(cx) > 1 {
-            editor.scroll_by(0., 40., cx);
-        } else {
-            editor.scroll_by(200., 0., cx);
+/// 读取会话。读失败时关闭持久化：照常编辑，但不覆盖读不出来的旧数据。
+fn load_session(data: &DataDir, locale: &'static str) -> (Session, bool, Option<String>) {
+    let mut loaded = match data.load_session() {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            log::error!("loading session from {}: {error}", data.root().display());
+            let message = i18n::t_args(
+                locale,
+                "error.persist_unavailable",
+                &[("path", data.root().display().to_string())],
+            );
+            return (Session::new_empty(), false, Some(message));
         }
-    });
-}
+    };
 
-/// 直接重复绘制：滚动后立即 `draw`，打印每帧布局与绘制的平均 CPU 耗时 `draw-ms`。
-/// 不经过平台的帧调度，所以不受帧率限制与垂直同步影响，两个后端可以直接比较。
-fn bench_draw(editor: &Entity<TextEditor>, frames: u32, window: &mut Window, cx: &mut App) {
-    let frames = frames.max(1);
-    let started = Instant::now();
-    for _ in 0..frames {
-        scroll_step(editor, cx);
-        window.draw(cx).clear(cx);
+    if let Err(error) = data.purge_closed(&mut loaded.session, Utc::now()) {
+        log::warn!("purging closed tabs: {error}");
     }
-    let draw_ms = started.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
-    println!("draw-ms={draw_ms:.2}");
+
+    let status = if let Some(backup) = &loaded.broken_backup {
+        Some(i18n::t_args(
+            locale,
+            "status.session_broken",
+            &[("path", backup.display().to_string())],
+        ))
+    } else if loaded.recovered_orphans > 0 {
+        Some(i18n::t_args(
+            locale,
+            "status.recovered",
+            &[("count", loaded.recovered_orphans.to_string())],
+        ))
+    } else {
+        None
+    };
+    (loaded.session, true, status)
 }
 
-/// 按平台节奏出帧：每帧滚动一次并请求下一帧，`total` 帧后打印 `scroll-fps`。
-/// 实际帧率受窗口是否在前台、显示器刷新率与后端的帧调度影响。
-fn bench_scroll(
-    editor: Entity<TextEditor>,
-    total: u32,
-    remaining: u32,
-    started: Instant,
-    window: &mut Window,
-) {
-    window.on_next_frame(move |window, cx| {
-        if remaining == 0 {
-            let fps = f64::from(total) / started.elapsed().as_secs_f64();
-            println!("scroll-fps={fps:.1}");
-            return;
-        }
-
-        scroll_step(&editor, cx);
-        bench_scroll(editor, total, remaining - 1, started, window);
-        window.refresh();
-    });
+/// 已有实例在运行时显示的小窗口。
+struct AlreadyRunning {
+    message: SharedString,
+    ok: SharedString,
 }
+
+impl Render for AlreadyRunning {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .size_full()
+            .p_4()
+            .gap_4()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(self.message.clone())
+            .child(
+                div().flex().justify_end().child(
+                    Button::new("ok")
+                        .primary()
+                        .label(self.ok.clone())
+                        .on_click(|_, _, cx| cx.quit()),
+                ),
+            )
+    }
+}
+
+fn run_already_running(locale: &'static str) {
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx: &mut App| {
+            gpui_kit::init(cx);
+            gpui_kit::component::Theme::sync_system_appearance(None, cx);
+            cx.on_window_closed(|cx, _| cx.quit()).detach();
+
+            let bounds = Bounds::centered(None, Size::new(px(360.), px(140.)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(i18n::t(locale, "app.name").into()),
+                    ..Default::default()
+                }),
+                is_resizable: false,
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, move |_, cx| {
+                cx.new(|_| AlreadyRunning {
+                    message: i18n::t(locale, "error.instance_running").into(),
+                    ok: i18n::t(locale, "dialog.ok").into(),
+                })
+            })
+            .detach_and_log_err(cx);
+        });
+}
+
 fn main() {
     let started = Instant::now();
-    let bench = env_flag("NOTELET_BENCH") || env_flag("NOTELET_BENCH_EXIT");
-    let bench_exit = env_flag("NOTELET_BENCH_EXIT");
-    let bench_scroll_frames = std::env::var("NOTELET_BENCH_SCROLL")
-        .ok()
-        .and_then(|value| value.parse::<u32>().ok());
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    let bench = Bench::from_env();
 
+    let data = DataDir::new(data_root());
+    let settings = data.load_settings().unwrap_or_else(|error| {
+        log::warn!("loading settings: {error}");
+        Settings::default()
+    });
     let system_locale = sys_locale::get_locale();
-    let locale = i18n::resolve("", system_locale.as_deref());
+    let locale = i18n::resolve(&settings.locale, system_locale.as_deref());
 
-    let file = file_arg();
-    let (language, initial) = match &file {
-        Some(path) => (language_for(path), load_file(path)),
-        None => ("plain", Ok(String::new())),
+    // 锁在进程整个生命周期内持有，由系统在退出时释放。
+    let _lock = match data.lock() {
+        Ok(lock) => Some(lock),
+        Err(StoreError::AlreadyRunning) => {
+            run_already_running(locale);
+            return;
+        }
+        Err(error) => {
+            log::error!("locking {}: {error}", data.root().display());
+            None
+        }
     };
+
+    let (session, persist, status) = load_session(&data, locale);
+    let open = std::env::args_os().nth(1).map(PathBuf::from);
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
@@ -140,9 +216,10 @@ fn main() {
             gpui_kit::init(cx);
             // gpui-component 内置文案（剪切、复制、粘贴等）的语言代码用 `en` 而不是 `en-US`。
             gpui_kit::component::set_locale(if locale == "zh-CN" { "zh-CN" } else { "en" });
-            gpui_kit::component::Theme::sync_system_appearance(None, cx);
+            apply_settings(&settings, None, cx);
+            cx.bind_keys(key_bindings());
 
-            // 关掉最后一个窗口即退出（Windows 习惯；macOS 上 M0 也这样处理）。
+            // 关掉最后一个窗口即退出。TODO(macOS)：macOS 习惯关窗不退出，M3 处理。
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -150,51 +227,43 @@ fn main() {
             })
             .detach();
 
-            let bounds = Bounds::centered(None, Size::new(px(960.), px(640.)), cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+            let mut options = WindowOptions {
+                window_bounds: Some(window_bounds(&session.window, cx)),
                 titlebar: Some(TitlebarOptions {
                     title: Some(i18n::t(locale, "app.name").into()),
                     ..Default::default()
                 }),
-                // 脚本启动的窗口通常拿不到前台；测速时取消非激活、省电与过热三种帧率限制，
-                // 测的是渲染能力本身。
-                inactive_frame_interval: if bench_scroll_frames.is_some() {
-                    None
-                } else {
-                    WindowOptions::default().inactive_frame_interval
-                },
-                low_power_frame_interval: if bench_scroll_frames.is_some() {
-                    None
-                } else {
-                    WindowOptions::default().low_power_frame_interval
-                },
-                thermal_frame_interval: if bench_scroll_frames.is_some() {
-                    None
-                } else {
-                    WindowOptions::default().thermal_frame_interval
-                },
                 ..Default::default()
             };
+            if bench.scroll_frames.is_some() {
+                // 脚本启动的窗口通常拿不到前台；测速时取消非激活、省电与过热三种帧率限制，
+                // 测的是渲染能力本身。
+                options.inactive_frame_interval = None;
+                options.low_power_frame_interval = None;
+                options.thermal_frame_interval = None;
+            }
 
+            let startup = Startup {
+                locale,
+                data,
+                persist,
+                settings,
+                session,
+                open,
+                status,
+            };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                let view = cx.new(|cx| Workbench::new(locale, language, initial, window, cx));
+                let view = cx.new(|cx| Workbench::new(startup, window, cx));
                 view.update(cx, |view, cx| view.focus_editor(window, cx));
 
-                if bench || bench_scroll_frames.is_some() {
-                    let editor = view.read(cx).editor().clone();
-                    window.on_next_frame(move |window, cx| {
-                        println!("first-frame-ms={}", started.elapsed().as_millis());
-                        if bench_exit {
-                            cx.quit();
-                            return;
-                        }
-                        if let Some(frames) = bench_scroll_frames {
-                            bench_draw(&editor, frames, window, cx);
-                            bench_scroll(editor, frames, frames, Instant::now(), window);
-                        }
-                    });
-                }
+                let workbench = view.clone();
+                window.on_window_should_close(cx, move |window, cx| {
+                    workbench.update(cx, |workbench, cx| workbench.flush_now(window, cx));
+                    true
+                });
+
+                let editor = view.read(cx).editor().cloned();
+                bench.start(started, editor, window);
                 view
             })
             .detach_and_log_err(cx);

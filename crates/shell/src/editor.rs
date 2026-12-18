@@ -40,19 +40,50 @@ pub struct TextEditor {
     _subscription: Subscription,
 }
 
+/// 新建编辑器的选项。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditorOptions {
+    /// tree-sitter 语言名，如 `json`、`plain`。
+    pub language: String,
+    pub soft_wrap: bool,
+    pub show_whitespace: bool,
+    pub tab_size: u8,
+}
+
+impl Default for EditorOptions {
+    fn default() -> Self {
+        Self {
+            language: "plain".to_string(),
+            soft_wrap: false,
+            show_whitespace: false,
+            tab_size: 4,
+        }
+    }
+}
+
+/// 恢复滚动位置时，等待首次布局完成的最多帧数。
+const SCROLL_RESTORE_FRAMES: u32 = 10;
+
 impl EventEmitter<TextEditorEvent> for TextEditor {}
 
 impl TextEditor {
-    /// 新建编辑器。`language` 是 tree-sitter 语言名，如 `json`、`plain`。
-    pub fn new(language: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let language = SharedString::from(language.to_string());
+    /// 新建编辑器。
+    pub fn new(
+        options: &EditorOptions,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let language = SharedString::from(options.language.clone());
         let text = SharedString::from(text.to_string());
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language)
                 .line_number(true)
+                .soft_wrap(options.soft_wrap)
+                .show_whitespaces(options.show_whitespace)
                 .tab_size(TabSize {
-                    tab_size: 4,
+                    tab_size: usize::from(options.tab_size.max(1)),
                     hard_tabs: false,
                 })
                 .default_value(text)
@@ -68,6 +99,66 @@ impl TextEditor {
             menu_items: Vec::new(),
             _subscription: subscription,
         }
+    }
+
+    /// 切换语法高亮的语言。
+    pub fn set_language(&mut self, language: &str, cx: &mut Context<Self>) {
+        let language = SharedString::from(language.to_string());
+        self.state
+            .update(cx, |state, cx| state.set_highlighter(language, cx));
+    }
+
+    /// 当前语言名。
+    pub fn language(&self, cx: &App) -> String {
+        self.state.read(cx).language_name().to_string()
+    }
+
+    /// 所有光标，每项是 `(锚点, 光标)` 的字节偏移，主光标在前。
+    pub fn carets(&self, cx: &App) -> Vec<(usize, usize)> {
+        self.state
+            .read(cx)
+            .selections()
+            .into_iter()
+            .map(|(range, reversed)| {
+                if reversed {
+                    (range.end, range.start)
+                } else {
+                    (range.start, range.end)
+                }
+            })
+            .collect()
+    }
+
+    /// 恢复光标，格式同 [`Self::carets`]。越界的偏移由编辑器裁剪。
+    pub fn restore_carets(&mut self, carets: &[(usize, usize)], cx: &mut Context<Self>) {
+        let selections: Vec<_> = carets
+            .iter()
+            .map(|&(anchor, offset)| {
+                if offset < anchor {
+                    (offset..anchor, true)
+                } else {
+                    (anchor..offset, false)
+                }
+            })
+            .collect();
+        self.state
+            .update(cx, |state, cx| state.set_selections(selections, cx));
+    }
+
+    /// 首个可见行（显示行，从 0 开始）；首次布局前为 0。
+    pub fn top_line(&self, cx: &App) -> usize {
+        self.state
+            .read(cx)
+            .visible_row_range()
+            .map_or(0, |rows| rows.start)
+    }
+
+    /// 把 `line` 滚动到顶部。行高要等首次布局后才知道，所以在之后的帧里执行。
+    pub fn restore_top_line(&self, line: usize, window: &mut Window) {
+        if line == 0 {
+            return;
+        }
+        restore_top_line_after_layout(self.state.clone(), line, SCROLL_RESTORE_FRAMES, window);
     }
 
     /// 设置右键菜单的附加项。
@@ -194,6 +285,29 @@ impl TextEditor {
     }
 }
 
+/// 等到编辑器完成首次布局（知道行高）后，把 `line` 滚到顶部；最多等 `frames_left` 帧。
+fn restore_top_line_after_layout(
+    state: Entity<EditorState>,
+    line: usize,
+    frames_left: u32,
+    window: &mut Window,
+) {
+    window.on_next_frame(move |window, cx| {
+        let line_height = state.read(cx).line_height();
+        let Some(line_height) = line_height else {
+            if frames_left > 0 {
+                restore_top_line_after_layout(state, line, frames_left - 1, window);
+                window.refresh();
+            }
+            return;
+        };
+
+        // 编辑器的纵向滚动偏移是非正数：向下滚动 n 像素记为 -n。
+        let y = -(line as f64) * f64::from(f32::from(line_height));
+        state.update(cx, |state, cx| state.set_scroll_y_f64(y, cx));
+    });
+}
+
 impl Focusable for TextEditor {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.state.read(cx).focus_handle(cx)
@@ -232,7 +346,7 @@ mod tests {
     use gpui_kit::TestAppContext;
     use gpui_kit::component::input::Undo;
 
-    use super::{Edit, TextEditor};
+    use super::{Edit, EditorOptions, TextEditor};
 
     fn edit(range: std::ops::Range<usize>, text: &str) -> Edit {
         Edit {
@@ -245,8 +359,9 @@ mod tests {
     #[gpui_kit::test]
     fn single_edit_reselects_and_undoes_in_one_step(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (editor, cx) =
-            cx.add_window_view(|window, cx| TextEditor::new("plain", "x b\na y", window, cx));
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "x b\na y", window, cx)
+        });
 
         cx.update(|window, cx| {
             editor.update(cx, |editor, cx| {
@@ -268,8 +383,9 @@ mod tests {
     #[gpui_kit::test]
     fn multi_edit_shifts_later_selections(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (editor, cx) =
-            cx.add_window_view(|window, cx| TextEditor::new("plain", "ab cd", window, cx));
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "ab cd", window, cx)
+        });
 
         cx.update(|window, cx| {
             editor.update(cx, |editor, cx| {

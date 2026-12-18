@@ -43,6 +43,7 @@ function Shot([IntPtr]$hwnd, [string]$path) {
 
 [void][M0.Ime]::SetProcessDPIAware()
 Remove-Item Env:NOTELET_BENCH* -ErrorAction SilentlyContinue
+$env:NOTELET_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) "notelet-shot-$([guid]::NewGuid())"
 $p = Start-Process -FilePath (Resolve-Path $Exe) -PassThru
 Start-Sleep -Seconds 3
 $p.Refresh()

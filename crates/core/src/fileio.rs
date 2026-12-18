@@ -68,10 +68,79 @@ pub fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// 读取用户文件失败的原因。
+#[derive(Debug, thiserror::Error)]
+pub enum ReadTextError {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    /// 不是 UTF-8。v0.1 不猜测其它编码。
+    #[error("file is not valid UTF-8")]
+    NotUtf8,
+}
+
+/// 读取的文本文件：换行已统一为 `\n`，并记录原换行符，保存时还原。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextFile {
+    pub text: String,
+    pub line_ending: LineEnding,
+}
+
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// 把字节解码为文本：容忍 UTF-8 BOM，其它编码返回 [`ReadTextError::NotUtf8`]。
+pub fn decode_text(bytes: &[u8]) -> Result<TextFile, ReadTextError> {
+    let bytes = bytes.strip_prefix(UTF8_BOM).unwrap_or(bytes);
+    let raw = std::str::from_utf8(bytes).map_err(|_| ReadTextError::NotUtf8)?;
+
+    Ok(TextFile {
+        text: LineEnding::normalize(raw),
+        line_ending: LineEnding::detect(raw),
+    })
+}
+
+/// 读取用户文件。
+pub fn read_text_file(path: &Path) -> Result<TextFile, ReadTextError> {
+    decode_text(&fs::read(path)?)
+}
+
+/// 按 `line_ending` 还原换行后原子写入用户文件。
+pub fn write_text_file(path: &Path, text: &str, line_ending: LineEnding) -> io::Result<()> {
+    atomic_write(path, line_ending.restore(text).as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{LineEnding, atomic_write, read_optional};
+    use super::{
+        LineEnding, ReadTextError, atomic_write, decode_text, read_optional, read_text_file,
+        write_text_file,
+    };
     use std::path::Path;
+
+    #[test]
+    fn decode_strips_bom_and_records_line_ending() {
+        let file = decode_text(b"\xEF\xBB\xBFa\r\nb\r\n").expect("decode");
+        assert_eq!(file.text, "a\nb\n");
+        assert_eq!(file.line_ending, LineEnding::CrLf);
+    }
+
+    #[test]
+    fn decode_rejects_non_utf8() {
+        // 「中文」的 GBK 编码。
+        let gbk = [0xD6, 0xD0, 0xCE, 0xC4];
+        assert!(matches!(decode_text(&gbk), Err(ReadTextError::NotUtf8)));
+    }
+
+    #[test]
+    fn text_file_round_trip_keeps_crlf() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        write_text_file(&path, "x\ny\n", LineEnding::CrLf).expect("write");
+        assert_eq!(std::fs::read(&path).expect("read"), b"x\r\ny\r\n");
+
+        let file = read_text_file(&path).expect("read text");
+        assert_eq!(file.text, "x\ny\n");
+        assert_eq!(file.line_ending, LineEnding::CrLf);
+    }
 
     #[test]
     fn line_ending_detect_normalize_restore() {

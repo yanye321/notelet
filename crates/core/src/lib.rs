@@ -5,6 +5,8 @@
 
 pub mod fileio;
 pub mod i18n;
+pub mod large;
 pub mod session;
 pub mod settings;
+pub mod store;
 pub mod textops;

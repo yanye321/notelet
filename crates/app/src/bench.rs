@@ -1,0 +1,100 @@
+//! 性能验证用的测速（`scripts/m0-bench.ps1`），只在设置了对应环境变量时运行。
+//!
+//! - `NOTELET_BENCH=1`：首帧绘制后向标准输出打印 `first-frame-ms=<毫秒>`；
+//! - `NOTELET_BENCH_EXIT=1`：同上，打印后立即退出，便于脚本重复测量冷启动；
+//! - `NOTELET_BENCH_SCROLL=<帧数>`：首帧后先直接重复绘制并打印 `draw-ms=<毫秒>`，
+//!   再按平台节奏每帧滚动一次，结束时打印 `scroll-fps=<帧率>`。多行文本纵向滚动，单行文本横向滚动。
+
+use std::time::Instant;
+
+use gpui_kit::{App, Entity, Window};
+use notelet_shell::TextEditor;
+
+/// 从环境变量读取的测速设置。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Bench {
+    pub first_frame: bool,
+    pub exit: bool,
+    pub scroll_frames: Option<u32>,
+}
+
+impl Bench {
+    pub fn from_env() -> Self {
+        let flag = |name: &str| std::env::var_os(name).is_some_and(|value| value == "1");
+        let exit = flag("NOTELET_BENCH_EXIT");
+        let scroll_frames = std::env::var("NOTELET_BENCH_SCROLL")
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok());
+
+        Self {
+            first_frame: flag("NOTELET_BENCH") || exit || scroll_frames.is_some(),
+            exit,
+            scroll_frames,
+        }
+    }
+
+    /// 首帧后执行测速。
+    pub fn start(self, started: Instant, editor: Option<Entity<TextEditor>>, window: &mut Window) {
+        if !self.first_frame {
+            return;
+        }
+
+        window.on_next_frame(move |window, cx| {
+            println!("first-frame-ms={}", started.elapsed().as_millis());
+            if self.exit {
+                cx.quit();
+                return;
+            }
+            if let (Some(frames), Some(editor)) = (self.scroll_frames, editor) {
+                draw(&editor, frames, window, cx);
+                scroll(editor, frames, frames, Instant::now(), window);
+            }
+        });
+    }
+}
+
+/// 每帧滚动一步：多行文本纵向，单行文本横向。
+fn scroll_step(editor: &Entity<TextEditor>, cx: &mut App) {
+    editor.update(cx, |editor, cx| {
+        if editor.line_count(cx) > 1 {
+            editor.scroll_by(0., 40., cx);
+        } else {
+            editor.scroll_by(200., 0., cx);
+        }
+    });
+}
+
+/// 直接重复绘制：滚动后立即 `draw`，打印每帧布局与绘制的平均 CPU 耗时 `draw-ms`。
+/// 不经过平台的帧调度，所以不受帧率限制与垂直同步影响，两个后端可以直接比较。
+fn draw(editor: &Entity<TextEditor>, frames: u32, window: &mut Window, cx: &mut App) {
+    let frames = frames.max(1);
+    let started = Instant::now();
+    for _ in 0..frames {
+        scroll_step(editor, cx);
+        window.draw(cx).clear(cx);
+    }
+    let draw_ms = started.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
+    println!("draw-ms={draw_ms:.2}");
+}
+
+/// 按平台节奏出帧：每帧滚动一次并请求下一帧，`total` 帧后打印 `scroll-fps`。
+/// 实际帧率受窗口是否在前台、显示器刷新率与后端的帧调度影响。
+fn scroll(
+    editor: Entity<TextEditor>,
+    total: u32,
+    remaining: u32,
+    started: Instant,
+    window: &mut Window,
+) {
+    window.on_next_frame(move |window, cx| {
+        if remaining == 0 {
+            let fps = f64::from(total) / started.elapsed().as_secs_f64();
+            println!("scroll-fps={fps:.1}");
+            return;
+        }
+
+        scroll_step(&editor, cx);
+        scroll(editor, total, remaining - 1, started, window);
+        window.refresh();
+    });
+}

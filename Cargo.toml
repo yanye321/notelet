@@ -16,8 +16,11 @@ publish = false
 notelet-core = { path = "crates/core" }
 notelet-shell = { path = "crates/shell", default-features = false }
 
+dirs = "6"
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 getrandom = "0.4"
+log = "0.4"
 # GPUI 后端（gpui-pre / gpui-fast）不在这里选，由 notelet-app 的同名 feature 选择。
 gpui-kit = { version = "=1.0.0", default-features = false, features = [
     "component",

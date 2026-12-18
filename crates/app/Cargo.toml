@@ -17,10 +17,15 @@ gpui-pre = ["gpui-kit/gpui-pre", "notelet-shell/gpui-pre"]
 gpui-fast = ["gpui-kit/gpui-fast", "notelet-shell/gpui-fast"]
 
 [dependencies]
+chrono.workspace = true
+dirs.workspace = true
+env_logger.workspace = true
 gpui-kit.workspace = true
+log.workspace = true
 notelet-core.workspace = true
 notelet-shell.workspace = true
 sys-locale.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

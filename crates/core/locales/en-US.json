@@ -4,7 +4,9 @@
     "tagline": "Scratchpad for developers"
   },
   "tab": {
-    "untitled": "Untitled"
+    "untitled": "Untitled",
+    "new": "New tab",
+    "close": "Close tab"
   },
   "menu": {
     "text_processing": "Text Processing"
@@ -25,8 +27,20 @@
     "selection_required": "Select some text first",
     "open_failed": "Could not open the file: {path}",
     "not_utf8": "The file is not UTF-8 encoded and is not supported yet: {path}",
-    "new_tab_unavailable": "Opening results in a new tab is not available yet",
     "invalid_input": "The input could not be processed",
-    "random_unavailable": "The system random number source is unavailable"
+    "random_unavailable": "The system random number source is unavailable",
+    "save_failed": "Could not save: {path}",
+    "instance_running": "Notelet is already running.",
+    "persist_unavailable": "Cannot read or write the data directory; changes will not be saved automatically: {path}"
+  },
+  "status": {
+    "large_file": "Large file mode: syntax highlighting and soft wrap are off",
+    "saved": "Saved: {path}",
+    "recovered": "Recovered {count} tabs from drafts",
+    "session_broken": "The session file was damaged and backed up to {path}; tabs were recovered from drafts",
+    "settings_reloaded": "Settings reloaded"
+  },
+  "dialog": {
+    "ok": "OK"
   }
 }
