@@ -34,7 +34,15 @@ gpui-kit 通过 feature 选择 GPUI 后端，应用代码的导入路径不变�
 | `gpui-pre`（默认） | gpui 0.3.0 | Zed 官方发布的独立 GPUI |
 | `gpui-fast` | gpui-fast 0.1.x | Longbridge 维护的分支，带渲染与布局优化 |
 
-性能是本项目的首要指标，**M0 两个后端都要跑一遍验证门**，按数据选定一个，结论补进本节。feature 是叠加的：依赖图里任何一处开了 `gpui-pre`，它都会被编译进来，所以选定后要确认依赖图里只剩一个后端。
+性能是本项目的首要指标，M0 两个后端都跑了一遍验证门。
+
+**结论（Windows，2026-12-18）：选用 `gpui-fast`**，数据见 [M0 验证报告](./m0-report.md)：
+
+- gpui-pre 的 Windows 后端在空闲时仍每个刷新周期唤醒一次并让窗口重绘，空闲 CPU 约 0.03 %；gpui-fast 按需唤醒，空闲 CPU 约 0.003 %，失焦时为 0。
+- 冷启动首帧 gpui-fast 104 ms，gpui-pre 245 ms。
+- 其余指标两者相当。
+
+`gpui-pre` 保留为 `notelet-app` 的 feature，作为退路。macOS 数据待补。feature 是叠加的：依赖图里任何一处开了 `gpui-pre`，它都会被编译进来，所以要确认依赖图里只剩一个后端（`cargo tree -i gpui -p notelet-app` 应报告找不到 `gpui` 包）。
 
 ## 4. 接入方式
 
@@ -44,7 +52,7 @@ gpui-kit 通过 feature 选择 GPUI 后端，应用代码的导入路径不变�
   - 后端：`gpui-pre` 或 `gpui-fast`（二选一，见第 3 节）；
   - `component`；`assets`（内置图标与字体，体积需实测，必要时只取用到的部分）；
   - 语法高亮，对应需求中的 12 种语言：`tree-sitter-go`、`tree-sitter-python`、`tree-sitter-javascript`、`tree-sitter-typescript`、`tree-sitter-yaml`、`tree-sitter-toml`、`tree-sitter-sql`、`tree-sitter-bash`、`tree-sitter-markdown`、`tree-sitter-markdown-inline`、`tree-sitter-html`、`tree-sitter-css`、`tree-sitter-java`、`tree-sitter-rust`。JSON 随 `tree-sitter` 基础 feature 自带。
-- **release profile**：当前为 `opt-level = "z"`（体积优先）。本项目的核心指标是启动与 10 MB 文本滚动，包体预算 20 MB 相对宽松，M0 对比 `opt-level = 3` 与 `"s"` 的启动时间、滚动帧率和包体后再定。
+- **release profile**：`opt-level = 3`。M0 对比了 `3`、`"s"`、`"z"`：冷启动相同，`3` 的大文本绘制耗时约为 `"z"` 的一半，压缩后包体 12 MB，在 20 MB 预算内。
 
 ## 5. 退路
 

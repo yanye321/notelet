@@ -6,9 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# GPUI 后端二选一，由 notelet-app 的同名 feature 转发。单独测试本 crate 时默认 gpui-pre。
+# GPUI 后端二选一，由 notelet-app 的同名 feature 转发。单独测试本 crate 时默认 gpui-fast。
 [features]
-default = ["gpui-pre"]
+default = ["gpui-fast"]
 gpui-pre = ["gpui-kit/gpui-pre"]
 gpui-fast = ["gpui-kit/gpui-fast"]
 

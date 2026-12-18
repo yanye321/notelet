@@ -138,7 +138,8 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
-            gpui_kit::component::set_locale(locale);
+            // gpui-component 内置文案（剪切、复制、粘贴等）的语言代码用 `en` 而不是 `en-US`。
+            gpui_kit::component::set_locale(if locale == "zh-CN" { "zh-CN" } else { "en" });
             gpui_kit::component::Theme::sync_system_appearance(None, cx);
 
             // 关掉最后一个窗口即退出（Windows 习惯；macOS 上 M0 也这样处理）。

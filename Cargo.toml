@@ -18,7 +18,7 @@ notelet-shell = { path = "crates/shell", default-features = false }
 
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 getrandom = "0.4"
-# GPUI 后端（gpui-pre / gpui-fast）不在这里选，由 notelet-app 的同名 feature 选择。
+# GPUI 后端（gpui-fast / gpui-pre）不在这里选，由 notelet-app 的同名 feature 选择。
 gpui-kit = { version = "=1.0.0", default-features = false, features = [
     "component",
     "assets",
@@ -50,9 +50,10 @@ unexpected_cfgs = "deny"
 [profile.dev]
 debug = "line-tables-only"
 
-# 面向分发的二进制。opt-level 在 M0 对比 3 / "s" / "z" 的启动、滚动与包体后再定。
+# 面向分发的二进制。M0 实测（docs/m0-report.md）：opt-level 3 的每帧绘制耗时约为 "z" 的一半，
+# 压缩后包体 12 MB，仍在 20 MB 预算内，所以选 3。
 [profile.release]
 codegen-units = 1
 lto = "thin"
-opt-level = "z"
+opt-level = 3
 strip = true

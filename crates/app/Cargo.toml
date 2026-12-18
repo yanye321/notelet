@@ -10,9 +10,9 @@ publish.workspace = true
 name = "notelet"
 path = "src/main.rs"
 
-# GPUI 后端二选一。默认 gpui-pre；对比时用 `--no-default-features --features gpui-fast`。
+# GPUI 后端二选一。默认 gpui-fast（M0 选定，见 docs/m0-report.md）；退回官方 GPUI 用 `--no-default-features --features gpui-pre`。
 [features]
-default = ["gpui-pre"]
+default = ["gpui-fast"]
 gpui-pre = ["gpui-kit/gpui-pre", "notelet-shell/gpui-pre"]
 gpui-fast = ["gpui-kit/gpui-fast", "notelet-shell/gpui-fast"]
 
