@@ -27,5 +27,9 @@ notelet-shell.workspace = true
 sys-locale.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
 [lints]
 workspace = true

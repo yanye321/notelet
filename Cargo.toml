@@ -18,8 +18,10 @@ notelet-shell = { path = "crates/shell", default-features = false }
 
 dirs = "6"
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 getrandom = "0.4"
+html-escape = "0.2"
 log = "0.4"
 # GPUI 后端（gpui-pre / gpui-fast）不在这里选，由 notelet-app 的同名 feature 选择。
 gpui-kit = { version = "=1.0.0", default-features = false, features = [
@@ -40,8 +42,10 @@ gpui-kit = { version = "=1.0.0", default-features = false, features = [
     "tree-sitter-typescript",
     "tree-sitter-yaml",
 ] }
+percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+similar = "2"
 sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"

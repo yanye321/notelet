@@ -30,8 +30,8 @@ use notelet_core::store::{DataDir, StoreError};
 
 use bench::Bench;
 use workbench::{
-    CloseTab, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab, ReopenClosedTab, SaveFile,
-    SaveFileAs, Startup, Workbench, apply_settings,
+    CloseTab, CommandPalette, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab,
+    ReopenClosedTab, SaveFile, SaveFileAs, Startup, Workbench, apply_settings,
 };
 
 /// 数据目录，按优先级：环境变量 `NOTELET_DATA_DIR`；便携模式（程序目录下有 `portable`
@@ -77,6 +77,8 @@ fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(primary!("s"), SaveFile, None),
         KeyBinding::new(primary!("shift-s"), SaveFileAs, None),
         KeyBinding::new(primary!(","), OpenSettings, None),
+        KeyBinding::new(primary!("shift-p"), CommandPalette, None),
+        KeyBinding::new("f1", CommandPalette, None),
     ]
 }
 

@@ -1,6 +1,6 @@
 //! 大小写算子：整词大写 / 小写，以及 snake_case、kebab-case、camelCase。行结构保持不变。
 
-use super::{OpInput, OpOutput, OpResult, OpScope, TextOp, join_lines, split_lines};
+use super::{OpCategory, OpInput, OpOutput, OpResult, OpScope, TextOp, join_lines, split_lines};
 
 /// 对输入逐行做转换，行结构不变，输出选中全部新文本。
 fn per_line(input: &str, f: impl Fn(&str) -> String) -> OpResult {
@@ -82,6 +82,10 @@ macro_rules! case_op {
 
             fn label_key(&self) -> &'static str {
                 $key
+            }
+
+            fn category(&self) -> OpCategory {
+                OpCategory::Case
             }
 
             fn scope(&self) -> OpScope {

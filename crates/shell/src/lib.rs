@@ -11,4 +11,4 @@ mod editor;
 #[cfg(test)]
 extern crate gpui_kit as gpui;
 
-pub use editor::{Edit, EditorOptions, MenuItem, TextEditor, TextEditorEvent};
+pub use editor::{Edit, EditorOptions, MenuGroup, MenuItem, TextEditor, TextEditorEvent};

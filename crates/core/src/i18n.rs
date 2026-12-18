@@ -132,6 +132,11 @@ mod tests {
                 assert_ne!(label, op.label_key(), "{} lacks {}", op.label_key(), locale);
             }
         }
+        for category in crate::textops::OpCategory::ALL {
+            for locale in super::SUPPORTED {
+                assert_ne!(t(locale, category.label_key()), category.label_key());
+            }
+        }
     }
 
     #[test]
@@ -175,6 +180,44 @@ mod tests {
         for key in ["error.invalid_input", "error.random_unavailable"] {
             for locale in super::SUPPORTED {
                 assert_ne!(t(locale, key), key, "{key} lacks {locale}");
+            }
+        }
+    }
+
+    /// 从源码里找出所有 `"error.xxx"` / `"report.xxx"` 形式的词条键。
+    fn keys_in_source(source: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        for prefix in ["\"error.", "\"report."] {
+            let mut rest = source;
+            while let Some(start) = rest.find(prefix) {
+                let after = &rest[start + 1..];
+                let end = after
+                    .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.'))
+                    .unwrap_or(after.len());
+                if after[end..].starts_with('"') {
+                    keys.push(after[..end].to_string());
+                }
+                rest = &after[end..];
+            }
+        }
+        keys
+    }
+
+    #[test]
+    fn keys_used_by_textops_exist_in_both_locales() {
+        let sources = [
+            include_str!("textops/mod.rs"),
+            include_str!("textops/env.rs"),
+            include_str!("textops/json.rs"),
+            include_str!("textops/encode.rs"),
+            include_str!("textops/time.rs"),
+            include_str!("textops/generate.rs"),
+        ];
+        let keys: Vec<String> = sources.iter().flat_map(|s| keys_in_source(s)).collect();
+        assert!(keys.len() > 10, "scanner found too few keys: {keys:?}");
+        for key in keys {
+            for locale in super::SUPPORTED {
+                assert_ne!(t(locale, &key), key, "{key} lacks {locale}");
             }
         }
     }

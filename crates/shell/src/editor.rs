@@ -20,10 +20,34 @@ pub enum TextEditorEvent {
     Changed,
 }
 
-/// 右键菜单里附加的一项，排在内置的剪切 / 复制 / 粘贴之前。
+/// 右键菜单里附加的一项。
 pub struct MenuItem {
     pub label: SharedString,
     pub action: Box<dyn Action>,
+}
+
+/// 右键菜单里附加的一个子菜单，排在内置的剪切 / 复制 / 粘贴之前。
+pub struct MenuGroup {
+    pub label: SharedString,
+    pub items: Vec<MenuItem>,
+}
+
+impl Clone for MenuItem {
+    fn clone(&self) -> Self {
+        Self {
+            label: self.label.clone(),
+            action: self.action.boxed_clone(),
+        }
+    }
+}
+
+impl Clone for MenuGroup {
+    fn clone(&self) -> Self {
+        Self {
+            label: self.label.clone(),
+            items: self.items.clone(),
+        }
+    }
 }
 
 /// 一次替换：把 `range` 换成 `text`，之后选中 `selection`（相对 `text` 的起点）。
@@ -36,7 +60,7 @@ pub struct Edit {
 /// 代码编辑器。业务代码只经这里读写文本与选区。
 pub struct TextEditor {
     state: Entity<EditorState>,
-    menu_items: Vec<MenuItem>,
+    menu_groups: Vec<MenuGroup>,
     _subscription: Subscription,
 }
 
@@ -96,7 +120,7 @@ impl TextEditor {
 
         Self {
             state,
-            menu_items: Vec::new(),
+            menu_groups: Vec::new(),
             _subscription: subscription,
         }
     }
@@ -161,9 +185,9 @@ impl TextEditor {
         restore_top_line_after_layout(self.state.clone(), line, SCROLL_RESTORE_FRAMES, window);
     }
 
-    /// 设置右键菜单的附加项。
-    pub fn set_menu_items(&mut self, items: Vec<MenuItem>) {
-        self.menu_items = items;
+    /// 设置右键菜单的附加子菜单。
+    pub fn set_menu_groups(&mut self, groups: Vec<MenuGroup>) {
+        self.menu_groups = groups;
     }
 
     /// 全文。会复制整篇文本，只在需要时调用。
@@ -316,11 +340,7 @@ impl Focusable for TextEditor {
 
 impl Render for TextEditor {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let items: Vec<(SharedString, Box<dyn Action>)> = self
-            .menu_items
-            .iter()
-            .map(|item| (item.label.clone(), item.action.boxed_clone()))
-            .collect();
+        let groups = self.menu_groups.clone();
         let state = self.state.clone();
 
         let editor = Editor::new(&self.state)
@@ -328,10 +348,13 @@ impl Render for TextEditor {
             .h_full()
             .context_menu(move |menu: NativeMenu, _, cx| {
                 let mut menu = menu;
-                for (label, action) in &items {
-                    menu = menu.menu(label.clone(), action.boxed_clone());
+                for group in &groups {
+                    let submenu = group.items.iter().fold(NativeMenu::new(), |submenu, item| {
+                        submenu.menu(item.label.clone(), item.action.boxed_clone())
+                    });
+                    menu = menu.submenu(group.label.clone(), submenu);
                 }
-                if !items.is_empty() {
+                if !groups.is_empty() {
                     menu = menu.separator();
                 }
                 default_context_menu(menu, state.read(cx).context_menu_capabilities())

@@ -2,6 +2,12 @@
 //! 应用设置，以及把文本处理算子接到当前编辑器。
 //!
 //! 标签的元数据由 [`Session`] 持有；编辑器按需创建：只有被激活过的标签才读取正文、创建编辑器。
+//! 命令面板见 [`palette`]，两标签对比见 [`compare`]。
+
+mod compare;
+#[cfg(test)]
+mod flow_tests;
+mod palette;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -10,6 +16,8 @@ use std::time::Duration;
 
 use chrono::Utc;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::command::CommandState;
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tab::{Tab as TabItem, TabBar};
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, Theme, ThemeMode};
 use gpui_kit::{
@@ -23,8 +31,11 @@ use notelet_core::large;
 use notelet_core::session::{CaretState, Session, Tab, TabKind, title_from_text};
 use notelet_core::settings::{Settings, Theme as ThemeSetting};
 use notelet_core::store::DataDir;
-use notelet_core::textops::{OpInput, OpOutput, OpParams, OpScope, SystemEnv, TextOp, registry};
-use notelet_shell::{Edit, EditorOptions, MenuItem, TextEditor, TextEditorEvent};
+use notelet_core::textops::{
+    OpCategory, OpInput, OpOutput, OpParams, OpScope, ReportItem, SystemEnv, TextLocation, TextOp,
+    registry,
+};
+use notelet_shell::{Edit, EditorOptions, MenuGroup, MenuItem, TextEditor, TextEditorEvent};
 use uuid::Uuid;
 
 actions!(
@@ -39,6 +50,8 @@ actions!(
         SaveFile,
         SaveFileAs,
         OpenSettings,
+        CommandPalette,
+        CompareTabs,
     ]
 );
 
@@ -81,6 +94,11 @@ pub struct Workbench {
     save_task: Option<Task<()>>,
     /// 正在后台执行的写盘；下一次写盘等它完成，保证先后顺序。
     write_task: Option<Task<()>>,
+    /// 命令面板与「选择对比标签」面板的交互状态，首次打开时创建。
+    palette: Option<Entity<CommandState>>,
+    tab_picker: Option<Entity<CommandState>>,
+    /// 正在显示的两标签对比；显示时代替编辑器。
+    compare: Option<compare::CompareView>,
 }
 
 impl Workbench {
@@ -99,6 +117,9 @@ impl Workbench {
             status: startup.status.unwrap_or_default().into(),
             save_task: None,
             write_task: None,
+            palette: None,
+            tab_picker: None,
+            compare: None,
         };
 
         if let Some(id) = this.session.active {
@@ -207,7 +228,7 @@ impl Workbench {
             self.large.insert(id);
         }
         let options = self.editor_options(&tab.language, is_large);
-        let items = self.menu_items();
+        let groups = self.menu_groups();
         let carets: Vec<(usize, usize)> = tab
             .carets
             .iter()
@@ -216,7 +237,7 @@ impl Workbench {
 
         let editor = cx.new(|cx| {
             let mut editor = TextEditor::new(&options, &text, window, cx);
-            editor.set_menu_items(items);
+            editor.set_menu_groups(groups);
             if !carets.is_empty() {
                 editor.restore_carets(&carets, cx);
             }
@@ -235,14 +256,33 @@ impl Workbench {
         self.editor_subscriptions.insert(id, subscription);
     }
 
-    fn menu_items(&self) -> Vec<MenuItem> {
-        self.ops
+    /// 右键菜单：每个算子分类一个子菜单。
+    fn menu_groups(&self) -> Vec<MenuGroup> {
+        OpCategory::ALL
             .iter()
-            .map(|op| MenuItem {
-                label: self.t(op.label_key()).into(),
-                action: Box::new(RunTextOp { id: op.id() }),
+            .map(|category| MenuGroup {
+                label: self.t(category.label_key()).into(),
+                items: self
+                    .ops
+                    .iter()
+                    .filter(|op| op.category() == *category)
+                    .map(|op| MenuItem {
+                        label: self.t(op.label_key()).into(),
+                        action: Box::new(RunTextOp { id: op.id() }),
+                    })
+                    .collect(),
             })
+            .filter(|group| !group.items.is_empty())
             .collect()
+    }
+
+    /// 标签的显示名：标题，空标题显示「未命名」。
+    fn display_title(&self, tab: &Tab) -> String {
+        if tab.title.is_empty() {
+            self.t("tab.untitled")
+        } else {
+            tab.title.clone()
+        }
     }
 
     fn drop_editor(&mut self, id: Uuid) {
@@ -374,6 +414,7 @@ impl Workbench {
         }
 
         self.capture_view_state(cx);
+        self.compare = None;
         self.session.active = Some(id);
         self.ensure_editor(id, None, window, cx);
         self.focus_editor(window, cx);
@@ -728,6 +769,13 @@ impl Workbench {
                 Err(error) => {
                     let message = i18n::t_args(self.locale, error.key, &error.args);
                     self.set_status(message, cx);
+                    if let Some(location) = error.location {
+                        let offset = range.start + offset_of(&text, location);
+                        editor.update(cx, |editor, cx| {
+                            editor.restore_carets(&[(offset, offset)], cx);
+                            editor.focus(window, cx);
+                        });
+                    }
                     return;
                 }
             };
@@ -757,13 +805,7 @@ impl Workbench {
         }
 
         let status = report
-            .map(|items| {
-                items
-                    .iter()
-                    .map(|item| format!("{}: {}", self.t(item.key), item.value))
-                    .collect::<Vec<_>>()
-                    .join("  ·  ")
-            })
+            .map(|items| self.format_report(&items))
             .unwrap_or_default();
         self.set_status(status, cx);
 
@@ -771,6 +813,22 @@ impl Workbench {
         if let Some(text) = new_tab {
             self.new_draft(Some(text), window, cx);
         }
+    }
+
+    /// 把展示类结果拼成状态栏的一行：`标签: 值`，值为空时只显示标签。
+    fn format_report(&self, items: &[ReportItem]) -> String {
+        items
+            .iter()
+            .map(|item| {
+                let label = self.t(item.key);
+                if item.value.is_empty() {
+                    label
+                } else {
+                    format!("{label}: {}", item.value)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("  ·  ")
     }
 
     // ----- 绘制 -----
@@ -815,13 +873,39 @@ impl Workbench {
             .collect::<Vec<_>>();
 
         let on_click_entity = entity.clone();
+        let menu_entity = entity.clone();
         let new_entity = entity;
+        let ids: Vec<Uuid> = self.session.tabs.iter().map(|tab| tab.id).collect();
+        let active_id = self.session.active;
+        let compare_label: SharedString = self.t("command.compare_with_active").into();
+        let close_menu_label: SharedString = self.t("command.close_tab").into();
         TabBar::new("tabs")
             .children(tabs)
             .selected_index(active)
             .on_click(move |index, window, cx| {
                 let index = *index;
                 on_click_entity.update(cx, |this, cx| this.activate_index(index, window, cx));
+            })
+            .context_menu(move |index, menu, _, _| {
+                let Some(id) = ids.get(index).copied() else {
+                    return menu;
+                };
+                let compare_entity = menu_entity.clone();
+                let close_entity = menu_entity.clone();
+                let menu = if Some(id) == active_id {
+                    menu
+                } else {
+                    menu.item(PopupMenuItem::new(compare_label.clone()).on_click(
+                        move |_, window, cx| {
+                            compare_entity.update(cx, |this, cx| this.compare_with(id, window, cx));
+                        },
+                    ))
+                };
+                menu.item(PopupMenuItem::new(close_menu_label.clone()).on_click(
+                    move |_, window, cx| {
+                        close_entity.update(cx, |this, cx| this.close(id, window, cx));
+                    },
+                ))
             })
             .suffix(
                 Button::new("new-tab")
@@ -851,6 +935,11 @@ impl Render for Workbench {
             .border_color(theme.border)
             .child(self.status.clone());
         let editor = self.active_editor().cloned();
+        let compare = self.render_compare(cx);
+        let body = match compare {
+            Some(compare) => div().size_full().child(compare),
+            None => div().size_full().children(editor),
+        };
 
         div()
             .size_full()
@@ -868,11 +957,33 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_save))
             .on_action(cx.listener(Self::on_save_as))
             .on_action(cx.listener(Self::on_open_settings))
+            .on_action(cx.listener(Self::on_command_palette))
+            .on_action(cx.listener(Self::on_compare_tabs))
             .on_drop(cx.listener(Self::on_drop_paths))
             .child(tab_bar)
-            .child(div().flex_1().min_h_0().children(editor))
+            .child(div().flex_1().min_h_0().child(body))
             .child(status_bar)
     }
+}
+
+/// 把从 1 开始的行列（列按字符计）换算成 `text` 里的字节偏移；越界时停在行尾或文末。
+fn offset_of(text: &str, location: TextLocation) -> usize {
+    let mut line_start = 0;
+    for _ in 1..location.line.max(1) {
+        match text[line_start..].find('\n') {
+            Some(newline) => line_start += newline + 1,
+            None => return text.len(),
+        }
+    }
+
+    let line_end = text[line_start..]
+        .find('\n')
+        .map_or(text.len(), |newline| line_start + newline);
+    let column = location.column.saturating_sub(1);
+    text[line_start..line_end]
+        .char_indices()
+        .nth(column)
+        .map_or(line_end, |(offset, _)| line_start + offset)
 }
 
 /// 写入草稿正文与会话。失败只记日志：下一次变化会再写一次。
@@ -975,5 +1086,17 @@ mod tests {
     fn language_follows_extension() {
         assert_eq!(language_for(Path::new("a/B.JSON")), "json");
         assert_eq!(language_for(Path::new("notes")), "plain");
+    }
+
+    #[test]
+    fn line_and_column_map_to_byte_offsets() {
+        use notelet_core::textops::TextLocation;
+
+        let text = "ab\n中文x\nlast";
+        let at = |line, column| super::offset_of(text, TextLocation { line, column });
+        assert_eq!(at(1, 1), 0);
+        assert_eq!(at(2, 3), "ab\n中文".len());
+        assert_eq!(at(2, 99), "ab\n中文x".len(), "列越界停在行尾");
+        assert_eq!(at(9, 1), text.len(), "行越界停在文末");
     }
 }

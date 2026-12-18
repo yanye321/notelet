@@ -6,8 +6,12 @@
 //! 多光标时每个选区独立执行一次，从文档末尾往前写回；`Report` 只取主选区。
 
 mod case;
+mod encode;
 mod env;
+mod generate;
+mod json;
 mod lines;
+mod time;
 
 use std::ops::Range;
 
@@ -104,21 +108,70 @@ impl OpError {
 /// 算子的返回类型。
 pub type OpResult = Result<OpOutput, OpError>;
 
+/// 算子的分类：右键菜单里的子菜单、命令面板里的分组。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OpCategory {
+    Json,
+    Encode,
+    Time,
+    Lines,
+    Case,
+    Generate,
+}
+
+impl OpCategory {
+    /// 全部分类，顺序即菜单顺序。
+    pub const ALL: [Self; 6] = [
+        Self::Json,
+        Self::Encode,
+        Self::Time,
+        Self::Lines,
+        Self::Case,
+        Self::Generate,
+    ];
+
+    /// 分类名称的词条键。
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Json => "menu.group_json",
+            Self::Encode => "menu.group_encode",
+            Self::Time => "menu.group_time",
+            Self::Lines => "menu.group_lines",
+            Self::Case => "menu.group_case",
+            Self::Generate => "menu.group_generate",
+        }
+    }
+}
+
 /// 文本处理算子。
 pub trait TextOp: Send + Sync {
     /// 稳定标识，用于快捷键绑定与设置持久化。
     fn id(&self) -> &'static str;
     /// 文案键，必须在 `zh-CN` 与 `en-US` 两份词条里同时存在。
     fn label_key(&self) -> &'static str;
+    /// 所属分类。
+    fn category(&self) -> OpCategory;
     /// 输入范围。
     fn scope(&self) -> OpScope;
     /// 执行算子。
     fn apply(&self, input: OpInput<'_>) -> OpResult;
 }
 
-/// 默认算子注册表，顺序即菜单顺序。
+/// 默认算子注册表，顺序即菜单与命令面板里的顺序。
 pub fn registry() -> Vec<Box<dyn TextOp>> {
     vec![
+        Box::new(json::JsonFormat),
+        Box::new(json::JsonMinify),
+        Box::new(json::JsonValidate),
+        Box::new(json::JsonEscape),
+        Box::new(json::JsonUnescape),
+        Box::new(encode::UrlEncode),
+        Box::new(encode::UrlDecode),
+        Box::new(encode::Base64Encode),
+        Box::new(encode::Base64Decode),
+        Box::new(encode::HtmlEncode),
+        Box::new(encode::HtmlDecode),
+        Box::new(time::Timestamp),
         Box::new(lines::DedupeLines),
         Box::new(lines::SortLines),
         Box::new(lines::ReverseLines),
@@ -129,6 +182,10 @@ pub fn registry() -> Vec<Box<dyn TextOp>> {
         Box::new(case::SnakeCase),
         Box::new(case::KebabCase),
         Box::new(case::CamelCase),
+        Box::new(generate::UuidV4),
+        Box::new(generate::UuidV7),
+        Box::new(generate::RandomString),
+        Box::new(generate::Stats),
     ]
 }
 

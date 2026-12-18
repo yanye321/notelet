@@ -99,6 +99,7 @@ struct ClosedTab {
 trait TextOp: Send + Sync {
     fn id(&self) -> &'static str;
     fn label_key(&self) -> &'static str;   // 词条键，两份词条同时存在
+    fn category(&self) -> OpCategory;      // Json | Encode | Time | Lines | Case | Generate，菜单分组用
     fn scope(&self) -> OpScope;
     fn apply(&self, input: OpInput<'_>) -> Result<OpOutput, OpError>;
 }
@@ -191,7 +192,11 @@ struct OpError {
 
 **(f) Diff**
 
-选两个标签 → 用 `similar` 算行级差异 → 在两个只读编辑器中并排展示，用编辑器装饰高亮差异行，两侧同步滚动 → 可导出统一格式补丁，以 `NewTab` 打开。Diff 视图不改动原标签内容。
+右键点另一个标签选「与当前标签对比」，或命令面板选「与其它标签对比…」再挑一个标签 → 以被选标签为原版、当前标签为新版，用 `similar` 算行级差异，生成统一格式补丁（`notelet-core::diff`）→ 交给 gpui-kit 的只读 Diff 视图展示，代替编辑器显示，默认并排、可切换统一视图 → 可导出补丁到新草稿标签。对比是一次性快照，不随编辑更新，切换标签即关闭；内容相同时只在状态栏提示。
+
+**(f2) 命令面板**
+
+`Ctrl` + `Shift` + `P` 或 `F1` 打开，列出常用命令与按分类分组的全部算子，输入即过滤；算子的英文 id 也作为搜索关键词。面板在对话框里，焦点不在主视图内，所以条目不挂 Action，确认后先关闭对话框、把焦点还给编辑器，再直接调用对应的方法。右键菜单用同样的分类做子菜单。
 
 **(g) 打开与保存文件**
 
@@ -214,6 +219,7 @@ struct OpError {
 | `Ctrl` + `O` | 打开文件 |
 | `Ctrl` + `S` / `Ctrl` + `Shift` + `S` | 保存 / 另存为 |
 | `Ctrl` + `,` | 打开设置文件 |
+| `Ctrl` + `Shift` + `P` / `F1` | 命令面板 |
 
 ## 6. 性能与内存要点
 

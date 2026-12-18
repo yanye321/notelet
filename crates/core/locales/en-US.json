@@ -9,7 +9,28 @@
     "close": "Close tab"
   },
   "menu": {
-    "text_processing": "Text Processing"
+    "text_processing": "Text Processing",
+    "group_json": "JSON",
+    "group_encode": "Encode",
+    "group_time": "Time",
+    "group_lines": "Lines",
+    "group_case": "Case",
+    "group_generate": "Generate & count",
+    "group_commands": "Commands",
+    "palette_placeholder": "Type a command or operation…",
+    "no_results": "No matching commands"
+  },
+  "command": {
+    "palette": "Command palette",
+    "new_tab": "New tab",
+    "close_tab": "Close tab",
+    "reopen_tab": "Reopen closed tab",
+    "open_file": "Open file…",
+    "save": "Save",
+    "save_as": "Save as…",
+    "settings": "Open settings",
+    "compare": "Compare with another tab…",
+    "compare_with_active": "Compare with current tab"
   },
   "op": {
     "dedupe_lines": "Dedupe lines",
@@ -21,7 +42,54 @@
     "lower_case": "lowercase",
     "snake_case": "to_snake_case",
     "kebab_case": "to-kebab-case",
-    "camel_case": "toCamelCase"
+    "camel_case": "toCamelCase",
+    "json_format": "Format JSON",
+    "json_minify": "Minify JSON",
+    "json_validate": "Validate JSON",
+    "json_escape": "Escape JSON string",
+    "json_unescape": "Unescape JSON string",
+    "url_encode": "URL encode",
+    "url_decode": "URL decode",
+    "base64_encode": "Base64 encode",
+    "base64_decode": "Base64 decode",
+    "html_encode": "Encode HTML entities",
+    "html_decode": "Decode HTML entities",
+    "timestamp": "Timestamp ⇄ date",
+    "uuid_v4": "Insert UUID v4",
+    "uuid_v7": "Insert UUID v7",
+    "random_string": "Insert random string",
+    "stats": "Count lines and characters"
+  },
+  "report": {
+    "json_valid": "Valid JSON",
+    "unit_seconds": "Seconds",
+    "unit_millis": "Milliseconds",
+    "unit_micros": "Microseconds",
+    "local_time": "Local",
+    "utc_time": "UTC",
+    "iso8601": "ISO 8601",
+    "lines": "Lines",
+    "chars": "Characters",
+    "bytes": "Bytes"
+  },
+  "diff": {
+    "title": "Compare: {left} → {right}",
+    "export": "Export patch",
+    "split": "Side by side",
+    "unified": "Unified",
+    "close": "Close comparison",
+    "pick_placeholder": "Pick a tab to compare with the current one…"
+  },
+  "status": {
+    "large_file": "Large file mode: syntax highlighting and soft wrap are off",
+    "saved": "Saved: {path}",
+    "recovered": "Recovered {count} tabs from drafts",
+    "session_broken": "The session file was damaged and backed up to {path}; tabs were recovered from drafts",
+    "settings_reloaded": "Settings reloaded",
+    "diff_identical": "The two tabs are identical"
+  },
+  "dialog": {
+    "ok": "OK"
   },
   "error": {
     "selection_required": "Select some text first",
@@ -31,16 +99,14 @@
     "random_unavailable": "The system random number source is unavailable",
     "save_failed": "Could not save: {path}",
     "instance_running": "Notelet is already running.",
-    "persist_unavailable": "Cannot read or write the data directory; changes will not be saved automatically: {path}"
-  },
-  "status": {
-    "large_file": "Large file mode: syntax highlighting and soft wrap are off",
-    "saved": "Saved: {path}",
-    "recovered": "Recovered {count} tabs from drafts",
-    "session_broken": "The session file was damaged and backed up to {path}; tabs were recovered from drafts",
-    "settings_reloaded": "Settings reloaded"
-  },
-  "dialog": {
-    "ok": "OK"
+    "persist_unavailable": "Cannot read or write the data directory; changes will not be saved automatically: {path}",
+    "invalid_json": "Invalid JSON at line {line}, column {column}",
+    "invalid_json_string": "Not a valid JSON string",
+    "invalid_base64": "Not valid Base64",
+    "decoded_not_utf8": "The decoded result is not UTF-8 text",
+    "timestamp_out_of_range": "The timestamp is out of the supported range",
+    "not_a_time": "Not a recognizable timestamp or date",
+    "diff_failed": "Could not show the comparison",
+    "compare_same_tab": "Pick a different tab to compare"
   }
 }

@@ -1,6 +1,6 @@
 //! 行级算子：去重、排序、反转、删除空行、去除首尾空白。行结构保持不变。
 
-use super::{OpInput, OpOutput, OpResult, OpScope, TextOp, join_lines, split_lines};
+use super::{OpCategory, OpInput, OpOutput, OpResult, OpScope, TextOp, join_lines, split_lines};
 
 /// 对输入的每一行做转换，输出选中全部新文本。
 fn transform(input: &str, f: impl FnOnce(Vec<&str>) -> Vec<String>) -> OpResult {
@@ -18,6 +18,10 @@ impl TextOp for DedupeLines {
 
     fn label_key(&self) -> &'static str {
         "op.dedupe_lines"
+    }
+
+    fn category(&self) -> OpCategory {
+        OpCategory::Lines
     }
 
     fn scope(&self) -> OpScope {
@@ -48,6 +52,10 @@ impl TextOp for SortLines {
         "op.sort_lines"
     }
 
+    fn category(&self) -> OpCategory {
+        OpCategory::Lines
+    }
+
     fn scope(&self) -> OpScope {
         OpScope::Document
     }
@@ -72,6 +80,10 @@ impl TextOp for ReverseLines {
         "op.reverse_lines"
     }
 
+    fn category(&self) -> OpCategory {
+        OpCategory::Lines
+    }
+
     fn scope(&self) -> OpScope {
         OpScope::Document
     }
@@ -93,6 +105,10 @@ impl TextOp for RemoveEmptyLines {
 
     fn label_key(&self) -> &'static str {
         "op.remove_empty_lines"
+    }
+
+    fn category(&self) -> OpCategory {
+        OpCategory::Lines
     }
 
     fn scope(&self) -> OpScope {
@@ -120,6 +136,10 @@ impl TextOp for TrimLines {
 
     fn label_key(&self) -> &'static str {
         "op.trim_lines"
+    }
+
+    fn category(&self) -> OpCategory {
+        OpCategory::Lines
     }
 
     fn scope(&self) -> OpScope {
