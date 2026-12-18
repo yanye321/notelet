@@ -95,16 +95,16 @@ gpui-pre，`opt-level = 3` 的完整数据：
 | 程序化替换与撤销（多选区） | 不完全通过 | gpui-kit 1.0 的多范围替换 `replace_text_in_ranges` 是 `pub(crate)`，只能逐个替换，每个选区各占一步撤销。需要上游公开该接口 |
 | 中文字形 | 通过 | 中、日、韩文字与全角标点均正常显示，无方块，行高一致；截图 `scripts/m0-shot.ps1` |
 | 语法高亮 | 通过 | 12 种语言的 tree-sitter feature 全部编译进包，体积在预算内 |
-| 右键菜单接入算子 | 已接入，待人工确认 | 算子名称走 `i18n`；gpui-component 内置的剪切 / 复制 / 粘贴用它自己的词条，语言代码是 `en` / `zh-CN`，启动时按界面语言设置 |
+| 右键菜单接入算子 | 通过 | 算子名称走 `i18n`；gpui-component 内置的剪切 / 复制 / 粘贴用它自己的词条，语言代码是 `en` / `zh-CN`，启动时按界面语言设置 |
 
 ## 6. 人工确认（Windows）
 
 | 项目 | 结果 |
 | --- | --- |
-| 中文输入法（微软拼音，gpui-pre） | 通过：输入流畅 |
+| 中文输入法（微软拼音，gpui-pre） | 通过：输入流畅（去掉 gpui-fast 绕过代码后复测仍正常） |
 | 多光标：`Alt` 相关快捷键（gpui-pre） | 通过 |
-| 前台窗口下滚动三份大文本 | 待确认 |
-| 右键「文本处理」算子：结果保持选中，`Ctrl` + `Z` 一步撤销 | 待确认 |
+| 前台窗口下滚动三份大文本 | 通过：流畅 |
+| 右键「文本处理」算子：结果保持选中，`Ctrl` + `Z` 一步撤销 | 通过 |
 
 运行方式：`cargo run --release -p notelet-app -- <文件>`。
 
@@ -129,9 +129,9 @@ gpui-pre，`opt-level = 3` 的完整数据：
 
 ## 8. 结论
 
-Windows 上的验证门除待确认的两项外全部通过，继续使用 GPUI Kit，不触发退路：
+Windows 上的验证门全部通过，继续使用 GPUI Kit，不触发退路：
 
 - GPUI 后端选 **gpui-pre**；gpui-fast 保留为 feature，因输入后不刷新暂不可用；
 - release 用 **`opt-level = 3`**；
 - 大文件模式在 M1 实现：超过阈值关闭 tree-sitter 高亮与软换行；
-- 向上游报告：gpui-fast 输入后不刷新；需求：公开多范围替换（一步撤销）；gpui-pre 的 `VSyncProvider` 空闲时按需唤醒。
+- 已向上游报告：gpui-fast 输入后不刷新（[gpui-kit#4880](https://github.com/longbridge/gpui-kit/issues/4880)）；公开多范围替换以便一步撤销（[gpui-kit#4881](https://github.com/longbridge/gpui-kit/issues/4881)）。gpui-pre 的 `VSyncProvider` 空闲唤醒已有相关讨论（[gpui-kit#3795](https://github.com/longbridge/gpui-kit/issues/3795) 涉及同一循环），M1 结束前评估是否自行打补丁。
