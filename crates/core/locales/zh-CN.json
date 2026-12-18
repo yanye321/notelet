@@ -1,0 +1,27 @@
+{
+  "app": {
+    "name": "Notelet",
+    "tagline": "临时文本工作台"
+  },
+  "tab": {
+    "untitled": "未命名"
+  },
+  "menu": {
+    "text_processing": "文本处理"
+  },
+  "op": {
+    "dedupe_lines": "去重行",
+    "sort_lines": "行排序",
+    "reverse_lines": "反转行序",
+    "remove_empty_lines": "删除空行",
+    "trim_lines": "去除首尾空白",
+    "upper_case": "转为大写",
+    "lower_case": "转为小写",
+    "snake_case": "转为 snake_case",
+    "kebab_case": "转为 kebab-case",
+    "camel_case": "转为 camelCase"
+  },
+  "error": {
+    "invalid_input": "输入无法处理"
+  }
+}

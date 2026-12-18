@@ -1,0 +1,18 @@
+[package]
+name = "notelet-app"
+description = "Notelet 应用外壳：窗口、标签栏、菜单、命令面板、状态栏与启动流程。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "notelet"
+path = "src/main.rs"
+
+[dependencies]
+notelet-core.workspace = true
+notelet-shell.workspace = true
+
+[lints]
+workspace = true

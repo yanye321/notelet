@@ -1,0 +1,21 @@
+# Rust 构建产物
+/target/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sw?
+
+# 日志与临时文件
+*.log
+*.tmp
+
+# 本地 AI 工具配置：留在本机用，不进版本库
+.claude
+.codex

@@ -1,0 +1,89 @@
+# AGENTS.md
+
+> 本文件是本项目 AI 编码工具的**单一真相源**。其它工具入口若存在，只应引用本文件，不要重复维护规则。
+
+Notelet 是面向开发者与运维的「临时文本工作台」：粘贴、处理、看一眼、关掉。没有工作区，没有文件树。
+
+## 工作方式
+
+- 默认用中文沟通；代码标识符、命令和模型名保持原文。注释与文档以中文为主。
+- 规则冲突时以本文件为准；本文件没写的，按 `docs/` 里的需求、架构与路线图执行。
+
+## 产品红线
+
+- **打开不用等，关掉不可惜，忘了关也不碍事**：点开即可输入；空闲时 CPU ≈ 0、内存尽量小。任何会让启动变慢或后台空转的改动都要先说明理由。
+- **没有工作区**：不引入项目、文件夹、文件树、会话工作区之类的概念。标签就是草稿。
+- **草稿是第一等公民**：内容、光标和滚动位置在重启后必须恢复；保存为文件只是附加能力。
+- **不做**：LSP、代码补全、终端、Git、插件系统、远程编辑、云同步、遥测。
+- **不引入 WebView**：gpui-wry、wry 和系统 WebView 控件都不用。Markdown 预览必须原生渲染。
+
+## 快速原则
+
+- **内核 / 外壳分离**：`notelet-core` 不依赖 gpui 或任何 UI 库；UI 只做事件转发和绘制。依赖方向只能是 `app → shell → core`。
+- **编辑器控件是外购件**：编辑器（Editor）与 Markdown 预览（TextView）只能通过 `notelet-shell` 的适配器使用，业务代码不直接依赖其内部类型；`app` 可以直接用 gpui-kit 的窗口、菜单、按钮等通用组件。适配器先写成具体类型，不预先抽 trait。
+- **文本操作可链式**：每个算子输入选中的文本，输出替换文本与新选区（或插入 / 展示 / 新标签）；处理后重新选中结果，撤销栈合并为一步。算子是纯函数，时间与随机数由调用方注入。
+- **仅支持 Windows + macOS**：不要新增 Linux 代码、依赖、构建产物或文档承诺。
+- **中英文同步**：任何用户可见文案必须同时补齐 `zh-CN` 与 `en-US` 词条，不允许只写一种语言。
+- **尊重 dirty worktree**：不要回滚或覆盖非本轮改动；需要动到已修改文件时先读清楚。
+- **提交与分支策略**：直接在 `main` 上提交并推送，不新建工作分支；提交信息用单行 Conventional Commits（`feat:`、`fix:`、`refactor:`、`docs:`）。
+- 不做超出当前需求的抽象、兼容垫片或提前优化；遇到真实复杂度再抽象。
+
+## 技术栈
+
+| 维度 | 选型 |
+| --- | --- |
+| 语言 | Rust，2024 edition |
+| UI | GPUI Kit 1.x（gpui-base + gpui-component）：Rust 原生、GPU 绘制、无 WebView；GPUI 后端（`gpui-pre` / `gpui-fast`）在 M0 实测后选定 |
+| 持久化 | `session.json`（元数据）+ `drafts/<id>.txt`（正文），原子写（`notelet-core::fileio`） |
+| 构建 | cargo workspace，`resolver = "3"` |
+| 质量 | rustfmt、clippy、cargo test |
+
+## 目录约定
+
+```text
+crates/
+  core/              # 内核：不依赖任何 UI 框架
+    src/textops/     # 文本处理算子：纯函数，可链式
+    src/session.rs   # 标签 / 草稿 / 会话模型
+    src/settings.rs  # 设置模型
+    src/fileio.rs    # 原子写与文件读取
+    src/i18n.rs      # 词条加载与查找
+    locales/         # zh-CN.json、en-US.json，键集合必须一致
+  shell/             # gpui-kit 适配层：编辑器控件、Markdown 预览。业务只经这里使用这两个控件
+  app/               # 应用外壳：窗口、标签栏、菜单、命令面板、状态栏、启动流程
+docs/                # 需求、选型、架构、路线图、国际化、平台策略
+```
+
+## 常用命令
+
+```bash
+cargo run -p notelet-app
+cargo fmt
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+## 当前阶段：M0 技术验证
+
+`shell` 与 `app` 目前是空壳。M0 的任务按顺序：
+
+1. 在根 `Cargo.toml` 的 `[workspace.dependencies]` 加入 `gpui-kit`，用 `=` 精确钉版，`default-features = false` 并显式开启所需 feature（见 `docs/tech-selection.md` 第 4 节），提交更新后的 `Cargo.lock`。
+2. 在 `shell` 中建立编辑器适配器（取 / 设选区、替换文本、订阅变更、焦点），在 `app` 中打开窗口并把 `core::textops::registry()` 接到右键菜单。
+3. 用 `gpui-pre` 与 `gpui-fast` 两个后端分别跑通 `docs/roadmap.md` 里的验证门，选定后端。不通过时按 `docs/tech-selection.md` 第 5 节的退路顺序处理。
+
+## Rust 约定
+
+- 依赖版本只写主版本号，如 `"2"`；确需收窄时最多写到 minor。例外：`gpui-kit` 必须在根 `Cargo.toml` 用 `=` 精确钉版，且 `default-features = false`；不单独依赖 gpui、gpui-base、gpui-component、gpui-fast，它们由提交进仓库的 `Cargo.lock` 锁定。升级只在专门的提交中做（一起更新版本与 `Cargo.lock`），升级后重跑性能基线。
+- 错误处理用 `thiserror` 定义可恢复的错误类型。渲染与事件回调里不得 `panic!`、不得 `unwrap()`；可失败的路径返回 `Result` 并记录日志。
+- 平台代码用 `#[cfg(target_os = "macos")]` / `#[cfg(target_os = "windows")]` 隔离；新增能力两端同步实现，或显式标注 TODO。
+- 非显然函数上方写 `///` 文档注释；函数体内只解释隐藏约束、反直觉行为或规避原因，不写历史残留注释。
+- 优先早返回，避免把主流程包进嵌套 `if`；变量声明、副作用、不同语义阶段和 `return` 前用空行分组。
+- 用户可见文案一律走 `notelet-core::i18n`，不允许在代码里硬编码中文或英文字符串。算子的 `label_key` 必须在两份词条里同时存在，有测试保证。
+- 已发布的草稿或设置格式变更必须保留向后兼容：新增字段加 `#[serde(default)]`，不直接覆盖已发布的数据契约。
+
+## 完成定义
+
+- `cargo fmt`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --workspace` 全部通过。
+- 新增的用户可见文案同时包含 `zh-CN` 与 `en-US`。
+- Windows 与 macOS 两端都已考虑；暂时只做一端的要显式标注 TODO。
+- 改 UI 后必须实际操作验证主路径与边界，不只靠类型检查。

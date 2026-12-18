@@ -1,0 +1,37 @@
+# Notelet 的原生 workspace。内核与外壳分层，依赖方向只能是 app -> shell -> core。
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# 依赖版本只写主版本号。例外：gpui-kit 必须在这里用 `=` 精确钉版并关闭默认 feature；
+# gpui、gpui-base、gpui-component、gpui-fast 不单独列出，由 Cargo.lock 锁定。
+# 升级只在专门的提交中做（一起更新版本与 Cargo.lock），升级后重新跑一遍性能基线。
+[workspace.dependencies]
+notelet-core = { path = "crates/core" }
+notelet-shell = { path = "crates/shell" }
+
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[workspace.lints.rust]
+unexpected_cfgs = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# 面向分发的二进制。opt-level 在 M0 对比 3 / "s" / "z" 的启动、滚动与包体后再定。
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "z"
+strip = true

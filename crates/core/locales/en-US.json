@@ -1,0 +1,27 @@
+{
+  "app": {
+    "name": "Notelet",
+    "tagline": "Scratchpad for developers"
+  },
+  "tab": {
+    "untitled": "Untitled"
+  },
+  "menu": {
+    "text_processing": "Text Processing"
+  },
+  "op": {
+    "dedupe_lines": "Dedupe lines",
+    "sort_lines": "Sort lines",
+    "reverse_lines": "Reverse lines",
+    "remove_empty_lines": "Remove empty lines",
+    "trim_lines": "Trim lines",
+    "upper_case": "UPPERCASE",
+    "lower_case": "lowercase",
+    "snake_case": "to_snake_case",
+    "kebab_case": "to-kebab-case",
+    "camel_case": "toCamelCase"
+  },
+  "error": {
+    "invalid_input": "The input could not be processed"
+  }
+}

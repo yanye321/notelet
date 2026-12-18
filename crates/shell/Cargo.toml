@@ -1,0 +1,12 @@
+[package]
+name = "notelet-shell"
+description = "gpui-kit 适配层：编辑器控件与 Markdown 预览。业务代码只经这里使用这两个控件。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

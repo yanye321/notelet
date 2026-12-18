@@ -1,0 +1,77 @@
+# Notelet
+
+**A scratchpad for developers and operators.** Paste, process, glance, close. No workspace, no file tree.
+
+[简体中文](./README.md) | English
+
+<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" />
+<img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" />
+<img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" />
+<img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" />
+<img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" />
+<img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
+
+> Status: design complete, M0 technical validation in progress. No installers yet.
+
+## Why
+
+Comparing an edited config against the original, pulling together a few log snippets, pretty-printing a JSON response, drafting a prompt for an AI chat — these take seconds. They should not require opening a "project", let alone an editor that parks hundreds of megabytes in memory.
+
+Notelet's goal fits in one sentence: **opens without waiting, closes without regret, and stays out of the way when left open.**
+
+- **Type the moment it opens**: no project picker, no file name prompt, no splash screen.
+- **Nearly free to keep around**: idle CPU ≈ 0, small enough to leave open all day.
+- **Drafts saved automatically**: tabs, content, caret and scroll positions survive a restart.
+
+## Core capabilities (planned)
+
+| Capability | Description |
+| --- | --- |
+| Multi-tab drafts | A tab is a draft, not a file; fully restored after restart |
+| Text toolbox | JSON formatting, text diff, URL / Base64, timestamps, dedupe and sort... The selection is kept after each step so operations can be chained |
+| Editing core | Highlighting for common languages, multi-cursor, column selection, regex find and replace; VS Code key bindings |
+| Markdown preview | Split or toggle preview, rendered natively, no WebView |
+| Lightweight | A single native program: no WebView, no bundled runtime |
+
+## Tech stack
+
+- **Rust + [GPUI Kit](https://gpui-kit.com/)**: a native Rust UI framework drawn directly by the GPU, no browser engine.
+- **Kernel / shell separation**: text processing, session, settings and file IO live in `notelet-core`, which depends on no UI framework and is tested in isolation; the UI layer can be replaced as a whole.
+- **Platforms**: Windows and macOS first.
+- **Languages**: Simplified Chinese and English UI, following the system language by default.
+
+## Repository layout
+
+```text
+crates/
+  core/      # Kernel: text operations, session model, settings, file IO, locales (no UI deps)
+  shell/     # gpui-kit adapter: editor control and Markdown preview; business code reaches these two controls only through here
+  app/       # Application shell: window, tab bar, menus, command palette, status bar, startup
+docs/        # Requirements, tech selection, architecture, roadmap, i18n and platform policies
+```
+
+## Development
+
+Requires the Rust toolchain (see `rust-toolchain.toml`).
+
+```bash
+cargo run -p notelet-app                       # run (placeholder until M0)
+cargo fmt                                      # format
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+Coding conventions live in [AGENTS.md](./AGENTS.md), the single source of truth for every coding tool, AI included.
+
+## Documentation (Chinese)
+
+- [Requirements](./docs/requirements.md)
+- [Tech selection](./docs/tech-selection.md)
+- [Architecture](./docs/architecture.md)
+- [Roadmap and validation gates](./docs/roadmap.md)
+- [i18n policy](./docs/i18n.md)
+- [Platform policy](./docs/platforms.md)
+
+## License
+
+[Apache-2.0](./LICENSE)
