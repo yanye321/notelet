@@ -11,4 +11,14 @@ mod editor;
 #[cfg(test)]
 extern crate gpui_kit as gpui;
 
-pub use editor::{Edit, EditorOptions, MenuGroup, MenuItem, TextEditor, TextEditorEvent};
+pub use editor::{
+    CursorInfo, Edit, EditMenuLabels, EditorOptions, MenuGroup, MenuItem, TextEditor,
+    TextEditorEvent,
+};
+
+/// 编辑器自带的动作，供应用菜单与快捷键列表引用。
+pub mod actions {
+    pub use gpui_kit::component::input::{
+        Copy, Cut, Paste, Redo, Replace, Search, SelectAll, Undo,
+    };
+}

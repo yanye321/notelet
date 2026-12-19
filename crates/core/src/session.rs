@@ -12,7 +12,10 @@ use uuid::Uuid;
 use crate::fileio::LineEnding;
 
 /// 会话文件格式版本。
-pub const SESSION_VERSION: u32 = 1;
+///
+/// - 1：草稿标题取正文首行。
+/// - 2：标题只存用户起的名字，默认显示「未命名 N」；从 1 迁移时清空自动生成的标题。
+pub const SESSION_VERSION: u32 = 2;
 
 /// 「最近关闭」的保留天数，超过后在启动时清理。
 pub const RECENTLY_CLOSED_DAYS: i64 = 7;
@@ -80,9 +83,12 @@ pub struct Scroll {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tab {
     pub id: Uuid,
-    /// 显示名：首行截断或文件名；为空时由 UI 层显示「未命名」。
+    /// 用户起的名字；为空时显示文件名或「未命名 N」，见 [`Tab::label`]。
     #[serde(default)]
     pub title: String,
+    /// 草稿编号，显示为「未命名 N」。0 表示还没分配，加载会话时补上，见 [`Session::ensure_valid`]。
+    #[serde(default)]
+    pub number: u32,
     #[serde(default)]
     pub kind: TabKind,
     /// 语言标识，如 `json`、`sql`、`markdown`；默认 `plain`。
@@ -108,6 +114,7 @@ impl Tab {
         Self {
             id: Uuid::new_v4(),
             title: String::new(),
+            number: 0,
             kind: TabKind::Draft,
             language: default_language(),
             carets: vec![CaretState::at(0)],
@@ -135,23 +142,31 @@ impl Tab {
     pub fn draft_file_name(&self) -> String {
         format!("{}.txt", self.id)
     }
+
+    /// 标签上显示什么：用户起的名字优先，其次是文件名，最后是「未命名 N」。
+    pub fn label(&self) -> TabLabel<'_> {
+        let title = self.title.trim();
+        if !title.is_empty() {
+            return TabLabel::Custom(title);
+        }
+
+        match &self.kind {
+            TabKind::File { path, .. } => TabLabel::File(
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string()),
+            ),
+            TabKind::Draft => TabLabel::Untitled(self.number),
+        }
+    }
 }
 
-/// 标题最多显示的字符数。
-const TITLE_MAX_CHARS: usize = 32;
-
-/// 由正文生成草稿标题：第一个非空行，去掉首尾空白，超长截断并加 `…`。全文为空时返回空串，
-/// 由 UI 层显示「未命名」。
-pub fn title_from_text(text: &str) -> String {
-    let Some(line) = text.lines().map(str::trim).find(|line| !line.is_empty()) else {
-        return String::new();
-    };
-
-    let mut title: String = line.chars().take(TITLE_MAX_CHARS).collect();
-    if line.chars().nth(TITLE_MAX_CHARS).is_some() {
-        title.push('…');
-    }
-    title
+/// 标签的显示名。「未命名 N」的文案由 UI 层按界面语言生成。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TabLabel<'a> {
+    Custom(&'a str),
+    File(String),
+    Untitled(u32),
 }
 
 /// 「最近关闭」里的一项。草稿文件保留到被清理为止。
@@ -238,7 +253,10 @@ impl Session {
 
     /// 追加一个草稿标签并激活，返回它的 id。
     pub fn push_draft(&mut self) -> Uuid {
-        let tab = Tab::new_draft();
+        let tab = Tab {
+            number: self.next_number(),
+            ..Tab::new_draft()
+        };
         let id = tab.id;
         self.tabs.push(tab);
         self.active = Some(id);
@@ -278,7 +296,39 @@ impl Session {
         purged
     }
 
-    /// 保证会话可用：至少有一个标签，且活动标签存在。
+    /// 新草稿的编号：打开的草稿里没用过的最小正整数，和记事本类编辑器一样会复用空出来的编号。
+    pub fn next_number(&self) -> u32 {
+        let used: std::collections::HashSet<u32> = self
+            .tabs
+            .iter()
+            .filter(|tab| matches!(tab.kind, TabKind::Draft))
+            .map(|tab| tab.number)
+            .collect();
+        (1..).find(|n| !used.contains(n)).unwrap_or(1)
+    }
+
+    /// 给没有编号或编号重复的草稿补编号；先出现的保留原编号。重新打开最近关闭的标签后也要调用。
+    pub fn assign_numbers(&mut self) {
+        let mut used = std::collections::HashSet::new();
+        let mut pending = Vec::new();
+        for (index, tab) in self.tabs.iter().enumerate() {
+            if !matches!(tab.kind, TabKind::Draft) {
+                continue;
+            }
+            if tab.number == 0 || !used.insert(tab.number) {
+                pending.push(index);
+            }
+        }
+
+        let mut candidates = (1..).filter(|n| !used.contains(n));
+        for index in pending {
+            if let Some(number) = candidates.next() {
+                self.tabs[index].number = number;
+            }
+        }
+    }
+
+    /// 保证会话可用：至少有一个标签，活动标签存在，草稿都有编号。
     pub fn ensure_valid(&mut self) {
         if self.tabs.is_empty() {
             self.push_draft();
@@ -288,6 +338,21 @@ impl Session {
         if self.active_tab().is_none() {
             self.active = Some(self.tabs[0].id);
         }
+        self.assign_numbers();
+    }
+
+    /// 把旧版本的会话升级到 [`SESSION_VERSION`]。反序列化后、[`Session::ensure_valid`] 之前调用。
+    pub(crate) fn migrate(&mut self) {
+        if self.version < 2 {
+            // 版本 1 的标题都是自动生成的（首行或文件名），不是用户起的名字。
+            for tab in &mut self.tabs {
+                tab.title.clear();
+            }
+            for closed in &mut self.recently_closed {
+                closed.tab.title.clear();
+            }
+        }
+        self.version = SESSION_VERSION;
     }
 
     /// 序列化为 JSON 文本。
@@ -298,6 +363,7 @@ impl Session {
     /// 从 JSON 文本恢复；缺失字段取默认值，并保证会话可用（见 [`Session::ensure_valid`]）。
     pub fn from_json(json: &str) -> serde_json::Result<Self> {
         let mut session: Self = serde_json::from_str(json)?;
+        session.migrate();
         session.ensure_valid();
         Ok(session)
     }
@@ -307,7 +373,7 @@ impl Session {
 mod tests {
     use chrono::{TimeDelta, Utc};
 
-    use super::{CaretState, SESSION_VERSION, Scroll, Session, Tab, TabKind};
+    use super::{CaretState, SESSION_VERSION, Scroll, Session, Tab, TabKind, TabLabel};
     use crate::fileio::LineEnding;
 
     fn active_id(session: &Session) -> uuid::Uuid {
@@ -427,18 +493,82 @@ mod tests {
     }
 
     #[test]
-    fn title_uses_first_non_empty_line() {
-        assert_eq!(
-            super::title_from_text("\n  \n  select 1;\nfrom t"),
-            "select 1;"
-        );
-        assert_eq!(super::title_from_text(""), "");
-        assert_eq!(super::title_from_text("   \n"), "");
+    fn labels_prefer_custom_then_file_then_number() {
+        let mut session = Session::new_empty();
+        let tab = session.active_tab_mut().expect("active tab");
+        assert_eq!(tab.label(), TabLabel::Untitled(1));
 
-        let long = "中".repeat(40);
-        let title = super::title_from_text(&long);
-        assert_eq!(title.chars().count(), 33);
-        assert!(title.ends_with('…'));
+        tab.kind = TabKind::File {
+            path: "dir/a.sql".into(),
+            dirty: false,
+            line_ending: LineEnding::Lf,
+        };
+        assert_eq!(tab.label(), TabLabel::File("a.sql".into()));
+
+        tab.title = "  查询  ".into();
+        assert_eq!(tab.label(), TabLabel::Custom("查询"));
+    }
+
+    #[test]
+    fn draft_numbers_reuse_the_smallest_free_one() {
+        let mut session = Session::new_empty();
+        let second = session.push_draft();
+        session.push_draft();
+        let numbers = |s: &Session| s.tabs.iter().map(|tab| tab.number).collect::<Vec<_>>();
+        assert_eq!(numbers(&session), vec![1, 2, 3]);
+
+        session.close_tab(second, Utc::now());
+        session.push_draft();
+        assert_eq!(numbers(&session), vec![1, 3, 2]);
+    }
+
+    #[test]
+    fn reopened_tab_with_taken_number_is_renumbered() {
+        let mut session = Session::new_empty();
+        let first = session.tabs[0].id;
+        session.close_tab(first, Utc::now());
+        // 关掉最后一个标签时自动新建的草稿拿到了 1。
+        let closed = session.recently_closed.pop().expect("closed").tab;
+        session.tabs.push(closed);
+        session.assign_numbers();
+
+        let numbers: Vec<_> = session.tabs.iter().map(|tab| tab.number).collect();
+        assert_eq!(numbers, vec![1, 2]);
+    }
+
+    #[test]
+    fn version_1_titles_are_cleared_and_numbered() {
+        let json = r#"{
+            "version": 1,
+            "tabs": [
+                {"id": "00000000-0000-0000-0000-000000000001", "title": "select 1;"},
+                {"id": "00000000-0000-0000-0000-000000000002", "title": "a.sql",
+                 "kind": {"type": "file", "path": "a.sql"}},
+                {"id": "00000000-0000-0000-0000-000000000003", "title": "notes"}
+            ]
+        }"#;
+
+        let session = Session::from_json(json).expect("deserialize");
+        assert_eq!(session.version, SESSION_VERSION);
+        let labels: Vec<_> = session.tabs.iter().map(Tab::label).collect();
+        assert_eq!(
+            labels,
+            vec![
+                TabLabel::Untitled(1),
+                TabLabel::File("a.sql".into()),
+                TabLabel::Untitled(2),
+            ]
+        );
+    }
+
+    #[test]
+    fn current_version_keeps_custom_titles() {
+        let mut session = Session::new_empty();
+        session.tabs[0].title = "查询".into();
+        let json = session.to_json().expect("serialize");
+
+        let restored = Session::from_json(&json).expect("deserialize");
+        assert_eq!(restored.tabs[0].label(), TabLabel::Custom("查询"));
     }
 
     #[test]

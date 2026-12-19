@@ -32,6 +32,12 @@ pub struct Settings {
     pub autosave_ms: u64,
     /// 是否持久化草稿；关闭后退出即丢弃，适合处理敏感内容。
     pub persist_drafts: bool,
+    /// 标题栏下方的工具栏，默认隐藏。
+    pub show_toolbar: bool,
+    /// 菜单栏常驻展开；默认折叠成标题栏左侧的菜单按钮，按 Alt 临时展开。
+    pub show_menu_bar: bool,
+    /// 底部状态栏。
+    pub show_status_bar: bool,
 }
 
 impl Default for Settings {
@@ -47,6 +53,20 @@ impl Default for Settings {
             show_whitespace: false,
             autosave_ms: 500,
             persist_drafts: true,
+            show_toolbar: false,
+            show_menu_bar: false,
+            show_status_bar: true,
+        }
+    }
+}
+
+impl Theme {
+    /// 主题按钮的循环顺序：跟随系统 → 亮 → 暗 → 跟随系统。
+    pub fn next(self) -> Self {
+        match self {
+            Self::System => Self::Light,
+            Self::Light => Self::Dark,
+            Self::Dark => Self::System,
         }
     }
 }
@@ -73,6 +93,15 @@ mod tests {
         assert!(settings.locale.is_empty(), "默认跟随系统语言");
         assert_eq!(settings.theme, Theme::System);
         assert_eq!(settings.autosave_ms, 500);
+        assert!(!settings.show_toolbar, "工具栏默认隐藏");
+        assert!(settings.show_status_bar);
+    }
+
+    #[test]
+    fn theme_cycles_through_all_modes() {
+        assert_eq!(Theme::System.next(), Theme::Light);
+        assert_eq!(Theme::Light.next(), Theme::Dark);
+        assert_eq!(Theme::Dark.next(), Theme::System);
     }
 
     #[test]

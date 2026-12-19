@@ -1,12 +1,14 @@
-//! 主视图：标签栏、编辑器与状态栏。负责标签的增删切换、草稿自动保存、打开与保存文件、
-//! 应用设置，以及把文本处理算子接到当前编辑器。
+//! 主视图：标题栏（含标签）、工具栏、编辑器与状态栏。负责标签的增删切换、草稿自动保存、
+//! 打开与保存文件、应用设置，以及把文本处理算子接到当前编辑器。
 //!
 //! 标签的元数据由 [`Session`] 持有；编辑器按需创建：只有被激活过的标签才读取正文、创建编辑器。
-//! 命令面板见 [`palette`]，两标签对比见 [`compare`]。
+//! 外框见 [`chrome`]，菜单见 [`menus`]，命令面板见 [`palette`]，两标签对比见 [`compare`]。
 
+mod chrome;
 mod compare;
 #[cfg(test)]
 mod flow_tests;
+mod menus;
 mod palette;
 
 use std::collections::{HashMap, HashSet};
@@ -15,11 +17,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Utc;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::CommandState;
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::tab::{Tab as TabItem, TabBar};
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, Theme, ThemeMode};
+use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, WindowExt as _, v_flex};
 use gpui_kit::{
     Action, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
@@ -28,14 +28,16 @@ use gpui_kit::{
 use notelet_core::fileio::{LineEnding, ReadTextError, read_text_file, write_text_file};
 use notelet_core::i18n;
 use notelet_core::large;
-use notelet_core::session::{CaretState, Session, Tab, TabKind, title_from_text};
+use notelet_core::session::{CaretState, Session, Tab, TabKind, TabLabel};
 use notelet_core::settings::{Settings, Theme as ThemeSetting};
 use notelet_core::store::DataDir;
 use notelet_core::textops::{
     OpCategory, OpInput, OpOutput, OpParams, OpScope, ReportItem, SystemEnv, TextLocation, TextOp,
     registry,
 };
-use notelet_shell::{Edit, EditorOptions, MenuGroup, MenuItem, TextEditor, TextEditorEvent};
+use notelet_shell::{
+    Edit, EditMenuLabels, EditorOptions, MenuGroup, MenuItem, TextEditor, TextEditorEvent,
+};
 use uuid::Uuid;
 
 actions!(
@@ -52,8 +54,34 @@ actions!(
         OpenSettings,
         CommandPalette,
         CompareTabs,
+        RenameTab,
+        CloseOtherTabs,
+        CloseTabsToRight,
+        ToggleMenuBar,
+        ToggleToolbar,
+        ToggleStatusBar,
+        ToggleSoftWrap,
+        ToggleWhitespace,
+        CycleTheme,
+        OpenDataDir,
+        About,
+        Quit,
     ]
 );
+
+/// 切换到指定主题。
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = notelet, no_json)]
+pub struct SetTheme {
+    pub theme: ThemeSetting,
+}
+
+/// 重新打开「最近关闭」里的指定标签。
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = notelet, no_json)]
+pub struct ReopenClosed {
+    pub id: Uuid,
+}
 
 /// 执行一个文本处理算子，`id` 对应 [`TextOp::id`]。
 #[derive(Clone, PartialEq, Action)]
@@ -99,6 +127,12 @@ pub struct Workbench {
     tab_picker: Option<Entity<CommandState>>,
     /// 正在显示的两标签对比；显示时代替编辑器。
     compare: Option<compare::CompareView>,
+    /// 展开时的菜单栏，内容来自 `cx.set_menus`。
+    menu_bar: Entity<AppMenuBar>,
+    /// 按 Alt 临时展开的菜单栏。
+    menu_bar_open: bool,
+    /// 刚按下了单独的 Alt：松开前没有其它输入就切换菜单栏。
+    alt_armed: bool,
 }
 
 impl Workbench {
@@ -120,8 +154,12 @@ impl Workbench {
             palette: None,
             tab_picker: None,
             compare: None,
+            menu_bar: AppMenuBar::new(cx),
+            menu_bar_open: false,
+            alt_armed: false,
         };
 
+        this.refresh_menus(cx);
         if let Some(id) = this.session.active {
             this.ensure_editor(id, None, window, cx);
         }
@@ -229,6 +267,7 @@ impl Workbench {
         }
         let options = self.editor_options(&tab.language, is_large);
         let groups = self.menu_groups();
+        let labels = self.edit_menu_labels();
         let carets: Vec<(usize, usize)> = tab
             .carets
             .iter()
@@ -237,7 +276,7 @@ impl Workbench {
 
         let editor = cx.new(|cx| {
             let mut editor = TextEditor::new(&options, &text, window, cx);
-            editor.set_menu_groups(groups);
+            editor.set_context_menu(labels, groups);
             if !carets.is_empty() {
                 editor.restore_carets(&carets, cx);
             }
@@ -248,8 +287,10 @@ impl Workbench {
             .restore_top_line(tab.scroll.top_line, window);
 
         let subscription = cx.subscribe(&editor, move |this, _, event: &TextEditorEvent, cx| {
-            if matches!(event, TextEditorEvent::Changed) {
-                this.on_text_changed(id, cx);
+            match event {
+                TextEditorEvent::Changed => this.on_text_changed(id, cx),
+                // 状态栏显示光标位置。
+                TextEditorEvent::CursorMoved => cx.notify(),
             }
         });
         self.editors.insert(id, editor);
@@ -269,6 +310,7 @@ impl Workbench {
                     .map(|op| MenuItem {
                         label: self.t(op.label_key()).into(),
                         action: Box::new(RunTextOp { id: op.id() }),
+                        requires_selection: menus::requires_selection(op.scope()),
                     })
                     .collect(),
             })
@@ -276,12 +318,23 @@ impl Workbench {
             .collect()
     }
 
-    /// 标签的显示名：标题，空标题显示「未命名」。
+    fn edit_menu_labels(&self) -> EditMenuLabels {
+        EditMenuLabels {
+            cut: self.t("command.cut").into(),
+            copy: self.t("command.copy").into(),
+            paste: self.t("command.paste").into(),
+            select_all: self.t("command.select_all").into(),
+        }
+    }
+
+    /// 标签的显示名：用户起的名字、文件名或「未命名 N」。
     fn display_title(&self, tab: &Tab) -> String {
-        if tab.title.is_empty() {
-            self.t("tab.untitled")
-        } else {
-            tab.title.clone()
+        match tab.label() {
+            TabLabel::Custom(title) => title.to_string(),
+            TabLabel::File(name) => name,
+            TabLabel::Untitled(number) => {
+                i18n::t_args(self.locale, "tab.untitled_n", &[("n", number.to_string())])
+            }
         }
     }
 
@@ -334,7 +387,7 @@ impl Workbench {
         }
     }
 
-    /// 取出待写盘的草稿正文，同时刷新草稿标签的标题。
+    /// 取出待写盘的草稿正文。
     fn take_dirty_texts(&mut self, cx: &App) -> Vec<(Uuid, String)> {
         let mut texts = Vec::new();
         for id in self.dirty.drain() {
@@ -342,13 +395,6 @@ impl Workbench {
                 continue;
             };
             texts.push((id, editor.read(cx).text(cx)));
-        }
-        for (id, text) in &texts {
-            if let Some(tab) = self.session.tabs.iter_mut().find(|tab| tab.id == *id)
-                && matches!(tab.kind, TabKind::Draft)
-            {
-                tab.title = title_from_text(text);
-            }
         }
         texts
     }
@@ -449,6 +495,7 @@ impl Workbench {
         self.flush(cx);
         self.drop_editor(id);
         self.session.close_tab(id, Utc::now());
+        self.refresh_menus(cx);
         if let Some(active) = self.session.active {
             self.activate(active, window, cx);
         }
@@ -470,12 +517,64 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(closed) = self.session.recently_closed.pop() else {
+        let Some(id) = self
+            .session
+            .recently_closed
+            .last()
+            .map(|closed| closed.tab.id)
+        else {
             return;
         };
-        let id = closed.tab.id;
+        self.reopen(id, window, cx);
+    }
+
+    fn on_reopen_by_id(
+        &mut self,
+        action: &ReopenClosed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.reopen(action.id, window, cx);
+    }
+
+    /// 把「最近关闭」里的标签放回标签栏末尾；编号被占用时重新编号。
+    fn reopen(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .session
+            .recently_closed
+            .iter()
+            .position(|closed| closed.tab.id == id)
+        else {
+            return;
+        };
+        let closed = self.session.recently_closed.remove(index);
         self.session.tabs.push(closed.tab);
+        self.session.assign_numbers();
+        self.refresh_menus(cx);
         self.activate(id, window, cx);
+    }
+
+    fn on_rename_tab(&mut self, _: &RenameTab, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.session.active {
+            self.prompt_rename(id, window, cx);
+        }
+    }
+
+    fn on_close_others(&mut self, _: &CloseOtherTabs, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.session.active {
+            self.close_others(id, window, cx);
+        }
+    }
+
+    fn on_close_to_right(
+        &mut self,
+        _: &CloseTabsToRight,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = self.session.active {
+            self.close_to_right(id, window, cx);
+        }
     }
 
     fn step_tab(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
@@ -528,7 +627,6 @@ impl Workbench {
         };
 
         let tab = Tab {
-            title: file_title(path),
             kind: TabKind::File {
                 path: path.to_path_buf(),
                 dirty: false,
@@ -605,7 +703,7 @@ impl Workbench {
                     path.file_name()
                         .map(|name| name.to_string_lossy().into_owned()),
                 ),
-                None => (None, Some(suggested_file_name(&tab.title))),
+                None => (None, Some(suggested_file_name(&self.display_title(tab)))),
             },
             None => return,
         };
@@ -650,7 +748,10 @@ impl Workbench {
         let language = language_for(path);
         let is_large = self.large.contains(&id);
         if let Some(tab) = self.tab_mut(id) {
-            tab.title = file_title(path);
+            // 另存为新文件时标签改用文件名；覆盖保存保留用户起的名字。
+            if tab.file_path() != Some(path) {
+                tab.title.clear();
+            }
             tab.kind = TabKind::File {
                 path: path.to_path_buf(),
                 dirty: false,
@@ -831,115 +932,151 @@ impl Workbench {
             .join("  ·  ")
     }
 
-    // ----- 绘制 -----
+    // ----- 视图与设置开关 -----
 
-    fn render_tab_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let active = self
-            .session
-            .active
-            .and_then(|id| self.session.tabs.iter().position(|tab| tab.id == id))
-            .unwrap_or(0);
-        let untitled = self.t("tab.untitled");
-        let close_label: SharedString = self.t("tab.close").into();
-        let entity = cx.entity();
+    /// 改一项设置：写回 `settings.json`，刷新菜单的勾选状态。
+    fn update_settings(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings);
+        if self.persist
+            && let Err(error) = self.data.save_settings(&self.settings)
+        {
+            log::warn!("saving settings: {error}");
+            let message = self.t_path("error.save_failed", &self.data.settings_path());
+            self.set_status(message, cx);
+        }
+        self.refresh_menus(cx);
+        cx.notify();
+    }
 
-        let tabs = self
-            .session
-            .tabs
-            .iter()
-            .enumerate()
-            .map(|(index, tab)| {
-                let mut title = if tab.title.is_empty() {
-                    untitled.clone()
-                } else {
-                    tab.title.clone()
-                };
-                if matches!(tab.kind, TabKind::File { dirty: true, .. }) {
-                    title.insert_str(0, "● ");
-                }
-                let id = tab.id;
-                let entity = entity.clone();
-                let close = Button::new(("close-tab", index))
-                    .icon(IconName::Close)
-                    .ghost()
-                    .xsmall()
-                    .tooltip(close_label.clone())
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        entity.update(cx, |this, cx| this.close(id, window, cx));
-                    });
-                TabItem::new().label(title).suffix(close)
-            })
-            .collect::<Vec<_>>();
+    fn toggle_soft_wrap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_settings(cx, |settings| settings.soft_wrap = !settings.soft_wrap);
+        let wrap = self.settings.soft_wrap;
+        for (id, editor) in &self.editors {
+            // 大文件模式始终不换行。
+            let wrap = wrap && !self.large.contains(id);
+            editor.update(cx, |editor, cx| editor.set_soft_wrap(wrap, window, cx));
+        }
+    }
 
-        let on_click_entity = entity.clone();
-        let menu_entity = entity.clone();
-        let new_entity = entity;
-        let ids: Vec<Uuid> = self.session.tabs.iter().map(|tab| tab.id).collect();
-        let active_id = self.session.active;
-        let compare_label: SharedString = self.t("command.compare_with_active").into();
-        let close_menu_label: SharedString = self.t("command.close_tab").into();
-        TabBar::new("tabs")
-            .children(tabs)
-            .selected_index(active)
-            .on_click(move |index, window, cx| {
-                let index = *index;
-                on_click_entity.update(cx, |this, cx| this.activate_index(index, window, cx));
-            })
-            .context_menu(move |index, menu, _, _| {
-                let Some(id) = ids.get(index).copied() else {
-                    return menu;
-                };
-                let compare_entity = menu_entity.clone();
-                let close_entity = menu_entity.clone();
-                let menu = if Some(id) == active_id {
-                    menu
-                } else {
-                    menu.item(PopupMenuItem::new(compare_label.clone()).on_click(
-                        move |_, window, cx| {
-                            compare_entity.update(cx, |this, cx| this.compare_with(id, window, cx));
-                        },
-                    ))
-                };
-                menu.item(PopupMenuItem::new(close_menu_label.clone()).on_click(
-                    move |_, window, cx| {
-                        close_entity.update(cx, |this, cx| this.close(id, window, cx));
-                    },
-                ))
-            })
-            .suffix(
-                Button::new("new-tab")
-                    .icon(IconName::Plus)
-                    .ghost()
-                    .small()
-                    .tooltip(SharedString::from(self.t("tab.new")))
-                    .on_click(move |_, window, cx| {
-                        new_entity.update(cx, |this, cx| this.new_draft(None, window, cx));
-                    }),
+    fn toggle_whitespace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_settings(cx, |settings| {
+            settings.show_whitespace = !settings.show_whitespace;
+        });
+        let show = self.settings.show_whitespace;
+        for editor in self.editors.values() {
+            editor.update(cx, |editor, cx| {
+                editor.set_show_whitespace(show, window, cx)
+            });
+        }
+    }
+
+    fn set_theme(&mut self, theme: ThemeSetting, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_settings(cx, |settings| settings.theme = theme);
+        apply_settings(&self.settings, Some(window), cx);
+    }
+
+    fn cycle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_theme(self.settings.theme.next(), window, cx);
+    }
+
+    fn on_toggle_soft_wrap(
+        &mut self,
+        _: &ToggleSoftWrap,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_soft_wrap(window, cx);
+    }
+
+    fn on_toggle_whitespace(
+        &mut self,
+        _: &ToggleWhitespace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_whitespace(window, cx);
+    }
+
+    fn on_toggle_menu_bar(&mut self, _: &ToggleMenuBar, _: &mut Window, cx: &mut Context<Self>) {
+        self.menu_bar_open = false;
+        self.update_settings(cx, |settings| {
+            settings.show_menu_bar = !settings.show_menu_bar
+        });
+    }
+
+    fn on_toggle_toolbar(&mut self, _: &ToggleToolbar, _: &mut Window, cx: &mut Context<Self>) {
+        self.update_settings(cx, |settings| {
+            settings.show_toolbar = !settings.show_toolbar
+        });
+    }
+
+    fn on_toggle_status_bar(
+        &mut self,
+        _: &ToggleStatusBar,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_settings(cx, |settings| {
+            settings.show_status_bar = !settings.show_status_bar;
+        });
+    }
+
+    fn on_set_theme(&mut self, action: &SetTheme, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_theme(action.theme, window, cx);
+    }
+
+    fn on_cycle_theme(&mut self, _: &CycleTheme, window: &mut Window, cx: &mut Context<Self>) {
+        self.cycle_theme(window, cx);
+    }
+
+    // ----- 帮助 -----
+
+    fn on_open_data_dir(&mut self, _: &OpenDataDir, _: &mut Window, cx: &mut Context<Self>) {
+        cx.open_with_system(self.data.root());
+    }
+
+    fn on_about(&mut self, _: &About, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.t("app.name");
+        let tagline = self.t("app.tagline");
+        let version = i18n::t_args(
+            self.locale,
+            "about.version",
+            &[("version", env!("CARGO_PKG_VERSION").to_string())],
+        );
+        let data = self.t_path("about.data_dir", self.data.root());
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let muted = cx.theme().muted_foreground;
+            dialog.w(px(420.)).title(name.clone()).child(
+                v_flex()
+                    .gap_2()
+                    .child(tagline.clone())
+                    .child(div().text_sm().text_color(muted).child(version.clone()))
+                    .child(div().text_sm().text_color(muted).child(data.clone())),
             )
+        });
+    }
+
+    fn on_quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_now(window, cx);
+        cx.quit();
     }
 }
 
 impl Render for Workbench {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab_bar = self.render_tab_bar(cx);
-        let theme = cx.theme();
-        let status_bar = div()
-            .h(px(24.))
-            .px_2()
-            .flex()
-            .items_center()
-            .text_xs()
-            .text_color(theme.muted_foreground)
-            .border_t_1()
-            .border_color(theme.border)
-            .child(self.status.clone());
+        let title_bar = self.render_title_bar(cx);
+        let toolbar = self.settings.show_toolbar.then(|| self.render_toolbar(cx));
+        let status_bar = self
+            .settings
+            .show_status_bar
+            .then(|| self.render_status_bar(cx));
         let editor = self.active_editor().cloned();
         let compare = self.render_compare(cx);
         let body = match compare {
             Some(compare) => div().size_full().child(compare),
             None => div().size_full().children(editor),
         };
+        let theme = cx.theme();
 
         div()
             .size_full()
@@ -947,10 +1084,17 @@ impl Render for Workbench {
             .flex_col()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
+            .capture_key_down(cx.listener(Self::on_any_key_down))
+            .capture_any_mouse_down(cx.listener(Self::on_any_mouse_down))
             .on_action(cx.listener(Self::run_op))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_reopen_closed))
+            .on_action(cx.listener(Self::on_reopen_by_id))
+            .on_action(cx.listener(Self::on_rename_tab))
+            .on_action(cx.listener(Self::on_close_others))
+            .on_action(cx.listener(Self::on_close_to_right))
             .on_action(cx.listener(Self::on_next_tab))
             .on_action(cx.listener(Self::on_previous_tab))
             .on_action(cx.listener(Self::on_open_file))
@@ -959,13 +1103,23 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_open_settings))
             .on_action(cx.listener(Self::on_command_palette))
             .on_action(cx.listener(Self::on_compare_tabs))
+            .on_action(cx.listener(Self::on_toggle_menu_bar))
+            .on_action(cx.listener(Self::on_toggle_toolbar))
+            .on_action(cx.listener(Self::on_toggle_status_bar))
+            .on_action(cx.listener(Self::on_toggle_soft_wrap))
+            .on_action(cx.listener(Self::on_toggle_whitespace))
+            .on_action(cx.listener(Self::on_set_theme))
+            .on_action(cx.listener(Self::on_cycle_theme))
+            .on_action(cx.listener(Self::on_open_data_dir))
+            .on_action(cx.listener(Self::on_about))
+            .on_action(cx.listener(Self::on_quit))
             .on_drop(cx.listener(Self::on_drop_paths))
-            .child(tab_bar)
+            .child(title_bar)
+            .children(toolbar)
             .child(div().flex_1().min_h_0().child(body))
-            .child(status_bar)
+            .children(status_bar)
     }
 }
-
 /// 把从 1 开始的行列（列按字符计）换算成 `text` 里的字节偏移；越界时停在行尾或文末。
 fn offset_of(text: &str, location: TextLocation) -> usize {
     let mut line_start = 0;
@@ -1014,13 +1168,6 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
         }
         theme.mono_font_size = px(size);
     });
-}
-
-/// 文件标签的标题：文件名。
-fn file_title(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
 }
 
 /// 另存为时建议的文件名：标题里不能做文件名的字符换成 `_`，空标题用 `untitled`。

@@ -1,0 +1,602 @@
+//! 窗口外框：自绘标题栏（菜单按钮、标签、主题按钮、窗口按钮）、工具栏、状态栏，以及标签的右键菜单与重命名。
+//!
+//! 标题栏整条是拖动区（Windows 上命中测试返回 `HTCAPTION`），所以里面可点的部分都包一层 `occlude()`，
+//! 挡住拖动区，鼠标事件才会交给按钮和标签；标签右侧的空白不挡，可以拖动窗口、双击最大化。
+//!
+//! TODO(macOS)：左侧要给红绿灯留位置，菜单走系统菜单栏，标题栏不放菜单按钮。
+
+use std::rc::Rc;
+
+use gpui_kit::assets::IconName as Lucide;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::tab::{Tab as TabItem, TabBar};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, TitleBar, WindowExt as _,
+    h_flex,
+};
+use gpui_kit::{
+    AnyElement, AppContext as _, ClipboardItem, Context, InteractiveElement as _, IntoElement,
+    KeyDownEvent, Modifiers, ModifiersChangedEvent, MouseDownEvent, ParentElement as _,
+    SharedString, Styled as _, Window, div, px,
+};
+use notelet_core::fileio::LineEnding;
+use notelet_core::session::TabKind;
+use notelet_core::settings::Theme as ThemeSetting;
+use notelet_shell::CursorInfo;
+use uuid::Uuid;
+
+use super::menus::fill_popup;
+use super::{CommandPalette, CompareTabs, RunTextOp, Workbench};
+
+/// 工具栏与状态栏的高度。
+const TOOLBAR_HEIGHT: f32 = 32.;
+const STATUS_BAR_HEIGHT: f32 = 24.;
+
+impl Workbench {
+    // ----- 标题栏 -----
+
+    pub(super) fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let menu = self.render_menu_area(cx);
+        let tabs = self.render_tab_bar(cx);
+        let entity = cx.entity();
+        let new_tab = Button::new("new-tab")
+            .icon(IconName::Plus)
+            .ghost()
+            .small()
+            .tooltip(SharedString::from(self.t("tab.new")))
+            .on_click(move |_, window, cx| {
+                entity.update(cx, |this, cx| this.new_draft(None, window, cx));
+            });
+
+        TitleBar::new().border_b_0().child(
+            h_flex()
+                .size_full()
+                .gap_1()
+                .child(div().occlude().child(menu))
+                .child(
+                    h_flex()
+                        .occlude()
+                        .h_full()
+                        .min_w_0()
+                        .flex_shrink(1.)
+                        .child(tabs),
+                )
+                .child(div().occlude().child(new_tab))
+                // 空白处不挡拖动区：拖动窗口、双击最大化。
+                .child(div().flex_1().h_full().min_w(px(48.)))
+                .child(div().occlude().pr_1().child(self.render_theme_button(cx))),
+        )
+    }
+
+    /// 菜单区：默认是一个菜单按钮；设置为常驻或按 Alt 时展开为菜单栏。
+    fn render_menu_area(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.settings.show_menu_bar || self.menu_bar_open {
+            let entity = cx.entity();
+            return div()
+                .on_mouse_down_out(move |_, _, cx| {
+                    entity.update(cx, |this, cx| this.close_menu_bar(cx));
+                })
+                .child(self.menu_bar.clone())
+                .into_any_element();
+        }
+
+        let specs = Rc::new(self.menu_specs());
+        let focus = self
+            .active_editor()
+            .map(|editor| gpui_kit::Focusable::focus_handle(editor.read(cx), cx));
+        Button::new("app-menu")
+            .icon(Icon::new(Lucide::Menu))
+            .ghost()
+            .small()
+            .tooltip(SharedString::from(self.t("menu.app")))
+            .dropdown_menu(move |menu, window, cx| {
+                let mut menu = match &focus {
+                    Some(focus) => menu.action_context(focus.clone()),
+                    None => menu,
+                };
+                for spec in specs.iter() {
+                    let entries = spec.entries.clone();
+                    menu = menu.submenu(spec.label.clone(), window, cx, move |menu, window, cx| {
+                        fill_popup(menu, &entries, window, cx)
+                    });
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    fn render_theme_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (icon, key) = match self.settings.theme {
+            ThemeSetting::System => (Lucide::SunMoon, "theme.system"),
+            ThemeSetting::Light => (Lucide::Sun, "theme.light"),
+            ThemeSetting::Dark => (Lucide::Moon, "theme.dark"),
+        };
+        let tooltip = i18n_args(self, "theme.button_tooltip", &[("theme", self.t(key))]);
+        let entity = cx.entity();
+        Button::new("theme")
+            .icon(Icon::new(icon))
+            .ghost()
+            .small()
+            .tooltip(SharedString::from(tooltip))
+            .on_click(move |_, window, cx| {
+                entity.update(cx, |this, cx| this.cycle_theme(window, cx));
+            })
+    }
+
+    fn render_tab_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let active = self
+            .session
+            .active
+            .and_then(|id| self.session.tabs.iter().position(|tab| tab.id == id))
+            .unwrap_or(0);
+        let close_label: SharedString = self.t("tab.close").into();
+        let entity = cx.entity();
+
+        let tabs = self
+            .session
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let mut title = self.display_title(tab);
+                if matches!(tab.kind, TabKind::File { dirty: true, .. }) {
+                    title.insert_str(0, "● ");
+                }
+                let id = tab.id;
+                let entity = entity.clone();
+                let close = Button::new(("close-tab", index))
+                    .icon(IconName::Close)
+                    .ghost()
+                    .xsmall()
+                    .tooltip(close_label.clone())
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        entity.update(cx, |this, cx| this.close(id, window, cx));
+                    });
+                TabItem::new().label(title).suffix(close)
+            })
+            .collect::<Vec<_>>();
+
+        let on_click_entity = entity.clone();
+        let menu_entity = entity;
+        let ids: Vec<Uuid> = self.session.tabs.iter().map(|tab| tab.id).collect();
+        let labels = TabMenuLabels::new(self);
+        let active_id = self.session.active;
+        let file_tabs: Vec<bool> = self
+            .session
+            .tabs
+            .iter()
+            .map(|tab| tab.file_path().is_some())
+            .collect();
+
+        TabBar::new("tabs")
+            .folder()
+            .small()
+            .max_width(px(220.))
+            .bg(gpui_kit::transparent_black())
+            .children(tabs)
+            .selected_index(active)
+            .on_click(move |index, window, cx| {
+                let index = *index;
+                on_click_entity.update(cx, |this, cx| this.activate_index(index, window, cx));
+            })
+            .context_menu(move |index, menu, _, _| {
+                let Some(id) = ids.get(index).copied() else {
+                    return menu;
+                };
+                let is_last = index + 1 == ids.len();
+                let is_file = file_tabs.get(index).copied().unwrap_or(false);
+                let entity = menu_entity.clone();
+                let item = |label: &SharedString, run: fn(&mut Workbench, Uuid, &mut Window, &mut Context<Workbench>)| {
+                    let entity = entity.clone();
+                    PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                        entity.update(cx, |this, cx| run(this, id, window, cx));
+                    })
+                };
+
+                let mut menu = menu
+                    .item(item(&labels.rename, Workbench::prompt_rename))
+                    .separator()
+                    .item(item(&labels.close, Workbench::close))
+                    .item(
+                        item(&labels.close_others, Workbench::close_others)
+                            .disabled(ids.len() == 1),
+                    )
+                    .item(item(&labels.close_right, Workbench::close_to_right).disabled(is_last));
+                if Some(id) != active_id {
+                    menu = menu
+                        .separator()
+                        .item(item(&labels.compare, Workbench::compare_with));
+                }
+                if is_file {
+                    menu = menu
+                        .separator()
+                        .item(item(&labels.copy_path, Workbench::copy_path))
+                        .item(item(&labels.reveal, Workbench::reveal));
+                }
+                menu
+            })
+    }
+
+    // ----- 菜单栏的 Alt 开关 -----
+
+    /// 只按下 Alt 再松开（中间没有按别的键、没有点鼠标）时临时展开或收起菜单栏，和 Windows 应用的习惯一致。
+    pub(super) fn on_modifiers_changed(
+        &mut self,
+        event: &ModifiersChangedEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.modifiers == Modifiers::alt() {
+            self.alt_armed = true;
+            return;
+        }
+
+        let released_alone = self.alt_armed && event.modifiers == Modifiers::default();
+        self.alt_armed = false;
+        if released_alone && !self.settings.show_menu_bar {
+            self.menu_bar_open = !self.menu_bar_open;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn on_any_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.alt_armed = false;
+        if event.keystroke.key == "escape" {
+            self.close_menu_bar(cx);
+        }
+    }
+
+    pub(super) fn on_any_mouse_down(
+        &mut self,
+        _: &MouseDownEvent,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        self.alt_armed = false;
+    }
+
+    fn close_menu_bar(&mut self, cx: &mut Context<Self>) {
+        if self.menu_bar_open {
+            self.menu_bar_open = false;
+            cx.notify();
+        }
+    }
+
+    // ----- 工具栏 -----
+
+    pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let entity = cx.entity();
+        let button = |id: &'static str, icon: Lucide, key: &str| {
+            Button::new(id)
+                .icon(Icon::new(icon))
+                .ghost()
+                .small()
+                .tooltip(SharedString::from(self.t(key)))
+        };
+
+        let format_entity = entity.clone();
+        let compare_entity = entity.clone();
+        let wrap_entity = entity.clone();
+        let space_entity = entity.clone();
+        let palette_entity = entity;
+        h_flex()
+            .h(px(TOOLBAR_HEIGHT))
+            .px_2()
+            .gap_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                button("tb-json-format", Lucide::Braces, "op.json_format").on_click(
+                    move |_, window, cx| {
+                        format_entity.update(cx, |this, cx| {
+                            this.run_op(&RunTextOp { id: "json_format" }, window, cx)
+                        });
+                    },
+                ),
+            )
+            .child(
+                button("tb-compare", Lucide::FileDiff, "command.compare").on_click(
+                    move |_, window, cx| {
+                        compare_entity.update(cx, |this, cx| {
+                            this.on_compare_tabs(&CompareTabs, window, cx)
+                        });
+                    },
+                ),
+            )
+            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(cx.theme().border))
+            .child(
+                button("tb-wrap", Lucide::TextWrap, "command.toggle_soft_wrap")
+                    .selected(self.settings.soft_wrap)
+                    .on_click(move |_, window, cx| {
+                        wrap_entity.update(cx, |this, cx| this.toggle_soft_wrap(window, cx));
+                    }),
+            )
+            .child(
+                button(
+                    "tb-whitespace",
+                    Lucide::Pilcrow,
+                    "command.toggle_whitespace",
+                )
+                .selected(self.settings.show_whitespace)
+                .on_click(move |_, window, cx| {
+                    space_entity.update(cx, |this, cx| this.toggle_whitespace(window, cx));
+                }),
+            )
+            .child(div().flex_1())
+            .child(
+                button("tb-palette", Lucide::Ellipsis, "command.palette").on_click(
+                    move |_, window, cx| {
+                        palette_entity.update(cx, |this, cx| {
+                            this.on_command_palette(&CommandPalette, window, cx)
+                        });
+                    },
+                ),
+            )
+    }
+
+    // ----- 状态栏 -----
+
+    pub(super) fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let tab = self.session.active_tab();
+        let cursor = self.active_editor().map(|editor| editor.read(cx).cursor());
+
+        let mut right: Vec<SharedString> = Vec::new();
+        if let Some(cursor) = cursor
+            && self.compare.is_none()
+        {
+            right.push(self.cursor_text(cursor).into());
+        }
+        if let Some(tab) = tab {
+            let language = if self.large.contains(&tab.id) {
+                "plain"
+            } else {
+                tab.language.as_str()
+            };
+            right.push(self.t(&format!("language.{language}")).into());
+            let line_ending = match &tab.kind {
+                TabKind::File { line_ending, .. } => *line_ending,
+                TabKind::Draft => LineEnding::Lf,
+            };
+            right.push(
+                match line_ending {
+                    LineEnding::Lf => "LF",
+                    LineEnding::CrLf => "CRLF",
+                }
+                .into(),
+            );
+            right.push("UTF-8".into());
+        }
+
+        h_flex()
+            .h(px(STATUS_BAR_HEIGHT))
+            .px_3()
+            .gap_4()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .border_t_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_x_hidden()
+                    .whitespace_nowrap()
+                    .child(self.status.clone()),
+            )
+            .children(
+                right
+                    .into_iter()
+                    .map(|text| div().flex_shrink_0().child(text)),
+            )
+    }
+
+    /// 「行 12，列 5」，有选区时加上选中字符数，多光标时加上光标个数。
+    fn cursor_text(&self, cursor: CursorInfo) -> String {
+        let mut text = i18n_args(
+            self,
+            "status.cursor",
+            &[
+                ("line", cursor.line.to_string()),
+                ("column", cursor.column.to_string()),
+            ],
+        );
+        if cursor.selections > 1 {
+            text.push_str("  ");
+            text.push_str(&i18n_args(
+                self,
+                "status.cursors",
+                &[("count", cursor.selections.to_string())],
+            ));
+        }
+        if cursor.selected_chars > 0 {
+            text.push_str("  ");
+            text.push_str(&i18n_args(
+                self,
+                "status.selected",
+                &[("count", cursor.selected_chars.to_string())],
+            ));
+        }
+        text
+    }
+
+    // ----- 标签操作 -----
+
+    /// 关闭除 `id` 以外的所有标签。
+    pub(super) fn close_others(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        let others: Vec<Uuid> = self
+            .session
+            .tabs
+            .iter()
+            .map(|tab| tab.id)
+            .filter(|other| *other != id)
+            .collect();
+        self.activate(id, window, cx);
+        for other in others {
+            self.close(other, window, cx);
+        }
+    }
+
+    /// 关闭 `id` 右侧的所有标签。
+    pub(super) fn close_to_right(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.session.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let right: Vec<Uuid> = self.session.tabs[index + 1..]
+            .iter()
+            .map(|tab| tab.id)
+            .collect();
+        if right
+            .iter()
+            .any(|other| Some(*other) == self.session.active)
+        {
+            self.activate(id, window, cx);
+        }
+        for other in right {
+            self.close(other, window, cx);
+        }
+    }
+
+    pub(super) fn copy_path(&mut self, id: Uuid, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.tab(id).and_then(|tab| tab.file_path()) else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
+    }
+
+    pub(super) fn reveal(&mut self, id: Uuid, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.tab(id).and_then(|tab| tab.file_path()) else {
+            return;
+        };
+        cx.reveal_path(path);
+    }
+
+    /// 弹出重命名对话框。名字留空即恢复默认名（文件名或「未命名 N」）。
+    pub(super) fn prompt_rename(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab(id) else {
+            return;
+        };
+        let current = self.display_title(tab);
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(self.t("tab.rename_placeholder"))
+                .default_value(current)
+        });
+        let entity = cx.entity();
+        let submit = Rc::new(
+            move |input: &gpui_kit::Entity<InputState>,
+                  window: &mut Window,
+                  cx: &mut gpui_kit::App| {
+                let name = input.read(cx).value().to_string();
+                entity.update(cx, |this, cx| this.rename(id, name, cx));
+                window.close_dialog(cx);
+            },
+        );
+
+        let enter_submit = submit.clone();
+        cx.subscribe_in(
+            &input,
+            window,
+            move |_, input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    enter_submit(input, window, cx);
+                }
+            },
+        )
+        .detach();
+
+        let title = self.t("tab.rename_title");
+        let ok = self.t("dialog.ok");
+        let cancel = self.t("dialog.cancel");
+        let dialog_input = input.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let ok_input = dialog_input.clone();
+            let submit = submit.clone();
+            dialog
+                .w(px(360.))
+                .title(title.clone())
+                .child(Input::new(&dialog_input))
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("rename-cancel")
+                                .label(cancel.clone())
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(
+                            Button::new("rename-ok")
+                                .primary()
+                                .label(ok.clone())
+                                .on_click(move |_, window, cx| submit(&ok_input, window, cx)),
+                        ),
+                )
+        });
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+    }
+
+    pub(super) fn rename(&mut self, id: Uuid, name: String, cx: &mut Context<Self>) {
+        let name = name.trim().to_string();
+        let default = self.tab(id).map(|tab| {
+            let mut tab = tab.clone();
+            tab.title.clear();
+            self.display_title(&tab)
+        });
+        let Some(tab) = self.tab_mut(id) else {
+            return;
+        };
+        // 改回默认名等于没起名字：以后文件改名或编号变化时跟着变。
+        tab.title = if Some(&name) == default.as_ref() {
+            String::new()
+        } else {
+            name
+        };
+        tab.touch();
+        self.refresh_menus(cx);
+        self.schedule_save(cx);
+        cx.notify();
+    }
+}
+
+/// 标签右键菜单的文案。
+struct TabMenuLabels {
+    rename: SharedString,
+    close: SharedString,
+    close_others: SharedString,
+    close_right: SharedString,
+    compare: SharedString,
+    copy_path: SharedString,
+    reveal: SharedString,
+}
+
+impl TabMenuLabels {
+    fn new(workbench: &Workbench) -> Self {
+        let t = |key: &str| SharedString::from(workbench.t(key));
+        Self {
+            rename: t("command.rename_tab"),
+            close: t("command.close_tab"),
+            close_others: t("command.close_other_tabs"),
+            close_right: t("command.close_tabs_to_right"),
+            compare: t("command.compare_with_active"),
+            copy_path: t("command.copy_path"),
+            reveal: t("command.reveal"),
+        }
+    }
+}
+
+fn i18n_args(workbench: &Workbench, key: &str, args: &[(&str, String)]) -> String {
+    notelet_core::i18n::t_args(workbench.locale, key, args)
+}

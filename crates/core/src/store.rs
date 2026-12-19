@@ -20,7 +20,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::fileio::{atomic_write, read_optional};
-use crate::session::{Session, Tab, title_from_text};
+use crate::session::{Session, Tab};
 use crate::settings::Settings;
 
 /// 存取数据目录时的错误。
@@ -126,7 +126,10 @@ impl DataDir {
         let mut session = match read_optional(&path)? {
             None => Session::new_empty(),
             Some(bytes) => match serde_json::from_slice::<Session>(&bytes) {
-                Ok(session) => session,
+                Ok(mut session) => {
+                    session.migrate();
+                    session
+                }
                 Err(_) => {
                     let backup = path.with_extension(format!(
                         "broken-{}.json",
@@ -158,15 +161,12 @@ impl DataDir {
             .collect();
         let mut orphans: Vec<Uuid> = on_disk.difference(&known).copied().collect();
         orphans.sort();
+        // 孤儿草稿的编号由 `ensure_valid` 补上。
         for id in &orphans {
-            let mut tab = Tab {
+            session.tabs.push(Tab {
                 id: *id,
                 ..Tab::new_draft()
-            };
-            if let Some(text) = self.read_draft(&tab)? {
-                tab.title = title_from_text(&text);
-            }
-            session.tabs.push(tab);
+            });
         }
 
         session.ensure_valid();
@@ -324,13 +324,31 @@ mod tests {
         assert!(!ids.contains(&lost));
         assert_eq!(loaded.recovered_orphans, 1);
         assert_eq!(
-            loaded.session.tabs[1].title, "orphan",
-            "孤儿草稿用正文首行做标题"
+            loaded.session.tabs[1].label(),
+            crate::session::TabLabel::Untitled(2),
+            "孤儿草稿补上编号"
         );
         assert_eq!(
             loaded.session.active,
             Some(kept),
             "活动标签缺失时回落到第一个"
+        );
+    }
+
+    #[test]
+    fn version_1_sessions_are_migrated_on_load() {
+        let (_guard, data) = temp_dir();
+        let id = uuid::Uuid::new_v4();
+        data.write_draft(id, "select 1;").expect("draft");
+        let json = format!(r#"{{"version":1,"tabs":[{{"id":"{id}","title":"select 1;"}}]}}"#);
+        std::fs::create_dir_all(data.root()).expect("root");
+        std::fs::write(data.session_path(), json).expect("session");
+
+        let session = data.load_session().expect("load").session;
+        assert_eq!(session.version, crate::session::SESSION_VERSION);
+        assert_eq!(
+            session.tabs[0].label(),
+            crate::session::TabLabel::Untitled(1)
         );
     }
 

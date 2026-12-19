@@ -9,6 +9,7 @@
 // gpui-kit 的派生宏通过 `gpui::` 路径引用框架，按 gpui-kit 文档把它别名为 `gpui`。
 extern crate gpui_kit as gpui;
 
+mod assets;
 mod bench;
 mod workbench;
 
@@ -16,8 +17,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use chrono::Utc;
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, TitleBar};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, IntoElement, KeyBinding, ParentElement as _, Render,
     SharedString, Size, Styled as _, TaskExt as _, TitlebarOptions, Window, WindowBounds,
@@ -28,6 +29,7 @@ use notelet_core::session::{Session, WindowState};
 use notelet_core::settings::Settings;
 use notelet_core::store::{DataDir, StoreError};
 
+use assets::AppAssets;
 use bench::Bench;
 use workbench::{
     CloseTab, CommandPalette, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab,
@@ -166,7 +168,7 @@ impl Render for AlreadyRunning {
 
 fn run_already_running(locale: &'static str) {
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(AppAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             gpui_kit::component::Theme::sync_system_appearance(None, cx);
@@ -222,7 +224,7 @@ fn main() {
     let open = std::env::args_os().nth(1).map(PathBuf::from);
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(AppAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             // gpui-component 内置文案（剪切、复制、粘贴等）的语言代码用 `en` 而不是 `en-US`。
@@ -230,7 +232,7 @@ fn main() {
             apply_settings(&settings, None, cx);
             cx.bind_keys(key_bindings());
 
-            // 关掉最后一个窗口即退出。TODO(macOS)：macOS 习惯关窗不退出，M3 处理。
+            // 关掉最后一个窗口即退出。TODO(macOS)：macOS 习惯关窗不退出，M4 处理。
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -238,13 +240,16 @@ fn main() {
             })
             .detach();
 
+            // 标题栏自绘（见 workbench::chrome）；系统标题栏隐藏，窗口标题仍用于任务栏。
+            let base = TitleBar::window_options();
             let mut options = WindowOptions {
                 window_bounds: Some(window_bounds(&session.window, cx)),
-                titlebar: Some(TitlebarOptions {
+                window_min_size: Some(Size::new(px(480.), px(320.))),
+                titlebar: base.titlebar.map(|titlebar| TitlebarOptions {
                     title: Some(i18n::t(locale, "app.name").into()),
-                    ..Default::default()
+                    ..titlebar
                 }),
-                ..Default::default()
+                ..base
             };
             if bench.scroll_frames.is_some() {
                 // 脚本启动的窗口通常拿不到前台；测速时取消非激活、省电与过热三种帧率限制，

@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use gpui_kit::component::input::{
-    Editor, EditorState, InputEvent, RopeExt as _, TabSize, default_context_menu,
+    Copy, Cut, Editor, EditorState, InputEvent, Paste, RopeExt as _, SelectAll, TabSize,
 };
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
@@ -18,15 +18,41 @@ use gpui_kit::{
 pub enum TextEditorEvent {
     /// 文本被用户或程序修改。
     Changed,
+    /// 主光标或选区变了，见 [`TextEditor::cursor`]。
+    CursorMoved,
+}
+
+/// 主光标的位置与选区大小，供状态栏显示。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CursorInfo {
+    /// 行号，从 1 开始。
+    pub line: usize,
+    /// 列号，从 1 开始，按字符计。
+    pub column: usize,
+    /// 所有选区合计选中的字符数。
+    pub selected_chars: usize,
+    /// 选区（光标）个数。
+    pub selections: usize,
 }
 
 /// 右键菜单里附加的一项。
 pub struct MenuItem {
     pub label: SharedString,
     pub action: Box<dyn Action>,
+    /// 没有选区时置灰。
+    pub requires_selection: bool,
 }
 
-/// 右键菜单里附加的一个子菜单，排在内置的剪切 / 复制 / 粘贴之前。
+/// 右键菜单开头的基本编辑项的文案，由调用方按界面语言给出。
+#[derive(Debug, Clone, Default)]
+pub struct EditMenuLabels {
+    pub cut: SharedString,
+    pub copy: SharedString,
+    pub paste: SharedString,
+    pub select_all: SharedString,
+}
+
+/// 右键菜单里附加的一个子菜单，排在基本编辑项之后。
 pub struct MenuGroup {
     pub label: SharedString,
     pub items: Vec<MenuItem>,
@@ -37,6 +63,7 @@ impl Clone for MenuItem {
         Self {
             label: self.label.clone(),
             action: self.action.boxed_clone(),
+            requires_selection: self.requires_selection,
         }
     }
 }
@@ -61,7 +88,9 @@ pub struct Edit {
 pub struct TextEditor {
     state: Entity<EditorState>,
     menu_groups: Vec<MenuGroup>,
-    _subscription: Subscription,
+    edit_labels: EditMenuLabels,
+    cursor: CursorInfo,
+    _subscriptions: [Subscription; 2],
 }
 
 /// 新建编辑器的选项。
@@ -112,17 +141,45 @@ impl TextEditor {
                 })
                 .default_value(text)
         });
-        let subscription = cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
+        let changed = cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.emit(TextEditorEvent::Changed);
             }
         });
+        // 编辑器状态每次通知（包括光标闪烁）都会走到这里，只在光标信息真的变了时才发事件。
+        let moved = cx.observe(&state, |this, state, cx| {
+            let cursor = cursor_info(&state, cx);
+            if cursor != this.cursor {
+                this.cursor = cursor;
+                cx.emit(TextEditorEvent::CursorMoved);
+            }
+        });
+        let cursor = cursor_info(&state, cx);
 
         Self {
             state,
             menu_groups: Vec::new(),
-            _subscription: subscription,
+            edit_labels: EditMenuLabels::default(),
+            cursor,
+            _subscriptions: [changed, moved],
         }
+    }
+
+    /// 主光标的位置与选区大小。
+    pub fn cursor(&self) -> CursorInfo {
+        self.cursor
+    }
+
+    /// 打开或关闭软换行。
+    pub fn set_soft_wrap(&mut self, wrap: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |state, cx| state.set_soft_wrap(wrap, window, cx));
+    }
+
+    /// 打开或关闭空白符显示。
+    pub fn set_show_whitespace(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |state, cx| state.set_show_whitespaces(show, window, cx));
     }
 
     /// 切换语法高亮的语言。
@@ -185,8 +242,9 @@ impl TextEditor {
         restore_top_line_after_layout(self.state.clone(), line, SCROLL_RESTORE_FRAMES, window);
     }
 
-    /// 设置右键菜单的附加子菜单。
-    pub fn set_menu_groups(&mut self, groups: Vec<MenuGroup>) {
+    /// 设置右键菜单：开头的基本编辑项与之后的附加子菜单。
+    pub fn set_context_menu(&mut self, labels: EditMenuLabels, groups: Vec<MenuGroup>) {
+        self.edit_labels = labels;
         self.menu_groups = groups;
     }
 
@@ -338,26 +396,113 @@ impl Focusable for TextEditor {
     }
 }
 
+/// 光标信息：主光标的行列，以及所有选区合计的字符数。
+fn cursor_info(state: &Entity<EditorState>, cx: &App) -> CursorInfo {
+    let state = state.read(cx);
+    let rope = state.text();
+    let selections = state.selections();
+    let Some((primary, reversed)) = selections.first().cloned() else {
+        return CursorInfo::default();
+    };
+
+    let offset = if reversed { primary.start } else { primary.end };
+    let row = rope.offset_to_point(offset).row;
+    let line_start = rope.line_start_offset(row);
+    let column = rope.offset_to_char_index(offset) - rope.offset_to_char_index(line_start);
+    let selected_chars = selections
+        .iter()
+        .map(|(range, _)| {
+            rope.offset_to_char_index(range.end) - rope.offset_to_char_index(range.start)
+        })
+        .sum();
+
+    CursorInfo {
+        line: row + 1,
+        column: column + 1,
+        selected_chars,
+        selections: selections.len(),
+    }
+}
+
+/// 菜单项后面显示的快捷键。Windows 的原生菜单把制表符之后的文字右对齐显示为快捷键。
+/// TODO(macOS)：NSMenu 用 keyEquivalent 显示快捷键，`NativeMenu` 尚不支持，暂不显示。
+fn menu_label(label: &str, action: &dyn Action, window: &Window) -> SharedString {
+    if cfg!(target_os = "macos") {
+        return label.to_string().into();
+    }
+
+    let Some(binding) = window.highest_precedence_binding_for_action(action) else {
+        return label.to_string().into();
+    };
+    let keys: Vec<String> = binding.keystrokes().iter().map(keystroke_text).collect();
+    format!("{label}\t{}", keys.join(" ")).into()
+}
+
+/// 把一个按键写成 `Ctrl+Shift+P` 的形式。
+fn keystroke_text(keystroke: &gpui_kit::KeybindingKeystroke) -> String {
+    let modifiers = keystroke.modifiers();
+    let mut parts = Vec::new();
+    if modifiers.control {
+        parts.push("Ctrl".to_string());
+    }
+    if modifiers.alt {
+        parts.push("Alt".to_string());
+    }
+    if modifiers.shift {
+        parts.push("Shift".to_string());
+    }
+    if modifiers.platform {
+        parts.push("Win".to_string());
+    }
+    let key = keystroke.key();
+    let mut chars = key.chars();
+    let key = match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    };
+    parts.push(key);
+    parts.join("+")
+}
+
 impl Render for TextEditor {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let groups = self.menu_groups.clone();
+        let labels = self.edit_labels.clone();
         let state = self.state.clone();
 
         let editor = Editor::new(&self.state)
             .bordered(false)
             .h_full()
-            .context_menu(move |menu: NativeMenu, _, cx| {
-                let mut menu = menu;
-                for group in &groups {
-                    let submenu = group.items.iter().fold(NativeMenu::new(), |submenu, item| {
-                        submenu.menu(item.label.clone(), item.action.boxed_clone())
-                    });
-                    menu = menu.submenu(group.label.clone(), submenu);
-                }
+            .context_menu(move |menu: NativeMenu, window, cx| {
+                let has_selection = state
+                    .read(cx)
+                    .selections()
+                    .iter()
+                    .any(|(range, _)| !range.is_empty());
+                let item = |menu: NativeMenu, label: &str, action: Box<dyn Action>, disabled| {
+                    let label = menu_label(label, action.as_ref(), window);
+                    menu.menu_with_disabled(label, disabled, action)
+                };
+
+                // 不放 gpui-kit 默认菜单里的「转到定义」「代码操作」：Notelet 没有 LSP。
+                let mut menu = item(menu, &labels.cut, Box::new(Cut), !has_selection);
+                menu = item(menu, &labels.copy, Box::new(Copy), !has_selection);
+                menu = item(menu, &labels.paste, Box::new(Paste), false);
+                menu = item(menu, &labels.select_all, Box::new(SelectAll), false);
                 if !groups.is_empty() {
                     menu = menu.separator();
                 }
-                default_context_menu(menu, state.read(cx).context_menu_capabilities())
+                for group in &groups {
+                    let submenu = group
+                        .items
+                        .iter()
+                        .fold(NativeMenu::new(), |submenu, entry| {
+                            let disabled = entry.requires_selection && !has_selection;
+                            item(submenu, &entry.label, entry.action.boxed_clone(), disabled)
+                        });
+                    menu = menu.submenu(group.label.clone(), submenu);
+                }
+                menu
             });
 
         div().size_full().child(editor)

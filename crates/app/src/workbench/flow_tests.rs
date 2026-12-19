@@ -1,7 +1,7 @@
 //! 主视图的无界面测试：在 gpui 的测试窗口里驱动标签、自动保存、对比与算子。
 
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
-use notelet_core::session::Session;
+use notelet_core::session::{Session, TabLabel};
 use notelet_core::settings::Settings;
 use notelet_core::store::DataDir;
 use notelet_shell::Edit;
@@ -63,16 +63,93 @@ fn flush(view: &Entity<Workbench>, cx: &mut VisualTestContext) {
 }
 
 #[gpui_kit::test]
-fn edits_are_written_to_drafts_and_titles_follow_text(cx: &mut TestAppContext) {
+fn edits_are_written_to_drafts_without_changing_the_title(cx: &mut TestAppContext) {
     let (fixture, view, cx) = open(cx);
     type_text(&view, "select 1;\nfrom dual", cx);
     flush(&view, cx);
 
     let session = fixture.data.load_session().expect("load").session;
     assert_eq!(session.tabs.len(), 1);
-    assert_eq!(session.tabs[0].title, "select 1;");
+    assert_eq!(
+        session.tabs[0].label(),
+        TabLabel::Untitled(1),
+        "标题不再取首行"
+    );
     let draft = fixture.data.read_draft(&session.tabs[0]).expect("read");
     assert_eq!(draft.as_deref(), Some("select 1;\nfrom dual"));
+}
+
+#[gpui_kit::test]
+fn renamed_tabs_keep_their_name_and_empty_name_restores_default(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    // 没有正文的草稿在加载时会被丢弃，先写点内容。
+    type_text(&view, "text", cx);
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    let title = |view: &Entity<Workbench>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.display_title(view.tab(id).expect("tab")))
+    };
+
+    view.update(cx, |view, cx| view.rename(id, "  查询  ".into(), cx));
+    assert_eq!(title(&view, cx), "查询");
+    flush(&view, cx);
+    let session = fixture.data.load_session().expect("load").session;
+    assert_eq!(session.tabs[0].label(), TabLabel::Custom("查询"));
+
+    view.update(cx, |view, cx| view.rename(id, "Untitled 1".into(), cx));
+    assert_eq!(title(&view, cx), "Untitled 1");
+    assert!(view.read_with(cx, |view, _| view.tab(id).expect("tab").title.is_empty()));
+
+    view.update(cx, |view, cx| view.rename(id, "".into(), cx));
+    assert_eq!(title(&view, cx), "Untitled 1");
+}
+
+#[gpui_kit::test]
+fn close_others_and_close_to_the_right(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    for _ in 0..3 {
+        cx.update(|window, cx| view.update(cx, |view, cx| view.new_draft(None, window, cx)));
+    }
+    let ids: Vec<_> = view.read_with(cx, |view, _| {
+        view.session.tabs.iter().map(|tab| tab.id).collect()
+    });
+    assert_eq!(ids.len(), 4);
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close_to_right(ids[1], window, cx)));
+    let left: Vec<_> = view.read_with(cx, |view, _| {
+        view.session.tabs.iter().map(|tab| tab.id).collect()
+    });
+    assert_eq!(left, ids[..2]);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.session.active),
+        Some(ids[1])
+    );
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close_others(ids[0], window, cx)));
+    let left: Vec<_> = view.read_with(cx, |view, _| {
+        view.session.tabs.iter().map(|tab| tab.id).collect()
+    });
+    assert_eq!(left, vec![ids[0]]);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.session.recently_closed.len()),
+        3
+    );
+}
+
+#[gpui_kit::test]
+fn view_toggles_are_saved_to_settings(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_toggle_toolbar(&super::ToggleToolbar, window, cx);
+            view.toggle_soft_wrap(window, cx);
+            view.cycle_theme(window, cx);
+        });
+    });
+
+    let settings = fixture.data.load_settings().expect("settings");
+    assert!(settings.show_toolbar);
+    assert!(settings.soft_wrap);
+    assert_eq!(settings.theme, notelet_core::settings::Theme::Light);
 }
 
 #[gpui_kit::test]

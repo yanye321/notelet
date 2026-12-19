@@ -1,0 +1,265 @@
+//! 应用菜单。同一份定义生成两处入口：标题栏左侧菜单按钮弹出的菜单，以及按 Alt 或在设置里常驻展开的
+//! 菜单栏（`AppMenuBar`，读 `cx.set_menus` 的内容）。
+//!
+//! TODO(macOS)：macOS 用系统菜单栏，`cx.set_menus` 的内容会直接出现在那里，标题栏不放菜单按钮。
+
+use std::rc::Rc;
+
+use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::{Action, App, Context, Menu, MenuItem as AppMenuItem, SharedString, Window};
+use notelet_core::settings::Theme as ThemeSetting;
+use notelet_core::textops::{OpCategory, OpScope};
+use notelet_shell::actions::{Copy, Cut, Paste, Redo, Replace, Search, SelectAll, Undo};
+
+use super::{
+    About, CommandPalette, CompareTabs, CycleTheme, NewTab, OpenDataDir, OpenFile, OpenSettings,
+    Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetTheme, ToggleMenuBar, ToggleSoftWrap,
+    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench,
+};
+
+/// 菜单里的一项。
+pub(super) enum Entry {
+    Action {
+        label: SharedString,
+        action: Box<dyn Action>,
+        checked: bool,
+    },
+    Separator,
+    Submenu {
+        label: SharedString,
+        entries: Rc<Vec<Entry>>,
+    },
+}
+
+/// 菜单栏上的一个菜单。
+pub(super) struct MenuSpec {
+    pub label: SharedString,
+    pub entries: Rc<Vec<Entry>>,
+}
+
+impl Entry {
+    fn action(label: String, action: impl Action) -> Self {
+        Self::Action {
+            label: label.into(),
+            action: Box::new(action),
+            checked: false,
+        }
+    }
+
+    fn check(label: String, checked: bool, action: impl Action) -> Self {
+        Self::Action {
+            label: label.into(),
+            action: Box::new(action),
+            checked,
+        }
+    }
+
+    fn submenu(label: String, entries: Vec<Entry>) -> Self {
+        Self::Submenu {
+            label: label.into(),
+            entries: Rc::new(entries),
+        }
+    }
+
+    fn to_app_menu_item(&self) -> AppMenuItem {
+        match self {
+            Self::Action {
+                label,
+                action,
+                checked,
+            } => AppMenuItem::Action {
+                name: label.clone(),
+                action: action.boxed_clone(),
+                os_action: None,
+                checked: *checked,
+                disabled: false,
+            },
+            Self::Separator => AppMenuItem::Separator,
+            Self::Submenu { label, entries } => AppMenuItem::Submenu(Menu {
+                name: label.clone(),
+                items: entries.iter().map(Entry::to_app_menu_item).collect(),
+                disabled: false,
+            }),
+        }
+    }
+}
+
+/// 把菜单项逐个加进弹出菜单。子菜单在展开时才构建。
+pub(super) fn fill_popup(
+    mut menu: PopupMenu,
+    entries: &[Entry],
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    for entry in entries {
+        menu = match entry {
+            Entry::Action {
+                label,
+                action,
+                checked,
+            } => menu.menu_with_check(label.clone(), *checked, action.boxed_clone()),
+            Entry::Separator => menu.separator(),
+            Entry::Submenu { label, entries } => {
+                let entries = entries.clone();
+                menu.submenu(label.clone(), window, cx, move |menu, window, cx| {
+                    fill_popup(menu, &entries, window, cx)
+                })
+            }
+        };
+    }
+    menu
+}
+
+/// 把菜单定义交给 gpui：菜单栏（`AppMenuBar`）与 macOS 的系统菜单都读它。
+pub(super) fn install(specs: &[MenuSpec], cx: &mut App) {
+    cx.set_menus(specs.iter().map(|spec| Menu {
+        name: spec.label.clone(),
+        items: spec.entries.iter().map(Entry::to_app_menu_item).collect(),
+        disabled: false,
+    }));
+}
+
+/// 「最近关闭」子菜单最多列出的标签数。
+const RECENTLY_CLOSED_IN_MENU: usize = 10;
+
+impl Workbench {
+    /// 当前状态下的完整菜单：勾选项反映设置，「最近关闭」反映会话。
+    pub(super) fn menu_specs(&self) -> Vec<MenuSpec> {
+        let t = |key: &str| self.t(key);
+        let menu = |key: &str, entries: Vec<Entry>| MenuSpec {
+            label: t(key).into(),
+            entries: Rc::new(entries),
+        };
+
+        let mut file = vec![
+            Entry::action(t("command.new_tab"), NewTab),
+            Entry::action(t("command.open_file"), OpenFile),
+            Entry::action(t("command.save"), SaveFile),
+            Entry::action(t("command.save_as"), SaveFileAs),
+        ];
+        let closed: Vec<Entry> = self
+            .session
+            .recently_closed
+            .iter()
+            .rev()
+            .take(RECENTLY_CLOSED_IN_MENU)
+            .map(|closed| {
+                Entry::action(
+                    self.display_title(&closed.tab),
+                    ReopenClosed { id: closed.tab.id },
+                )
+            })
+            .collect();
+        if !closed.is_empty() {
+            file.push(Entry::Separator);
+            file.push(Entry::submenu(t("menu.recently_closed"), closed));
+        }
+        file.extend([
+            Entry::Separator,
+            Entry::action(t("command.settings"), OpenSettings),
+            Entry::Separator,
+            Entry::action(t("command.quit"), Quit),
+        ]);
+
+        let edit = vec![
+            Entry::action(t("command.undo"), Undo),
+            Entry::action(t("command.redo"), Redo),
+            Entry::Separator,
+            Entry::action(t("command.cut"), Cut),
+            Entry::action(t("command.copy"), Copy),
+            Entry::action(t("command.paste"), Paste),
+            Entry::action(t("command.select_all"), SelectAll),
+            Entry::Separator,
+            Entry::action(t("command.find"), Search),
+            Entry::action(t("command.replace"), Replace),
+            Entry::Separator,
+            Entry::action(t("command.palette"), CommandPalette),
+        ];
+
+        let theme = self.settings.theme;
+        let view = vec![
+            Entry::check(
+                t("command.toggle_menu_bar"),
+                self.settings.show_menu_bar,
+                ToggleMenuBar,
+            ),
+            Entry::check(
+                t("command.toggle_toolbar"),
+                self.settings.show_toolbar,
+                ToggleToolbar,
+            ),
+            Entry::check(
+                t("command.toggle_status_bar"),
+                self.settings.show_status_bar,
+                ToggleStatusBar,
+            ),
+            Entry::Separator,
+            Entry::check(
+                t("command.toggle_soft_wrap"),
+                self.settings.soft_wrap,
+                ToggleSoftWrap,
+            ),
+            Entry::check(
+                t("command.toggle_whitespace"),
+                self.settings.show_whitespace,
+                ToggleWhitespace,
+            ),
+            Entry::Separator,
+            Entry::submenu(
+                t("menu.theme"),
+                [
+                    (ThemeSetting::System, "theme.system"),
+                    (ThemeSetting::Light, "theme.light"),
+                    (ThemeSetting::Dark, "theme.dark"),
+                ]
+                .into_iter()
+                .map(|(value, key)| Entry::check(t(key), theme == value, SetTheme { theme: value }))
+                .collect(),
+            ),
+            Entry::action(t("command.cycle_theme"), CycleTheme),
+        ];
+
+        let mut tools = vec![Entry::action(t("command.compare"), CompareTabs)];
+        for category in OpCategory::ALL {
+            let ops: Vec<Entry> = self
+                .ops
+                .iter()
+                .filter(|op| op.category() == category)
+                .map(|op| Entry::action(t(op.label_key()), RunTextOp { id: op.id() }))
+                .collect();
+            if ops.is_empty() {
+                continue;
+            }
+            if tools.len() == 1 {
+                tools.push(Entry::Separator);
+            }
+            tools.push(Entry::submenu(t(category.label_key()), ops));
+        }
+
+        let help = vec![
+            Entry::action(t("command.open_data_dir"), OpenDataDir),
+            Entry::Separator,
+            Entry::action(t("command.about"), About),
+        ];
+
+        vec![
+            menu("menu.file", file),
+            menu("menu.edit", edit),
+            menu("menu.view", view),
+            menu("menu.tools", tools),
+            menu("menu.help", help),
+        ]
+    }
+
+    /// 菜单内容随设置与会话变化，变化后重新安装。
+    pub(super) fn refresh_menus(&mut self, cx: &mut Context<Self>) {
+        let specs = self.menu_specs();
+        install(&specs, cx);
+        self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
+    }
+}
+
+/// 算子是否只能处理选区：没有选区时右键菜单里置灰。
+pub(super) fn requires_selection(scope: OpScope) -> bool {
+    scope == OpScope::Selection
+}

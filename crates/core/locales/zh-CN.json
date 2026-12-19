@@ -6,7 +6,10 @@
   "tab": {
     "untitled": "未命名",
     "new": "新建标签",
-    "close": "关闭标签"
+    "close": "关闭标签",
+    "untitled_n": "未命名 {n}",
+    "rename_title": "重命名标签",
+    "rename_placeholder": "留空恢复默认名称"
   },
   "menu": {
     "text_processing": "文本处理",
@@ -18,7 +21,15 @@
     "group_generate": "生成与统计",
     "group_commands": "命令",
     "palette_placeholder": "输入命令或算子名称…",
-    "no_results": "没有匹配的命令"
+    "no_results": "没有匹配的命令",
+    "app": "菜单",
+    "file": "文件",
+    "edit": "编辑",
+    "view": "视图",
+    "tools": "工具",
+    "help": "帮助",
+    "recently_closed": "最近关闭",
+    "theme": "主题"
   },
   "command": {
     "palette": "命令面板",
@@ -30,7 +41,29 @@
     "save_as": "另存为…",
     "settings": "打开设置",
     "compare": "与其它标签对比…",
-    "compare_with_active": "与当前标签对比"
+    "compare_with_active": "与当前标签对比",
+    "quit": "退出",
+    "undo": "撤销",
+    "redo": "重做",
+    "cut": "剪切",
+    "copy": "复制",
+    "paste": "粘贴",
+    "select_all": "全选",
+    "find": "查找",
+    "replace": "替换",
+    "toggle_menu_bar": "菜单栏",
+    "toggle_toolbar": "工具栏",
+    "toggle_status_bar": "状态栏",
+    "toggle_soft_wrap": "自动换行",
+    "toggle_whitespace": "显示空白符",
+    "cycle_theme": "切换主题",
+    "open_data_dir": "打开数据目录",
+    "about": "关于 Notelet",
+    "rename_tab": "重命名…",
+    "close_other_tabs": "关闭其他标签",
+    "close_tabs_to_right": "关闭右侧标签",
+    "copy_path": "复制文件路径",
+    "reveal": "在资源管理器中显示"
   },
   "op": {
     "dedupe_lines": "去重行",
@@ -86,10 +119,14 @@
     "recovered": "已从草稿恢复 {count} 个标签",
     "session_broken": "会话文件损坏，已备份到 {path}，标签已从草稿恢复",
     "settings_reloaded": "设置已重新加载",
-    "diff_identical": "两个标签的内容相同"
+    "diff_identical": "两个标签的内容相同",
+    "cursor": "行 {line}，列 {column}",
+    "cursors": "{count} 个光标",
+    "selected": "已选 {count} 个字符"
   },
   "dialog": {
-    "ok": "确定"
+    "ok": "确定",
+    "cancel": "取消"
   },
   "error": {
     "selection_required": "请先选中文本",
@@ -108,5 +145,32 @@
     "not_a_time": "无法识别为时间戳或时间",
     "diff_failed": "无法显示对比结果",
     "compare_same_tab": "请选择另一个标签进行对比"
+  },
+  "theme": {
+    "system": "跟随系统",
+    "light": "亮色",
+    "dark": "暗色",
+    "button_tooltip": "主题：{theme}（点击切换）"
+  },
+  "language": {
+    "plain": "纯文本",
+    "json": "JSON",
+    "markdown": "Markdown",
+    "rust": "Rust",
+    "go": "Go",
+    "python": "Python",
+    "javascript": "JavaScript",
+    "typescript": "TypeScript",
+    "yaml": "YAML",
+    "toml": "TOML",
+    "sql": "SQL",
+    "bash": "Shell",
+    "html": "HTML",
+    "css": "CSS",
+    "java": "Java"
+  },
+  "about": {
+    "version": "版本 {version}",
+    "data_dir": "数据目录：{path}"
   }
 }

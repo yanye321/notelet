@@ -6,7 +6,10 @@
   "tab": {
     "untitled": "Untitled",
     "new": "New tab",
-    "close": "Close tab"
+    "close": "Close tab",
+    "untitled_n": "Untitled {n}",
+    "rename_title": "Rename Tab",
+    "rename_placeholder": "Leave empty to restore the default name"
   },
   "menu": {
     "text_processing": "Text Processing",
@@ -18,7 +21,15 @@
     "group_generate": "Generate & count",
     "group_commands": "Commands",
     "palette_placeholder": "Type a command or operation…",
-    "no_results": "No matching commands"
+    "no_results": "No matching commands",
+    "app": "Menu",
+    "file": "File",
+    "edit": "Edit",
+    "view": "View",
+    "tools": "Tools",
+    "help": "Help",
+    "recently_closed": "Recently Closed",
+    "theme": "Theme"
   },
   "command": {
     "palette": "Command palette",
@@ -30,7 +41,29 @@
     "save_as": "Save as…",
     "settings": "Open settings",
     "compare": "Compare with another tab…",
-    "compare_with_active": "Compare with current tab"
+    "compare_with_active": "Compare with current tab",
+    "quit": "Quit",
+    "undo": "Undo",
+    "redo": "Redo",
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "select_all": "Select All",
+    "find": "Find",
+    "replace": "Replace",
+    "toggle_menu_bar": "Menu Bar",
+    "toggle_toolbar": "Toolbar",
+    "toggle_status_bar": "Status Bar",
+    "toggle_soft_wrap": "Word Wrap",
+    "toggle_whitespace": "Show Whitespace",
+    "cycle_theme": "Switch Theme",
+    "open_data_dir": "Open Data Folder",
+    "about": "About Notelet",
+    "rename_tab": "Rename…",
+    "close_other_tabs": "Close Other Tabs",
+    "close_tabs_to_right": "Close Tabs to the Right",
+    "copy_path": "Copy File Path",
+    "reveal": "Reveal in File Explorer"
   },
   "op": {
     "dedupe_lines": "Dedupe lines",
@@ -86,10 +119,14 @@
     "recovered": "Recovered {count} tabs from drafts",
     "session_broken": "The session file was damaged and backed up to {path}; tabs were recovered from drafts",
     "settings_reloaded": "Settings reloaded",
-    "diff_identical": "The two tabs are identical"
+    "diff_identical": "The two tabs are identical",
+    "cursor": "Ln {line}, Col {column}",
+    "cursors": "{count} cursors",
+    "selected": "{count} selected"
   },
   "dialog": {
-    "ok": "OK"
+    "ok": "OK",
+    "cancel": "Cancel"
   },
   "error": {
     "selection_required": "Select some text first",
@@ -108,5 +145,32 @@
     "not_a_time": "Not a recognizable timestamp or date",
     "diff_failed": "Could not show the comparison",
     "compare_same_tab": "Pick a different tab to compare"
+  },
+  "theme": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+    "button_tooltip": "Theme: {theme} (click to switch)"
+  },
+  "language": {
+    "plain": "Plain Text",
+    "json": "JSON",
+    "markdown": "Markdown",
+    "rust": "Rust",
+    "go": "Go",
+    "python": "Python",
+    "javascript": "JavaScript",
+    "typescript": "TypeScript",
+    "yaml": "YAML",
+    "toml": "TOML",
+    "sql": "SQL",
+    "bash": "Shell",
+    "html": "HTML",
+    "css": "CSS",
+    "java": "Java"
+  },
+  "about": {
+    "version": "Version {version}",
+    "data_dir": "Data folder: {path}"
   }
 }
