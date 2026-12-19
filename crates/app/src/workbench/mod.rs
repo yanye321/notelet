@@ -171,6 +171,8 @@ pub struct Workbench {
     preview_task: Option<Task<()>>,
     /// 任何按键都取消「单独按 Alt」。被快捷键处理掉的按键（如 `Alt+↑`）不会走到按键监听，只能在这里看到。
     _keystrokes: Subscription,
+    /// 标题栏标签条的滚动位置；切换标签时把活动标签滚到可见处。
+    tab_scroll: gpui_kit::ScrollHandle,
 }
 
 impl Workbench {
@@ -204,6 +206,7 @@ impl Workbench {
             preview_subscription: None,
             preview_task: None,
             _keystrokes: cx.observe_keystrokes(|this, _, _, _| this.alt_armed = false),
+            tab_scroll: gpui_kit::ScrollHandle::new(),
         };
 
         this.refresh_menus(cx);
@@ -536,6 +539,9 @@ impl Workbench {
         self.compare = None;
         self.settings_open = false;
         self.session.active = Some(id);
+        if let Some(index) = self.session.tabs.iter().position(|tab| tab.id == id) {
+            self.tab_scroll.scroll_to_item(index);
+        }
         self.ensure_editor(id, None, window, cx);
         self.sync_preview(cx);
         self.focus_content(window, cx);

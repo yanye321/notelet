@@ -18,8 +18,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, InteractiveElement as _, IntoElement,
-    KeyDownEvent, Modifiers, ModifiersChangedEvent, MouseDownEvent, ParentElement as _,
-    SharedString, Styled as _, Window, div, px,
+    KeyDownEvent, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 use notelet_core::editing;
 use notelet_core::fileio::LineEnding;
@@ -55,23 +56,28 @@ impl Workbench {
                 entity.update(cx, |this, cx| this.new_draft(None, window, cx));
             });
 
+        // TitleBar 的内容条按内容撑宽，标签一多就把窗口按钮挤出窗口。内容放进绝对定位的一层，
+        // 不参与内容条的尺寸计算，宽度跟随标题栏，标签条才会在放不下时滚动。
         TitleBar::new().border_b_0().child(
-            h_flex()
-                .size_full()
-                .gap_1()
-                .child(div().occlude().child(menu))
-                .child(
-                    h_flex()
-                        .occlude()
-                        .h_full()
-                        .min_w_0()
-                        .flex_shrink(1.)
-                        .child(tabs),
-                )
-                .child(div().occlude().child(new_tab))
-                // 空白处不挡拖动区：拖动窗口、双击最大化。
-                .child(div().flex_1().h_full().min_w(px(48.)))
-                .child(div().occlude().pr_1().child(self.render_theme_button(cx))),
+            div().size_full().relative().child(
+                h_flex()
+                    .absolute()
+                    .inset_0()
+                    .gap_1()
+                    .child(div().occlude().child(menu))
+                    .child(
+                        h_flex()
+                            .occlude()
+                            .h_full()
+                            .min_w_0()
+                            .flex_shrink(1.)
+                            .child(tabs),
+                    )
+                    .child(div().occlude().child(new_tab))
+                    // 空白处不挡拖动区：拖动窗口、双击最大化。
+                    .child(div().flex_1().h_full().min_w(px(48.)))
+                    .child(div().occlude().pr_1().child(self.render_theme_button(cx))),
+            ),
         )
     }
 
@@ -150,6 +156,8 @@ impl Workbench {
                 }
                 let id = tab.id;
                 let entity = entity.clone();
+                let drop_entity = entity.clone();
+                let middle_entity = entity.clone();
                 let close = Button::new(("close-tab", index))
                     .icon(IconName::Close)
                     .ghost()
@@ -159,7 +167,23 @@ impl Workbench {
                         cx.stop_propagation();
                         entity.update(cx, |this, cx| this.close(id, window, cx));
                     });
-                TabItem::new().label(title).suffix(close)
+                let dragged = DraggedTab {
+                    id,
+                    title: title.clone().into(),
+                };
+                TabItem::new()
+                    .label(title)
+                    .suffix(close)
+                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                    .drag_over::<DraggedTab>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+                    .on_drop(move |dragged: &DraggedTab, _, cx| {
+                        drop_entity.update(cx, |this, cx| this.move_tab(dragged.id, index, cx));
+                    })
+                    // 中键关闭，和浏览器一致。
+                    .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
+                        cx.stop_propagation();
+                        middle_entity.update(cx, |this, cx| this.close(id, window, cx));
+                    })
             })
             .collect::<Vec<_>>();
 
@@ -178,7 +202,11 @@ impl Workbench {
         TabBar::new("tabs")
             .folder()
             .small()
+            .min_w_0()
             .max_width(px(220.))
+            .track_scroll(&self.tab_scroll)
+            // 右端的下拉列表列出全部标签，标签多到放不下时从这里切换。
+            .menu(self.session.tabs.len() > 1)
             .bg(gpui_kit::transparent_black())
             .children(tabs)
             .selected_index(active)
@@ -222,6 +250,18 @@ impl Workbench {
                 }
                 menu
             })
+    }
+
+    /// 把标签拖到第 `to` 个标签上：往右拖落在它之后，往左拖落在它之前。
+    pub(super) fn move_tab(&mut self, id: Uuid, to: usize, cx: &mut Context<Self>) {
+        if !self.session.move_tab(id, to) {
+            return;
+        }
+        if let Some(index) = self.session.tabs.iter().position(|tab| tab.id == id) {
+            self.tab_scroll.scroll_to_item(index);
+        }
+        self.schedule_save(cx);
+        cx.notify();
     }
 
     // ----- 菜单栏的 Alt 开关 -----
@@ -680,6 +720,30 @@ impl Workbench {
         self.refresh_menus(cx);
         self.schedule_save(cx);
         cx.notify();
+    }
+}
+
+/// 拖动中的标签，同时是跟着鼠标的预览。
+#[derive(Clone)]
+pub(super) struct DraggedTab {
+    id: Uuid,
+    title: SharedString,
+}
+
+impl gpui_kit::Render for DraggedTab {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .text_sm()
+            .shadow_md()
+            .child(self.title.clone())
     }
 }
 

@@ -357,6 +357,22 @@ impl Session {
         true
     }
 
+    /// 把标签 `id` 移到第 `to` 个位置（按移动前的下标），用于拖动排序。
+    /// 往右拖时落在目标之后，往左拖时落在目标之前。位置没变时返回 `false`。
+    pub fn move_tab(&mut self, id: Uuid, to: usize) -> bool {
+        let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return false;
+        };
+        let to = to.min(self.tabs.len() - 1);
+        if from == to {
+            return false;
+        }
+
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        true
+    }
+
     /// 清理超过 [`RECENTLY_CLOSED_DAYS`] 的「最近关闭」，返回其 id，调用方据此删除草稿文件。
     pub fn purge_closed(&mut self, now: DateTime<Utc>) -> Vec<Uuid> {
         let cutoff = now - TimeDelta::days(RECENTLY_CLOSED_DAYS);
@@ -484,6 +500,23 @@ mod tests {
         assert_eq!(session.tabs.len(), 1);
         assert_ne!(active_id(&session), first);
         assert_eq!(session.recently_closed.len(), 3);
+    }
+
+    #[test]
+    fn moved_tabs_land_beside_the_target() {
+        let mut session = Session::new_empty();
+        let a = active_id(&session);
+        let b = session.push_draft();
+        let c = session.push_draft();
+        let order = |session: &Session| session.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>();
+
+        assert!(session.move_tab(a, 2));
+        assert_eq!(order(&session), vec![b, c, a]);
+        assert!(session.move_tab(a, 0));
+        assert_eq!(order(&session), vec![a, b, c]);
+        assert!(!session.move_tab(b, 1));
+        assert!(session.move_tab(b, 99));
+        assert_eq!(order(&session), vec![a, c, b]);
     }
 
     #[test]

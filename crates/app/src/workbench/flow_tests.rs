@@ -547,3 +547,104 @@ fn go_to_line_moves_the_cursor(cx: &mut TestAppContext) {
     });
     assert_eq!((cursor.line, cursor.column), (3, 2));
 }
+
+/// 开 `n` 个有内容的草稿标签（加上启动时那个共 `n + 1` 个），最后一个是活动标签。
+fn open_tabs(view: &Entity<Workbench>, n: usize, cx: &mut VisualTestContext) {
+    for i in 0..n {
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.new_draft(Some(format!("tab {i}")), window, cx)
+            })
+        });
+    }
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn many_tabs_scroll_inside_the_title_bar(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    open_tabs(&view, 30, cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let window_width = cx.update(|window, _| window.viewport_size().width);
+    let (bounds, max_offset, offset) = view.read_with(cx, |view, _| {
+        (
+            view.tab_scroll.bounds(),
+            view.tab_scroll.max_offset(),
+            view.tab_scroll.offset(),
+        )
+    });
+    assert!(
+        bounds.right() <= window_width,
+        "{bounds:?} vs {window_width:?}"
+    );
+    assert!(max_offset.x > gpui_kit::px(0.), "标签放不下时应能滚动");
+    // 活动标签是最后一个，标签条已滚到末尾附近。
+    assert!(offset.x < gpui_kit::px(0.), "offset {offset:?}");
+}
+
+#[gpui_kit::test]
+fn dragging_a_tab_onto_another_reorders_them(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton};
+
+    let (_fixture, view, cx) = open(cx);
+    open_tabs(&view, 2, cx);
+    let ids = |view: &Entity<Workbench>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.session
+                .tabs
+                .iter()
+                .map(|tab| tab.id)
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = ids(&view, cx);
+    let centre = |index: usize, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.tab_scroll
+                .bounds_for_item(index)
+                .expect("tab bounds")
+                .center()
+        })
+    };
+
+    let from = centre(0, cx);
+    let to = centre(2, cx);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    for step in 1..=5 {
+        let x = from.x + (to.x - from.x) * (step as f32 / 5.);
+        cx.simulate_mouse_move(
+            gpui_kit::point(x, from.y),
+            Some(MouseButton::Left),
+            Modifiers::default(),
+        );
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+
+    assert_eq!(ids(&view, cx), vec![before[1], before[2], before[0]]);
+}
+#[gpui_kit::test]
+fn middle_click_closes_a_tab(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton};
+
+    let (_fixture, view, cx) = open(cx);
+    open_tabs(&view, 2, cx);
+    let first = view.read_with(cx, |view, _| view.session.tabs[0].id);
+    let centre = view.read_with(cx, |view, _| {
+        view.tab_scroll
+            .bounds_for_item(0)
+            .expect("tab bounds")
+            .center()
+    });
+    cx.simulate_mouse_down(centre, MouseButton::Middle, Modifiers::default());
+    cx.simulate_mouse_up(centre, MouseButton::Middle, Modifiers::default());
+    cx.run_until_parked();
+
+    let ids: Vec<_> = view.read_with(cx, |view, _| {
+        view.session.tabs.iter().map(|t| t.id).collect()
+    });
+    assert_eq!(ids.len(), 2);
+    assert!(!ids.contains(&first));
+}
