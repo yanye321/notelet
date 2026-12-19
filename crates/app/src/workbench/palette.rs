@@ -1,35 +1,33 @@
-//! 命令面板：按分类列出所有文本处理算子和常用命令，输入即过滤。
+//! 命令面板：按分类列出常用命令、视图开关和所有文本处理算子，输入即过滤。
 //! 也用同样的面板选择要对比的标签。
 //!
-//! 面板在对话框里，焦点不在主视图内，所以条目不挂 Action，而是在 `on_confirm` 里关闭对话框、
-//! 把焦点还给编辑器后直接调用对应的方法。
+//! 面板在对话框里，焦点不在主视图内。确认后先关闭对话框、把焦点还给编辑器，再派发条目的 Action，
+//! 和菜单、快捷键走同一条路径。
 
 use std::rc::Rc;
 
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::{IndexPath, Sizable as _, WindowExt as _};
-use gpui_kit::{AppContext as _, Context, Entity, ParentElement as _, Styled as _, Window, px};
+use gpui_kit::{
+    Action, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Window, px,
+};
 use notelet_core::textops::OpCategory;
 use uuid::Uuid;
 
 use super::{
-    CloseTab, CommandPalette, CompareTabs, NewTab, OpenFile, OpenSettings, ReopenClosedTab,
-    RunTextOp, SaveFile, SaveFileAs, Workbench,
+    About, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CycleTheme, NewTab, OpenDataDir,
+    OpenFile, OpenSettings, RenameTab, ReopenClosedTab, RunTextOp, SaveFile, SaveFileAs,
+    ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench,
 };
 
 /// 面板条目对应的动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
-    Op(&'static str),
-    NewTab,
-    CloseTab,
-    ReopenTab,
-    OpenFile,
-    Save,
-    SaveAs,
-    Settings,
-    Compare,
+    Action(Box<dyn Action>),
     CompareWith(Uuid),
+}
+
+fn action(key: &'static str, action: impl Action) -> (&'static str, Target) {
+    (key, Target::Action(Box::new(action)))
 }
 
 /// 面板宽度。
@@ -45,26 +43,46 @@ impl Workbench {
         let mut groups = Vec::new();
         let mut targets = Vec::new();
 
-        let commands = [
-            ("command.new_tab", Target::NewTab),
-            ("command.open_file", Target::OpenFile),
-            ("command.save", Target::Save),
-            ("command.save_as", Target::SaveAs),
-            ("command.close_tab", Target::CloseTab),
-            ("command.reopen_tab", Target::ReopenTab),
-            ("command.compare", Target::Compare),
-            ("command.settings", Target::Settings),
+        let sections = [
+            (
+                "menu.group_commands",
+                vec![
+                    action("command.new_tab", NewTab),
+                    action("command.open_file", OpenFile),
+                    action("command.save", SaveFile),
+                    action("command.save_as", SaveFileAs),
+                    action("command.rename_tab", RenameTab),
+                    action("command.close_tab", CloseTab),
+                    action("command.close_other_tabs", CloseOtherTabs),
+                    action("command.reopen_tab", ReopenClosedTab),
+                    action("command.compare", CompareTabs),
+                    action("command.settings", OpenSettings),
+                    action("command.open_data_dir", OpenDataDir),
+                    action("command.about", About),
+                ],
+            ),
+            (
+                "menu.view",
+                vec![
+                    action("command.toggle_soft_wrap", ToggleSoftWrap),
+                    action("command.toggle_whitespace", ToggleWhitespace),
+                    action("command.cycle_theme", CycleTheme),
+                    action("command.toggle_toolbar", ToggleToolbar),
+                    action("command.toggle_status_bar", ToggleStatusBar),
+                    action("command.toggle_menu_bar", ToggleMenuBar),
+                ],
+            ),
         ];
-        groups.push(
-            CommandGroup::new()
-                .label(self.t("menu.group_commands"))
-                .items(
+        for (label, commands) in sections {
+            groups.push(
+                CommandGroup::new().label(self.t(label)).items(
                     commands
                         .iter()
                         .map(|(key, _)| CommandItem::new().label(self.t(key))),
                 ),
-        );
-        targets.push(commands.iter().map(|(_, target)| *target).collect());
+            );
+            targets.push(commands.into_iter().map(|(_, target)| target).collect());
+        }
 
         for category in OpCategory::ALL {
             let ops: Vec<_> = self
@@ -85,7 +103,11 @@ impl Workbench {
                             .keywords([op.id().replace('_', " ")])
                     })),
             );
-            targets.push(ops.iter().map(|op| Target::Op(op.id())).collect());
+            targets.push(
+                ops.iter()
+                    .map(|op| Target::Action(Box::new(RunTextOp { id: op.id() })))
+                    .collect(),
+            );
         }
 
         let state = self.palette_state(false, window, cx);
@@ -187,17 +209,24 @@ impl Workbench {
                             let Some(target) = targets
                                 .get(index.section)
                                 .and_then(|row| row.get(index.row))
-                                .copied()
                             else {
                                 return;
                             };
                             window.close_dialog(cx);
                             workbench
-                                .update(cx, |this, cx| {
-                                    this.focus_editor(window, cx);
-                                    this.run_target(target, window, cx);
-                                })
+                                .update(cx, |this, cx| this.focus_editor(window, cx))
                                 .ok();
+                            match target {
+                                Target::Action(action) => {
+                                    window.dispatch_action(action.boxed_clone(), cx);
+                                }
+                                Target::CompareWith(id) => {
+                                    let id = *id;
+                                    workbench
+                                        .update(cx, |this, cx| this.compare_with(id, window, cx))
+                                        .ok();
+                                }
+                            }
                         });
                     for group in groups.iter() {
                         command = command.group(group.clone());
@@ -206,20 +235,5 @@ impl Workbench {
                 })
         });
         state.update(cx, |state, cx| state.focus(window, cx));
-    }
-
-    fn run_target(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
-        match target {
-            Target::Op(id) => self.run_op(&RunTextOp { id }, window, cx),
-            Target::NewTab => self.on_new_tab(&NewTab, window, cx),
-            Target::CloseTab => self.on_close_tab(&CloseTab, window, cx),
-            Target::ReopenTab => self.on_reopen_closed(&ReopenClosedTab, window, cx),
-            Target::OpenFile => self.on_open_file(&OpenFile, window, cx),
-            Target::Save => self.on_save(&SaveFile, window, cx),
-            Target::SaveAs => self.on_save_as(&SaveFileAs, window, cx),
-            Target::Settings => self.on_open_settings(&OpenSettings, window, cx),
-            Target::Compare => self.on_compare_tabs(&CompareTabs, window, cx),
-            Target::CompareWith(id) => self.compare_with(id, window, cx),
-        }
     }
 }

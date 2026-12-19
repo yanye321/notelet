@@ -267,3 +267,15 @@ fn menu_bar_reads_the_installed_menus(cx: &mut TestAppContext) {
     });
     assert_eq!(menus, 5, "文件、编辑、视图、工具、帮助");
 }
+
+#[gpui_kit::test]
+fn actions_dispatched_from_the_editor_reach_the_workbench(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    // 命令面板确认后把焦点还给编辑器，再派发条目的 Action。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.focus_editor(window, cx));
+        window.dispatch_action(Box::new(super::ToggleToolbar), cx);
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.settings.show_toolbar));
+}
