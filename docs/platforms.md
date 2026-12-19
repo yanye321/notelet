@@ -17,7 +17,7 @@
 | Windows | 便携版（目录解压即用）+ 安装包 | 便携版在程序目录带一个空的 `portable` 文件（或 `data` 目录），数据存到程序目录下的 `data/`；安装版数据放在 `%LOCALAPPDATA%\Notelet` |
 | macOS | `.app` 打包为 `.dmg` | 需要代码签名与 Apple 公证，否则首次打开会被系统拦截 |
 
-打包脚本与 CI 在 M3 建立；M0–M2 用 `cargo run` 与 `cargo build --release` 即可。
+打包脚本与 CI 在 M4 建立；M0–M3 用 `cargo run` 与 `cargo build --release` 即可。
 
 ## 3. 平台代码约定
 
