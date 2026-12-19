@@ -53,6 +53,24 @@ fn data_root() -> PathBuf {
     DataDir::default_root().unwrap_or_else(|| std::env::temp_dir().join("Notelet"))
 }
 
+/// release 版没有控制台，`panic = "abort"` 下 panic 后进程直接结束。把 panic 信息追加到数据目录的
+/// `crash.log`，排查问题时有据可查。只写本机，不上传。
+fn install_crash_log(path: PathBuf) {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        let entry = format!("{} {info}\n", Utc::now().to_rfc3339());
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, entry.as_bytes()));
+        if let Err(error) = written {
+            eprintln!("writing {}: {error}", path.display());
+        }
+    }));
+}
+
 /// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
 #[cfg(target_os = "macos")]
 macro_rules! primary {
@@ -200,6 +218,7 @@ fn main() {
     let bench = Bench::from_env();
 
     let data = DataDir::new(data_root());
+    install_crash_log(data.root().join("crash.log"));
     let settings = data.load_settings().unwrap_or_else(|error| {
         log::warn!("loading settings: {error}");
         Settings::default()

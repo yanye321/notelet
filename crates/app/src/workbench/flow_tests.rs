@@ -1,6 +1,6 @@
 //! 主视图的无界面测试：在 gpui 的测试窗口里驱动标签、自动保存、对比与算子。
 
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use notelet_core::session::{Session, TabLabel};
 use notelet_core::settings::Settings;
 use notelet_core::store::DataDir;
@@ -26,7 +26,15 @@ fn open(cx: &mut TestAppContext) -> (Fixture, Entity<Workbench>, &mut VisualTest
         open: None,
         status: None,
     };
-    let (view, cx) = cx.add_window_view(|window, cx| Workbench::new(startup, window, cx));
+    // 和正式窗口一样包一层 Root，对话框才能打开。
+    let workbench = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = workbench.clone();
+    let (_root, cx) = cx.add_window_view(move |window, cx| {
+        let view = cx.new(|cx| Workbench::new(startup, window, cx));
+        *slot.borrow_mut() = Some(view.clone());
+        gpui_kit::component::Root::new(view, window, cx)
+    });
+    let view = workbench.borrow_mut().take().expect("workbench");
     (Fixture { _dir: dir, data }, view, cx)
 }
 
@@ -230,4 +238,32 @@ fn compare_shows_a_diff_only_when_tabs_differ(cx: &mut TestAppContext) {
     });
     assert!(!compare);
     assert_eq!(status, "The two tabs are identical");
+}
+
+#[gpui_kit::test]
+fn rename_dialog_submits_on_enter(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "text", cx);
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.prompt_rename(id, window, cx)));
+    cx.run_until_parked();
+    // 对话框打开时全选了旧名字，直接输入即替换。
+    cx.simulate_input("查询");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    let title = view.read_with(cx, |view, _| view.display_title(view.tab(id).expect("tab")));
+    assert_eq!(title, "查询");
+}
+
+#[gpui_kit::test]
+fn menu_bar_reads_the_installed_menus(cx: &mut TestAppContext) {
+    let (_fixture, _view, cx) = open(cx);
+    let menus = cx.update(|_, cx| {
+        gpui_kit::component::GlobalState::global(cx)
+            .app_menus()
+            .len()
+    });
+    assert_eq!(menus, 5, "文件、编辑、视图、工具、帮助");
 }

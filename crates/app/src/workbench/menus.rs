@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::component::GlobalState;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{Action, App, Context, Menu, MenuItem as AppMenuItem, SharedString, Window};
 use notelet_core::settings::Theme as ThemeSetting;
@@ -110,13 +111,18 @@ pub(super) fn fill_popup(
     menu
 }
 
-/// 把菜单定义交给 gpui：菜单栏（`AppMenuBar`）与 macOS 的系统菜单都读它。
+/// 安装菜单定义。gpui-kit 的菜单栏（`AppMenuBar`）读自己的全局状态，macOS 的系统菜单读
+/// `cx.set_menus`，两处都要写。
 pub(super) fn install(specs: &[MenuSpec], cx: &mut App) {
-    cx.set_menus(specs.iter().map(|spec| Menu {
-        name: spec.label.clone(),
-        items: spec.entries.iter().map(Entry::to_app_menu_item).collect(),
-        disabled: false,
-    }));
+    let menus = || {
+        specs.iter().map(|spec| Menu {
+            name: spec.label.clone(),
+            items: spec.entries.iter().map(Entry::to_app_menu_item).collect(),
+            disabled: false,
+        })
+    };
+    GlobalState::global_mut(cx).set_app_menus(menus().map(Menu::owned).collect());
+    cx.set_menus(menus());
 }
 
 /// 「最近关闭」子菜单最多列出的标签数。

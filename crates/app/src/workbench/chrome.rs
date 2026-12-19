@@ -490,6 +490,20 @@ impl Workbench {
                 .placeholder(self.t("tab.rename_placeholder"))
                 .default_value(current)
         });
+        // 回车的回调已经在主视图的更新里，直接改；在里面再更新一次主视图会重入，gpui 直接 panic。
+        cx.subscribe_in(
+            &input,
+            window,
+            move |this, input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let name = input.read(cx).value().to_string();
+                    this.rename(id, name, cx);
+                    window.close_dialog(cx);
+                }
+            },
+        )
+        .detach();
+        // 按钮的回调不在主视图的更新里，经实体更新。
         let entity = cx.entity();
         let submit = Rc::new(
             move |input: &gpui_kit::Entity<InputState>,
@@ -500,18 +514,6 @@ impl Workbench {
                 window.close_dialog(cx);
             },
         );
-
-        let enter_submit = submit.clone();
-        cx.subscribe_in(
-            &input,
-            window,
-            move |_, input, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    enter_submit(input, window, cx);
-                }
-            },
-        )
-        .detach();
 
         let title = self.t("tab.rename_title");
         let ok = self.t("dialog.ok");
