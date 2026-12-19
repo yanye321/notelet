@@ -64,9 +64,12 @@ gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 debug = "line-tables-only"
 
 # 面向分发的二进制。M0 实测（docs/m0-report.md）：opt-level 3 的每帧绘制耗时约为 "z" 的一半，
-# 压缩后包体 12 MB，仍在 20 MB 预算内，所以选 3。
+# 压缩后包体 12 MB，仍在 20 MB 预算内，所以选 3。分包调 opt-level 放到 M4。
+# panic = "abort"：UI 线程上的 panic 本来就会结束进程（窗口过程不能 unwind），草稿最多丢最后一次
+# 防抖间隔内的输入；去掉 unwind 清理代码后 exe 小约 8.7 MB。测试不受影响，Cargo 给测试一律用 unwind。
 [profile.release]
 codegen-units = 1
 lto = "thin"
 opt-level = 3
+panic = "abort"
 strip = true

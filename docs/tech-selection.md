@@ -60,7 +60,7 @@ gpui-kit 通过 feature 选择 GPUI 后端，应用代码的导入路径不变�
   - 后端：`gpui-pre` 或 `gpui-fast`（二选一，见第 3 节）；
   - `component`；`assets`（内置图标与字体，体积需实测，必要时只取用到的部分）；
   - 语法高亮，对应需求中的 12 种语言：`tree-sitter-go`、`tree-sitter-python`、`tree-sitter-javascript`、`tree-sitter-typescript`、`tree-sitter-yaml`、`tree-sitter-toml`、`tree-sitter-sql`、`tree-sitter-bash`、`tree-sitter-markdown`、`tree-sitter-markdown-inline`、`tree-sitter-html`、`tree-sitter-css`、`tree-sitter-java`、`tree-sitter-rust`。JSON 随 `tree-sitter` 基础 feature 自带。
-- **release profile**：`opt-level = 3`。M0 对比了 `3`、`"s"`、`"z"`：冷启动相同，`3` 的大文本绘制耗时约为 `"z"` 的一半，压缩后包体 12 MB，在 20 MB 预算内。
+- **release profile**：`opt-level = 3`、`panic = "abort"`。M0 对比了 `3`、`"s"`、`"z"`：冷启动相同，`3` 的大文本绘制耗时约为 `"z"` 的一半。`panic = "abort"` 去掉 unwind 清理代码，exe 小约 8.7 MB。包体构成见 [M0 验证报告](./m0-report.md)第 9 节，分包调 `opt-level` 放到 M4。
 
 ## 5. 退路
 

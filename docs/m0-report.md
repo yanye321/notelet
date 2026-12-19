@@ -135,3 +135,28 @@ Windows 上的验证门全部通过，继续使用 GPUI Kit，不触发退路：
 - release 用 **`opt-level = 3`**；
 - 大文件模式在 M1 实现：超过阈值关闭 tree-sitter 高亮与软换行；
 - 已向上游报告：gpui-fast 输入后不刷新（[gpui-kit#4880](https://github.com/longbridge/gpui-kit/issues/4880)）；公开多范围替换以便一步撤销（[gpui-kit#4881](https://github.com/longbridge/gpui-kit/issues/4881)）。gpui-pre 的 `VSyncProvider` 空闲唤醒（[gpui-kit#3795](https://github.com/longbridge/gpui-kit/issues/3795) 涉及同一循环）已自行打补丁，见第 7 节。
+
+## 9. 包体构成（M2 之后补测）
+
+对照构建，Windows x64，gpui-pre；zip 为单个 exe 用 `Compress-Archive -CompressionLevel Optimal` 压缩：
+
+| 构建 | exe | zip |
+| --- | --- | --- |
+| 当时的配置：`opt-level = 3`、thin LTO、unwind、14 个语法 feature | 46.3 MB | 12.1 MB |
+| 去掉 SQL 语法 | 33.5 MB | 11.1 MB |
+| 去掉全部语法 | 26.8 MB | 10.0 MB |
+| 只加 `panic = "abort"` | 37.6 MB | 9.8 MB |
+| `opt-level = "z"` + fat LTO + abort | 30.3 MB | 6.9 MB |
+| 同上，去掉 SQL | 17.5 MB | 6.0 MB |
+| 同上，去掉全部语法 | 11.1 MB | 5.0 MB |
+
+- **SQL 语法（tree-sitter-sequel）单项约 12.8 MB**，但语法表压缩率高，安装包只多约 0.9 MB；exe 的页按需从文件映射，不计入专用内存。保留 SQL 高亮。
+- **unwind 清理代码约 8.7 MB**：release 改为 `panic = "abort"`。UI 线程上的 panic 本来就会结束进程，草稿最多丢最后一次防抖间隔内的输入。
+- **`opt-level`**：全局 `"z"` 会让 10 MB 单行文本的每帧绘制从约 6 ms 涨到约 10 ms（第 4 节）。分包调优（全局 `"z"`，gpui 与编辑器相关 crate 用 `3`）放到 M4 实测。
+- 同为 gpui 的 KwikPaste（exe 19.5 MB）小，是因为没有 tree-sitter 语法、用 `"z"` + fat LTO + abort，与功能多少关系不大。
+
+## 10. 大文件内存的来源（M2 之后分析）
+
+内存随行数线性增长，132 万行约每行 120 字节（估算）。来源是 gpui-kit 编辑器的数据结构：全文常驻 Rope；软换行层给每行建一个 `LineItem`（长度、缩进、换行区间、宽度区间）放在 SumTree 里，关闭软换行也照建；整体替换（如格式化）的撤销记录保留原文。GPUI 本身只负责按行排版与绘制，不限制文档模型。
+
+更低内存要换文档模型：mmap 原文件（映射页不计入专用内存）、稀疏行索引、只排版可见行、piece table 记录修改。这需要在 `notelet-shell` 自写大文件查看控件，选区、复制、查找、输入法都要自研，且草稿要改为引用原文件而不是复制一份。v0.1 不做，有 GB 级文件的需求时作为「大文件只读模式」单独立项。
