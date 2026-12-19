@@ -1,0 +1,292 @@
+diff --git a/crates/gpui_platform_windows/src/direct_manipulation.rs b/crates/gpui_platform_windows/src/direct_manipulation.rs
+index 4ad4cc7..c7ffc88 100644
+--- a/crates/gpui_platform_windows/src/direct_manipulation.rs
++++ b/crates/gpui_platform_windows/src/direct_manipulation.rs
+@@ -111,6 +111,15 @@ impl DirectManipulationHandler {
+         }
+     }
+ 
++    /// Whether a gesture or its inertia is in progress. Manual-update viewports
++    /// only advance when `update` runs, so frames must keep coming meanwhile.
++    pub fn is_active(&self) -> bool {
++        let status = unsafe { self.viewport.GetStatus() };
++        status.is_ok_and(|status| {
++            status == DIRECTMANIPULATION_RUNNING || status == DIRECTMANIPULATION_INERTIA
++        })
++    }
++
+     pub fn drain_events(&self) -> Vec<PlatformInput> {
+         std::mem::take(&mut *self.pending_events.borrow_mut())
+     }
+diff --git a/crates/gpui_platform_windows/src/events.rs b/crates/gpui_platform_windows/src/events.rs
+index b28715e..7b16266 100644
+--- a/crates/gpui_platform_windows/src/events.rs
++++ b/crates/gpui_platform_windows/src/events.rs
+@@ -1367,6 +1367,9 @@ impl WindowsWindowInner {
+ 
+     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
+         self.state.direct_manipulation.on_pointer_hit_test(wparam);
++        // The gesture only advances in `draw_window`, so start drawing even
++        // if the vsync thread is parked.
++        request_vsync();
+         None
+     }
+ 
+@@ -1380,15 +1383,19 @@ impl WindowsWindowInner {
+             // Validate the region so a nested message pump doesn't keep
+             // re-dispatching WM_PAINT for the still-invalid region in a busy
+             // loop until the in-progress draw unwinds. The vsync thread
+-            // re-invalidates every window on each vsync (see
+-            // `begin_vsync_thread`), so the deferred frame still gets drawn,
+-            // at most one vsync late.
++            // re-invalidates every window on each vsync while there is frame
++            // demand (see `begin_vsync_thread`), so the deferred frame still
++            // gets drawn, at most one vsync late.
+             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
++            request_vsync();
+             return Some(0);
+         };
+         let mut request_frame = self.state.callbacks.request_frame.take()?;
+ 
+         self.state.direct_manipulation.update();
++        if self.state.direct_manipulation.is_active() {
++            request_vsync();
++        }
+ 
+         let events = self.state.direct_manipulation.drain_events();
+         if !events.is_empty() {
+diff --git a/crates/gpui_platform_windows/src/platform.rs b/crates/gpui_platform_windows/src/platform.rs
+index e8cd2a7..9296b55 100644
+--- a/crates/gpui_platform_windows/src/platform.rs
++++ b/crates/gpui_platform_windows/src/platform.rs
+@@ -459,6 +459,8 @@ impl WindowsPlatform {
+             // Not joined: the thread can be sending this thread a message. It exits after its
+             // next vsync, and drops its reference to the devices then.
+             stop.store(true, Ordering::Release);
++            // Wake the thread in case it is parked waiting for frame demand.
++            request_vsync();
+         }
+         self.inner.state.graphics.borrow_mut().take();
+     }
+@@ -473,12 +475,61 @@ impl WindowsPlatform {
+             .name("VSyncProvider".to_owned())
+             .spawn(move || {
+                 let vsync_provider = VSyncProvider::new();
++                // Report a window that became presentable or stopped being so.
++                // Uncloaking also asks for a frame, since frames drawn while
++                // hidden may have been skipped.
++                let update_presentability = |hwnd: &TrackedWindow| -> bool {
++                    let presentable = is_window_presentable(hwnd.as_raw());
++                    if hwnd.presentable.swap(presentable, Ordering::Relaxed) != presentable {
++                        unsafe {
++                            PostMessageW(
++                                Some(hwnd.as_raw()),
++                                WM_GPUI_PRESENTABILITY_CHANGED,
++                                WPARAM(validation_number),
++                                LPARAM(0),
++                            )
++                        }
++                        .log_err();
++                        if presentable {
++                            request_vsync();
++                        }
++                    }
++                    presentable
++                };
++                let mut idle_vsyncs = 0;
+                 loop {
++                    // Nothing has asked for a frame for a while: sleep until a
++                    // window does, instead of invalidating every window on
++                    // every vsync and waking the UI thread for nothing.
++                    if idle_vsyncs >= IDLE_VSYNCS_BEFORE_PARK {
++                        if !FRAME_DEMAND.wait(PARKED_POLL_INTERVAL) {
++                            if stop.load(Ordering::Acquire) {
++                                break;
++                            }
++                            if let Err(err) = device_monitor() {
++                                panic!("Device lost: {err}");
++                            }
++                            let Some(all_windows) = all_windows.upgrade() else {
++                                break;
++                            };
++                            for hwnd in all_windows.read().iter() {
++                                update_presentability(hwnd);
++                            }
++                            continue;
++                        }
++                        idle_vsyncs = 0;
++                    }
++
+                     let signal_source = vsync_provider.wait_for_vsync();
+                     let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
+                     if stop.load(Ordering::Acquire) {
+                         break;
+                     }
++                    if FRAME_DEMAND.take() {
++                        idle_vsyncs = 0;
++                    } else {
++                        idle_vsyncs += 1;
++                    }
+                     if let Err(err) = device_monitor() {
+                         panic!("Device lost: {err}");
+                     }
+@@ -486,18 +537,7 @@ impl WindowsPlatform {
+                         break;
+                     };
+                     for hwnd in all_windows.read().iter() {
+-                        let presentable = is_window_presentable(hwnd.as_raw());
+-                        if hwnd.presentable.swap(presentable, Ordering::Relaxed) != presentable {
+-                            unsafe {
+-                                PostMessageW(
+-                                    Some(hwnd.as_raw()),
+-                                    WM_GPUI_PRESENTABILITY_CHANGED,
+-                                    WPARAM(validation_number),
+-                                    LPARAM(0),
+-                                )
+-                            }
+-                            .log_err();
+-                        }
++                        let presentable = update_presentability(hwnd);
+                         if let Some(signal_at) = signal_at {
+                             if presentable {
+                                 hwnd.frame_signal.record(signal_at, signal_source);
+@@ -1513,6 +1553,7 @@ impl Drop for WindowsPlatform {
+     fn drop(&mut self) {
+         if let Some(stop) = self.vsync_stop.borrow_mut().take() {
+             stop.store(true, Ordering::Release);
++            request_vsync();
+         }
+         unsafe {
+             if let Some(notification) = self.suspend_resume_notification.borrow_mut().take() {
+diff --git a/crates/gpui_platform_windows/src/vsync.rs b/crates/gpui_platform_windows/src/vsync.rs
+index 5121c41..a1b5e48 100644
+--- a/crates/gpui_platform_windows/src/vsync.rs
++++ b/crates/gpui_platform_windows/src/vsync.rs
+@@ -1,5 +1,5 @@
+ use std::{
+-    sync::LazyLock,
++    sync::{Condvar, LazyLock, Mutex},
+     time::{Duration, Instant},
+ };
+ 
+@@ -23,6 +23,63 @@ static QPC_TICKS_PER_SECOND: LazyLock<u64> = LazyLock::new(|| {
+ const VSYNC_INTERVAL_THRESHOLD: Duration = Duration::from_millis(1);
+ const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
+ 
++/// How many vsyncs the thread keeps invalidating windows after the last frame
++/// request before it parks. A short grace period absorbs requests that land
++/// just after a vsync and keeps steady animations from parking and waking on
++/// every frame.
++pub(crate) const IDLE_VSYNCS_BEFORE_PARK: u32 = 2;
++
++/// While parked, the vsync thread still wakes this often to notice windows
++/// being cloaked or uncloaked, which sends no window message.
++pub(crate) const PARKED_POLL_INTERVAL: Duration = Duration::from_secs(1);
++
++/// Frame demand shared by every window, so the vsync thread can sleep while
++/// no window needs to draw or present.
++pub(crate) struct FrameDemand {
++    pending: Mutex<bool>,
++    wake: Condvar,
++}
++
++pub(crate) static FRAME_DEMAND: FrameDemand = FrameDemand::new();
++
++/// Asks the vsync thread to invalidate the windows on the next vsync, waking it
++/// if it is parked.
++pub(crate) fn request_vsync() {
++    FRAME_DEMAND.request();
++}
++
++impl FrameDemand {
++    pub(crate) const fn new() -> Self {
++        Self {
++            pending: Mutex::new(false),
++            wake: Condvar::new(),
++        }
++    }
++
++    pub(crate) fn request(&self) {
++        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
++        *pending = true;
++        self.wake.notify_one();
++    }
++
++    /// Clears the demand and reports whether there was any.
++    pub(crate) fn take(&self) -> bool {
++        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
++        std::mem::take(&mut *pending)
++    }
++
++    /// Blocks until there is demand or `timeout` passes, and reports whether
++    /// there is demand. The demand stays set for the next `take`.
++    pub(crate) fn wait(&self, timeout: Duration) -> bool {
++        let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
++        let (pending, _) = self
++            .wake
++            .wait_timeout_while(pending, timeout, |pending| !*pending)
++            .unwrap_or_else(|e| e.into_inner());
++        *pending
++    }
++}
++
+ pub(crate) struct VSyncProvider {
+     interval: Duration,
+     f: Box<dyn Fn() -> bool>,
+@@ -116,4 +173,37 @@ mod tests {
+ 
+         assert_eq!(provider.wait_for_vsync(), FrameRequestSource::LocalSchedule);
+     }
++
++    #[test]
++    fn frame_demand_wait_times_out_without_request() {
++        let demand = FrameDemand::new();
++
++        assert!(!demand.wait(Duration::from_millis(5)));
++        assert!(!demand.take());
++    }
++
++    #[test]
++    fn frame_demand_survives_wait_until_taken() {
++        let demand = FrameDemand::new();
++        demand.request();
++
++        assert!(demand.wait(Duration::ZERO));
++        assert!(demand.take());
++        assert!(!demand.take());
++    }
++
++    #[test]
++    fn frame_demand_request_wakes_waiting_thread() {
++        let demand = std::sync::Arc::new(FrameDemand::new());
++        let waiter = std::thread::spawn({
++            let demand = demand.clone();
++            move || demand.wait(Duration::from_secs(10))
++        });
++        std::thread::sleep(Duration::from_millis(20));
++        let requested_at = Instant::now();
++        demand.request();
++
++        assert!(waiter.join().unwrap());
++        assert!(requested_at.elapsed() < Duration::from_secs(5));
++    }
+ }
+diff --git a/crates/gpui_platform_windows/src/window.rs b/crates/gpui_platform_windows/src/window.rs
+index 24677fa..70f2830 100644
+--- a/crates/gpui_platform_windows/src/window.rs
++++ b/crates/gpui_platform_windows/src/window.rs
+@@ -993,6 +993,14 @@ impl PlatformWindow for WindowsWindow {
+         self.state.callbacks.request_frame.set(Some(callback));
+     }
+ 
++    fn schedule_frame(&self) {
++        request_vsync();
++    }
++
++    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
++        Some(Rc::new(request_vsync))
++    }
++
+     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>) {
+         self.state.callbacks.input.set(Some(callback));
+     }

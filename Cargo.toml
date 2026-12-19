@@ -2,6 +2,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -53,6 +54,11 @@ uuid = { version = "1", features = ["v4", "serde"] }
 
 [workspace.lints.rust]
 unexpected_cfgs = "deny"
+
+# gpui-pre 的 Windows 平台层：VSyncProvider 线程空闲时也按刷新率失效所有窗口，
+# 补丁让它在没有帧需求时休眠。来源与改动见 vendor/README.md。
+[patch.crates-io]
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 
 [profile.dev]
 debug = "line-tables-only"

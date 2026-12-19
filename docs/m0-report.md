@@ -60,7 +60,7 @@ macOS 部分待补，统一在 Windows 之后处理。
 - **gpui-pre 输入流畅**，人工确认中文输入法与 `Alt` 多光标快捷键正常。
 - **gpui-pre 的代价**：
   - 冷启动首帧约 250 ms（gpui-fast 约 100 ms），仍在 300 ms 通过线内。
-  - Windows 后端有一个 `VSyncProvider` 线程，每个刷新周期调用 `DwmFlush` 并对所有窗口发 `RedrawWindow`，空闲时也不停，100 Hz 显示器上每秒唤醒约 100 次。窗口没有变化时不重绘，所以实测 CPU 很低：`opt-level = 3` 时激活 / 最小化 / 失焦分别为 0.003 % / 0 % / 0.003 %，已到测量精度（Windows 的 CPU 时间按约 15.6 ms 计数，30 秒采样下一个计数约为 0.003 %）。`opt-level = "z"` 时测得约 0.03 %。这与「空闲时没有轮询」的要求不完全一致，记为已知偏差，见第 7 节。
+  - Windows 后端有一个 `VSyncProvider` 线程，每个刷新周期调用 `DwmFlush` 并对所有窗口发 `RedrawWindow`，空闲时也不停，100 Hz 显示器上每秒唤醒约 100 次。窗口没有变化时不重绘，所以实测 CPU 很低：`opt-level = 3` 时激活 / 最小化 / 失焦分别为 0.003 % / 0 % / 0.003 %，已到测量精度（Windows 的 CPU 时间按约 15.6 ms 计数，30 秒采样下一个计数约为 0.003 %）。`opt-level = "z"` 时测得约 0.03 %。这与「空闲时没有轮询」的要求不完全一致，M2 之后已打补丁解决，见第 7 节。
 - gpui-fast 保留为 feature，上游修复后重测。
 
 gpui-pre，`opt-level = 3` 的完整数据：
@@ -124,7 +124,7 @@ gpui-pre，`opt-level = 3` 的完整数据：
 - **单行超长的绘制耗时**：10 MB 单行每帧约 6 ms（`opt-level = 3`），够用，但比多行文本高一个数量级。大文件模式下同时关闭软换行。
 - **编辑器的行数说明**：`EditorState::new` 的文档注释写的是「约 5 万行」，实测 132 万行仍可打开和滚动。
 - **多选区撤销**：见第 5 节，需要上游公开多范围替换接口。
-- **gpui-pre 的空闲唤醒**：见第 3 节。实测 CPU 已到测量精度，但每秒约 100 次唤醒会妨碍 CPU 进入深度睡眠，影响笔记本续航。处理办法按顺序：等上游改为按需唤醒；或者用 `[patch]` 给 gpui 打补丁，窗口长时间不出帧时让 `VSyncProvider` 线程阻塞等待。M1 结束前评估。
+- **gpui-pre 的空闲唤醒（已解决）**：见第 3 节。每秒约 100 次唤醒会妨碍 CPU 进入深度睡眠，影响笔记本续航。已用 `[patch.crates-io]` 替换 `gpui_platform_windows`（`vendor/gpui_platform_windows`，说明见 `vendor/README.md`）：平台层实现 gpui 核心已有的 `schedule_frame` / `frame_waker`，没有帧需求时 `VSyncProvider` 线程休眠，每秒只醒一次检查窗口是否被 cloak。`scripts/idle-wakeups.ps1` 实测（100 Hz 屏，空闲 15 秒）：进程每秒上下文切换从约 140 次降到约 3 次，激活 / 最小化 / 失焦三种状态一致。编辑器获得焦点时光标每 500 ms 闪烁一次，每次只出一帧。补丁后 M0 基线复测：冷启动首帧 228 ms，空闲专用工作集 25.6 MB，三份大文本的每帧绘制 0.24–0.62 ms，与补丁前一致。
 - **gpui-fast 不可用**：见第 6 节，向上游报告，修复后重测。
 
 ## 8. 结论
@@ -134,4 +134,4 @@ Windows 上的验证门全部通过，继续使用 GPUI Kit，不触发退路：
 - GPUI 后端选 **gpui-pre**；gpui-fast 保留为 feature，因输入后不刷新暂不可用；
 - release 用 **`opt-level = 3`**；
 - 大文件模式在 M1 实现：超过阈值关闭 tree-sitter 高亮与软换行；
-- 已向上游报告：gpui-fast 输入后不刷新（[gpui-kit#4880](https://github.com/longbridge/gpui-kit/issues/4880)）；公开多范围替换以便一步撤销（[gpui-kit#4881](https://github.com/longbridge/gpui-kit/issues/4881)）。gpui-pre 的 `VSyncProvider` 空闲唤醒已有相关讨论（[gpui-kit#3795](https://github.com/longbridge/gpui-kit/issues/3795) 涉及同一循环），M1 结束前评估是否自行打补丁。
+- 已向上游报告：gpui-fast 输入后不刷新（[gpui-kit#4880](https://github.com/longbridge/gpui-kit/issues/4880)）；公开多范围替换以便一步撤销（[gpui-kit#4881](https://github.com/longbridge/gpui-kit/issues/4881)）。gpui-pre 的 `VSyncProvider` 空闲唤醒（[gpui-kit#3795](https://github.com/longbridge/gpui-kit/issues/3795) 涉及同一循环）已自行打补丁，见第 7 节。
