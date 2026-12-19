@@ -10,6 +10,7 @@ mod compare;
 mod flow_tests;
 mod menus;
 mod palette;
+mod settings_page;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -21,9 +22,9 @@ use gpui_kit::component::command::CommandState;
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, WindowExt as _, v_flex};
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
-    Subscription, Task, Window, actions, div, px,
+    Action, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    SharedString, Styled as _, Subscription, Task, Window, actions, div, px,
 };
 use notelet_core::fileio::{LineEnding, ReadTextError, read_text_file, write_text_file};
 use notelet_core::i18n;
@@ -133,6 +134,10 @@ pub struct Workbench {
     menu_bar_open: bool,
     /// 刚按下了单独的 Alt：松开前没有其它输入就切换菜单栏。
     alt_armed: bool,
+    /// 正在显示设置页；显示时代替编辑器。
+    settings_open: bool,
+    /// 设置页的焦点，聚焦后 `Esc` 才能关闭设置页。
+    settings_focus: FocusHandle,
 }
 
 impl Workbench {
@@ -157,6 +162,8 @@ impl Workbench {
             menu_bar: AppMenuBar::new(cx),
             menu_bar_open: false,
             alt_armed: false,
+            settings_open: false,
+            settings_focus: cx.focus_handle(),
         };
 
         this.refresh_menus(cx);
@@ -387,9 +394,13 @@ impl Workbench {
         }
     }
 
-    /// 取出待写盘的草稿正文。
+    /// 取出待写盘的草稿正文。关闭了草稿持久化时不写正文，只写会话元数据。
     fn take_dirty_texts(&mut self, cx: &App) -> Vec<(Uuid, String)> {
         let mut texts = Vec::new();
+        if !self.settings.persist_drafts {
+            self.dirty.clear();
+            return texts;
+        }
         for id in self.dirty.drain() {
             let Some(editor) = self.editors.get(&id) else {
                 continue;
@@ -439,6 +450,25 @@ impl Workbench {
         self.capture_window_state(window);
         let texts = self.take_dirty_texts(cx);
         write_all(&self.data, &texts, &self.session);
+        if !self.settings.persist_drafts {
+            // 退出即丢弃：设置是在 Notelet 关着时改的，启动时读到的旧草稿也删掉。
+            self.delete_draft_files();
+        }
+    }
+
+    /// 删除所有标签（含最近关闭）的草稿文件。文件标签的文件本身不动。
+    fn delete_draft_files(&self) {
+        let ids = self.session.tabs.iter().map(|tab| tab.id).chain(
+            self.session
+                .recently_closed
+                .iter()
+                .map(|closed| closed.tab.id),
+        );
+        for id in ids {
+            if let Err(error) = self.data.delete_draft(id) {
+                log::warn!("deleting draft {id}: {error}");
+            }
+        }
     }
 
     fn capture_window_state(&mut self, window: &Window) {
@@ -461,6 +491,7 @@ impl Workbench {
 
         self.capture_view_state(cx);
         self.compare = None;
+        self.settings_open = false;
         self.session.active = Some(id);
         self.ensure_editor(id, None, window, cx);
         self.focus_editor(window, cx);
@@ -782,6 +813,11 @@ impl Workbench {
     // ----- 设置 -----
 
     fn on_open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_page(window, cx);
+    }
+
+    /// 把 `settings.json` 作为文件标签打开，保存后重新加载。
+    fn open_settings_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.data.settings_path();
         if !path.exists()
             && let Err(error) = self.data.save_settings(&self.settings)
@@ -797,8 +833,9 @@ impl Workbench {
     fn reload_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.data.load_settings() {
             Ok(settings) => {
-                apply_settings(&settings, Some(window), cx);
-                self.settings = settings;
+                let before = std::mem::replace(&mut self.settings, settings);
+                self.apply_changed_settings(&before, window, cx);
+                self.refresh_menus(cx);
                 let message = self.t("status.settings_reloaded");
                 self.set_status(message, cx);
             }
@@ -948,31 +985,66 @@ impl Workbench {
         cx.notify();
     }
 
-    fn toggle_soft_wrap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.update_settings(cx, |settings| settings.soft_wrap = !settings.soft_wrap);
-        let wrap = self.settings.soft_wrap;
-        for (id, editor) in &self.editors {
-            // 大文件模式始终不换行。
-            let wrap = wrap && !self.large.contains(id);
-            editor.update(cx, |editor, cx| editor.set_soft_wrap(wrap, window, cx));
+    /// 改设置并立即生效：写回 `settings.json`，再把变化的项应用到界面与已打开的编辑器。
+    pub(super) fn change_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Settings),
+    ) {
+        let before = self.settings.clone();
+        self.update_settings(cx, change);
+        self.apply_changed_settings(&before, window, cx);
+    }
+
+    /// 应用与 `before` 相比变化了的设置。语言只在启动时决定；制表符宽度对之后打开的标签生效。
+    fn apply_changed_settings(
+        &mut self,
+        before: &Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = &self.settings;
+        if settings.theme != before.theme
+            || settings.font_family != before.font_family
+            || settings.font_size != before.font_size
+        {
+            apply_settings(settings, Some(window), cx);
         }
+        if settings.soft_wrap != before.soft_wrap {
+            for (id, editor) in &self.editors {
+                // 大文件模式始终不换行。
+                let wrap = settings.soft_wrap && !self.large.contains(id);
+                editor.update(cx, |editor, cx| editor.set_soft_wrap(wrap, window, cx));
+            }
+        }
+        if settings.show_whitespace != before.show_whitespace {
+            let show = settings.show_whitespace;
+            for editor in self.editors.values() {
+                editor.update(cx, |editor, cx| {
+                    editor.set_show_whitespace(show, window, cx)
+                });
+            }
+        }
+        if !settings.persist_drafts && before.persist_drafts {
+            // 关闭草稿持久化：已写盘的草稿立即删掉，之后只在内存里编辑。
+            self.delete_draft_files();
+        } else if settings.persist_drafts && !before.persist_drafts {
+            self.dirty.extend(self.editors.keys().copied());
+            self.schedule_save(cx);
+        }
+    }
+
+    fn toggle_soft_wrap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_settings(window, cx, |s| s.soft_wrap = !s.soft_wrap);
     }
 
     fn toggle_whitespace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.update_settings(cx, |settings| {
-            settings.show_whitespace = !settings.show_whitespace;
-        });
-        let show = self.settings.show_whitespace;
-        for editor in self.editors.values() {
-            editor.update(cx, |editor, cx| {
-                editor.set_show_whitespace(show, window, cx)
-            });
-        }
+        self.change_settings(window, cx, |s| s.show_whitespace = !s.show_whitespace);
     }
 
     fn set_theme(&mut self, theme: ThemeSetting, window: &mut Window, cx: &mut Context<Self>) {
-        self.update_settings(cx, |settings| settings.theme = theme);
-        apply_settings(&self.settings, Some(window), cx);
+        self.change_settings(window, cx, |s| s.theme = theme);
     }
 
     fn cycle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1063,18 +1135,23 @@ impl Workbench {
 }
 
 impl Render for Workbench {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title_bar = self.render_title_bar(cx);
         let toolbar = self.settings.show_toolbar.then(|| self.render_toolbar(cx));
         let status_bar = self
             .settings
             .show_status_bar
             .then(|| self.render_status_bar(cx));
-        let editor = self.active_editor().cloned();
-        let compare = self.render_compare(cx);
-        let body = match compare {
-            Some(compare) => div().size_full().child(compare),
-            None => div().size_full().children(editor),
+        let body = if self.settings_open {
+            div()
+                .size_full()
+                .child(self.render_settings_page(window, cx))
+        } else {
+            let editor = self.active_editor().cloned();
+            match self.render_compare(cx) {
+                Some(compare) => div().size_full().child(compare),
+                None => div().size_full().children(editor),
+            }
         };
         let theme = cx.theme();
 

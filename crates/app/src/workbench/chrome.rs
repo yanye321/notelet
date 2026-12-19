@@ -352,6 +352,7 @@ impl Workbench {
         let mut right: Vec<SharedString> = Vec::new();
         if let Some(cursor) = cursor
             && self.compare.is_none()
+            && !self.settings_open
         {
             right.push(self.cursor_text(cursor).into());
         }

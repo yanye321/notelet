@@ -279,3 +279,41 @@ fn actions_dispatched_from_the_editor_reach_the_workbench(cx: &mut TestAppContex
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| view.settings.show_toolbar));
 }
+
+#[gpui_kit::test]
+fn settings_page_opens_renders_and_closes_on_tab_switch(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    let first = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_open_settings(&super::OpenSettings, window, cx)
+        });
+    });
+    // 画一帧：设置页的字段在渲染时读设置快照，不能在渲染中途读主视图实体。
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.settings_open));
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.activate(first, window, cx)));
+    assert!(!view.read_with(cx, |view, _| view.settings_open));
+}
+
+#[gpui_kit::test]
+fn turning_off_draft_persistence_deletes_drafts(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    type_text(&view, "secret", cx);
+    flush(&view, cx);
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    let tab = view.read_with(cx, |view, _| view.tab(id).expect("tab").clone());
+    assert!(fixture.data.read_draft(&tab).expect("read").is_some());
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.persist_drafts = false);
+        });
+    });
+    type_text(&view, "more secret", cx);
+    flush(&view, cx);
+    assert_eq!(fixture.data.read_draft(&tab).expect("read"), None);
+}

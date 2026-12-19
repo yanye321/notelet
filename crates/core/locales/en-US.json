@@ -63,7 +63,9 @@
     "close_other_tabs": "Close Other Tabs",
     "close_tabs_to_right": "Close Tabs to the Right",
     "copy_path": "Copy File Path",
-    "reveal": "Reveal in File Explorer"
+    "reveal": "Reveal in File Explorer",
+    "next_tab": "Next Tab",
+    "previous_tab": "Previous Tab"
   },
   "op": {
     "dedupe_lines": "Dedupe lines",
@@ -172,5 +174,33 @@
   "about": {
     "version": "Version {version}",
     "data_dir": "Data folder: {path}"
+  },
+  "settings": {
+    "title": "Settings",
+    "edit_json": "Edit as JSON",
+    "close": "Close Settings",
+    "page_appearance": "Appearance",
+    "page_editor": "Editor",
+    "page_storage": "Drafts & Storage",
+    "page_shortcuts": "Shortcuts",
+    "page_about": "About",
+    "theme": "Theme",
+    "font_family": "Monospace Font",
+    "font_family_hint": "Leave empty to use the system default",
+    "font_size": "Font Size",
+    "locale": "Language",
+    "locale_system": "System",
+    "locale_zh": "简体中文",
+    "locale_en": "English",
+    "restart_required": "Takes effect after restart",
+    "group_layout": "Layout",
+    "menu_bar_pinned": "Always Show Menu Bar",
+    "menu_bar_hint": "When off, the menu folds into the button at the left of the title bar; press Alt to show it",
+    "tab_size": "Tab Width",
+    "new_tabs_only": "Applies to tabs opened afterwards",
+    "persist_drafts": "Save Drafts",
+    "persist_drafts_hint": "When off, drafts stay in memory and are discarded on exit; useful for sensitive content",
+    "autosave_ms": "Autosave Delay (ms)",
+    "data_dir": "Data Folder"
   }
 }

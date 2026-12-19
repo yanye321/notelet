@@ -63,7 +63,9 @@
     "close_other_tabs": "关闭其他标签",
     "close_tabs_to_right": "关闭右侧标签",
     "copy_path": "复制文件路径",
-    "reveal": "在资源管理器中显示"
+    "reveal": "在资源管理器中显示",
+    "next_tab": "下一个标签",
+    "previous_tab": "上一个标签"
   },
   "op": {
     "dedupe_lines": "去重行",
@@ -172,5 +174,33 @@
   "about": {
     "version": "版本 {version}",
     "data_dir": "数据目录：{path}"
+  },
+  "settings": {
+    "title": "设置",
+    "edit_json": "以 JSON 编辑",
+    "close": "关闭设置",
+    "page_appearance": "外观",
+    "page_editor": "编辑器",
+    "page_storage": "草稿与存储",
+    "page_shortcuts": "快捷键",
+    "page_about": "关于",
+    "theme": "主题",
+    "font_family": "等宽字体",
+    "font_family_hint": "留空使用系统默认字体",
+    "font_size": "字号",
+    "locale": "界面语言",
+    "locale_system": "跟随系统",
+    "locale_zh": "简体中文",
+    "locale_en": "English",
+    "restart_required": "重启后生效",
+    "group_layout": "界面",
+    "menu_bar_pinned": "菜单栏常驻展开",
+    "menu_bar_hint": "关闭时折叠为标题栏左侧的菜单按钮，按 Alt 临时展开",
+    "tab_size": "制表符宽度",
+    "new_tabs_only": "对之后打开的标签生效",
+    "persist_drafts": "保存草稿",
+    "persist_drafts_hint": "关闭后草稿只在内存里，退出即丢弃；适合处理敏感内容",
+    "autosave_ms": "自动保存延迟（毫秒）",
+    "data_dir": "数据目录"
   }
 }

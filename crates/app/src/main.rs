@@ -297,6 +297,9 @@ fn main() {
                     true
                 });
 
+                if bench.open_settings {
+                    window.dispatch_action(Box::new(OpenSettings), cx);
+                }
                 let editor = view.read(cx).editor().cloned();
                 bench.start(started, editor, window);
                 view
