@@ -6,7 +6,9 @@
 param(
     [Parameter(Mandatory)] [string]$Exe,
     [int]$SettleSeconds = 10,
-    [int]$SampleSeconds = 20
+    [int]$SampleSeconds = 20,
+    # 可选：从这个目录复制一份数据（会话、草稿、设置）再启动，用来测带内容的状态，例如打开了 Markdown 预览。
+    [string]$SeedDataDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +63,7 @@ function Sample($Process, [string]$Label) {
 
 $env:RUST_LOG = 'off'
 $env:NOTELET_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) "notelet-idle-$([guid]::NewGuid())"
+if ($SeedDataDir) { Copy-Item (Resolve-Path $SeedDataDir) $env:NOTELET_DATA_DIR -Recurse }
 $p = Start-Process -FilePath $Exe -PassThru
 try {
     Start-Sleep -Seconds $SettleSeconds
