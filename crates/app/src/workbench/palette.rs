@@ -11,6 +11,7 @@ use gpui_kit::component::{IndexPath, Sizable as _, WindowExt as _};
 use gpui_kit::{
     Action, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Window, px,
 };
+use notelet_core::i18n;
 use notelet_core::textops::OpCategory;
 use uuid::Uuid;
 
@@ -78,11 +79,15 @@ impl Workbench {
         ];
         for (label, commands) in sections {
             groups.push(
-                CommandGroup::new().label(self.t(label)).items(
-                    commands
-                        .iter()
-                        .map(|(key, _)| CommandItem::new().label(self.t(key))),
-                ),
+                CommandGroup::new()
+                    .label(self.t(label))
+                    .items(commands.iter().map(|(key, target)| {
+                        let item = self.command_item(key);
+                        match target {
+                            Target::Action(action) => item.action(action.boxed_clone()),
+                            Target::CompareWith(_) => item,
+                        }
+                    })),
             );
             targets.push(commands.into_iter().map(|(_, target)| target).collect());
         }
@@ -100,9 +105,7 @@ impl Workbench {
                 CommandGroup::new()
                     .label(self.t(category.label_key()))
                     .items(ops.iter().map(|op| {
-                        // 算子 id 是英文，加进关键词后中文界面下也能用英文搜索。
-                        CommandItem::new()
-                            .label(self.t(op.label_key()))
+                        self.command_item(op.label_key())
                             .keywords([op.id().replace('_', " ")])
                     })),
             );
@@ -163,8 +166,7 @@ impl Workbench {
     ) {
         let languages = super::preview::LANGUAGES;
         let groups = vec![CommandGroup::new().items(languages.iter().map(|language| {
-            CommandItem::new()
-                .label(self.t(&format!("language.{language}")))
+            self.command_item(&format!("language.{language}"))
                 .keywords([*language])
         }))];
         let targets = vec![
@@ -176,6 +178,21 @@ impl Workbench {
         let state = self.palette_state(true, window, cx);
         let placeholder = self.t("menu.language_placeholder");
         self.open_command_dialog(state, groups, targets, placeholder, window, cx);
+    }
+
+    /// 面板条目：显示当前界面语言的名字，另一种语言的名字作为搜索关键词，中英文都能搜到。
+    ///
+    /// 条目挂上 Action 是为了显示它的快捷键。确认时 gpui-kit 会先在面板里派发一次这个 Action，
+    /// 面板不在主视图里，没人处理；真正执行的是 `on_confirm` 里还回焦点后的那一次。
+    fn command_item(&self, key: &str) -> CommandItem {
+        let other = if self.locale == "zh-CN" {
+            "en-US"
+        } else {
+            "zh-CN"
+        };
+        CommandItem::new()
+            .label(self.t(key))
+            .keywords([i18n::t(other, key)])
     }
 
     /// 取出（必要时创建）面板状态，并清空上次的输入。

@@ -378,3 +378,80 @@ fn markdown_preview_cycles_and_is_released_when_leaving_the_tab(cx: &mut TestApp
         PreviewMode::Split
     );
 }
+
+#[gpui_kit::test]
+fn commands_still_reach_the_workbench_when_the_editor_is_hidden(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    let toolbar = |view: &Entity<Workbench>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.settings.show_toolbar)
+    };
+
+    // 设置页打开时编辑器不在界面上，命令要发给设置页的焦点。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_open_settings(&super::OpenSettings, window, cx)
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.dispatch_action(Box::new(super::ToggleToolbar), cx));
+    cx.run_until_parked();
+    assert!(toolbar(&view, cx), "设置页打开时");
+
+    // 对比视图同理。
+    type_text(&view, "a\n", cx);
+    let first = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| view.update(cx, |view, cx| view.new_draft(None, window, cx)));
+    type_text(&view, "b\n", cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.compare_with(first, window, cx)));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.compare.is_some()));
+    cx.update(|window, cx| window.dispatch_action(Box::new(super::ToggleToolbar), cx));
+    cx.run_until_parked();
+    assert!(!toolbar(&view, cx), "对比视图打开时");
+}
+
+#[gpui_kit::test]
+fn task_toggles_rewrite_the_marker_and_keep_the_cursor(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "- [ ] 待办\n- [x] 完成", cx);
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    let marker = "- ".len().."- [ ]".len();
+
+    view.update(cx, |view, cx| {
+        view.toggle_task(id, marker.clone(), true, cx)
+    });
+    assert_eq!(active_text(&view, cx), "- [x] 待办\n- [x] 完成");
+    view.update(cx, |view, cx| view.toggle_task(id, marker, false, cx));
+    assert_eq!(active_text(&view, cx), "- [ ] 待办\n- [x] 完成");
+}
+
+#[gpui_kit::test]
+fn drafts_are_saved_with_the_chosen_line_ending(cx: &mut TestAppContext) {
+    use notelet_core::fileio::LineEnding;
+
+    let (fixture, view, cx) = open(cx);
+    type_text(&view, "a\nb", cx);
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    view.update(cx, |view, cx| {
+        view.set_line_ending(id, LineEnding::CrLf, cx)
+    });
+
+    let path = fixture.data.root().join("out.txt");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.save_to(id, &path, window, cx)));
+    assert_eq!(std::fs::read(&path).expect("saved"), b"a\r\nb");
+}
+
+#[gpui_kit::test]
+fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext) {
+    let (_fixture, _view, cx) = open(cx);
+    cx.update(|_, cx| cx.bind_keys(crate::key_bindings()));
+    let text = |action: &dyn gpui_kit::Action, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| super::settings_page::shortcut_text(action, cx))
+    };
+
+    let palette = text(&super::CommandPalette, cx).expect("palette");
+    #[cfg(not(target_os = "macos"))]
+    assert_eq!(palette, "Ctrl+Shift+P / F1");
+    let undo = text(&notelet_shell::actions::Undo, cx).expect("undo");
+    assert!(undo.ends_with('Z'), "{undo}");
+}

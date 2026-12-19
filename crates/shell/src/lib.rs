@@ -10,11 +10,11 @@ mod mdview;
 #[cfg(test)]
 extern crate gpui_kit as gpui;
 
-pub use mdview::MarkdownPreview;
+pub use mdview::{MarkdownPreview, MarkdownPreviewEvent};
 
 pub use editor::{
     CursorInfo, Edit, EditMenuLabels, EditorOptions, MenuGroup, MenuItem, TextEditor,
-    TextEditorEvent,
+    TextEditorEvent, binding_label,
 };
 
 /// 编辑器自带的动作，供应用菜单与快捷键列表引用。

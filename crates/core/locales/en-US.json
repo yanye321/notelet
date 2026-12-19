@@ -132,7 +132,8 @@
     "cursor": "Ln {line}, Col {column}",
     "cursors": "{count} cursors",
     "selected": "{count} selected",
-    "preview_markdown_only": "Only Markdown tabs can be previewed"
+    "preview_markdown_only": "Only Markdown tabs can be previewed",
+    "line_ending_tooltip": "Line ending used when saving"
   },
   "dialog": {
     "ok": "OK",
@@ -193,8 +194,8 @@
     "page_shortcuts": "Shortcuts",
     "page_about": "About",
     "theme": "Theme",
-    "font_family": "Monospace Font",
-    "font_family_hint": "Leave empty to use the system default",
+    "font_family": "Editor Font",
+    "font_family_hint": "Font of the editing area; a monospace font is recommended",
     "font_size": "Font Size",
     "locale": "Language",
     "locale_system": "System",
@@ -209,6 +210,10 @@
     "persist_drafts": "Save Drafts",
     "persist_drafts_hint": "When off, drafts stay in memory and are discarded on exit; useful for sensitive content",
     "autosave_ms": "Autosave Delay (ms)",
-    "data_dir": "Data Folder"
+    "data_dir": "Data Folder",
+    "ui_font": "Interface Font",
+    "ui_font_hint": "Text in tabs, menus and settings; System uses the system UI font",
+    "font_system": "System",
+    "font_system_mono": "System Monospace"
   }
 }

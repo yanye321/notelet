@@ -13,7 +13,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use notelet_core::session::PreviewMode;
-use notelet_shell::MarkdownPreview;
+use notelet_shell::{Edit, MarkdownPreview, MarkdownPreviewEvent};
 use uuid::Uuid;
 
 use super::{ChangeLanguage, CyclePreview, SetLanguage, SetPreview, Workbench};
@@ -93,6 +93,7 @@ impl Workbench {
             .filter(|_| self.preview_mode().shows_preview());
         let Some(id) = wanted else {
             self.preview = None;
+            self.preview_subscription = None;
             self.preview_task = None;
             return;
         };
@@ -110,7 +111,87 @@ impl Workbench {
             .map(|editor| editor.read(cx).text(cx))
             .unwrap_or_default();
         let preview = cx.new(|cx| MarkdownPreview::new(&text, cx));
+        let subscription = cx.subscribe(&preview, move |this, _, event, cx| match event {
+            MarkdownPreviewEvent::Scrolled(offset) => {
+                if let Some(editor) = this.editors.get(&id) {
+                    let offset = *offset;
+                    editor.update(cx, |editor, cx| editor.scroll_to_offset(offset, cx));
+                }
+            }
+            MarkdownPreviewEvent::TaskToggled { marker, checked } => {
+                this.toggle_task(id, marker.clone(), *checked, cx);
+            }
+        });
         self.preview = Some((id, preview));
+        self.preview_subscription = Some(subscription);
+    }
+
+    /// 编辑器滚动后，分屏的预览跟着把同一块滚到顶部。
+    pub(super) fn sync_preview_scroll(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        if self.preview_mode() != PreviewMode::Split {
+            return;
+        }
+        let Some((current, preview)) = &self.preview else {
+            return;
+        };
+        if *current != id {
+            return;
+        }
+        let Some(editor) = self.editors.get(&id) else {
+            return;
+        };
+        let offset = editor.read(cx).top_offset(cx);
+        preview.read(cx).scroll_to_source(offset, cx);
+    }
+
+    /// 在预览里点了任务框：改写原文里的 `[ ]` / `[x]`，光标不动，预览立即刷新。
+    pub(super) fn toggle_task(
+        &mut self,
+        id: Uuid,
+        marker: std::ops::Range<usize>,
+        checked: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.editors.get(&id).cloned() else {
+            return;
+        };
+        let old = editor.read(cx).text_in(marker.clone(), cx);
+        let mark = if checked { "x" } else { " " };
+        let (range, text) = match old.as_str() {
+            "[ ]" | "[x]" | "[X]" => (marker, format!("[{mark}]")),
+            " " | "x" | "X" => (marker, mark.to_string()),
+            _ => {
+                log::warn!("task marker {marker:?} is {old:?}, not a checkbox");
+                return;
+            }
+        };
+
+        let carets = editor.read(cx).carets(cx);
+        let len = text.len();
+        let updated = self.window_handle.update(cx, |_, window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.apply_edits(
+                    vec![Edit {
+                        range,
+                        text,
+                        selection: 0..len,
+                    }],
+                    window,
+                    cx,
+                );
+                // 替换前后长度相同，原来的光标位置仍然有效。
+                editor.restore_carets(&carets, cx);
+            });
+        });
+        if let Err(error) = updated {
+            log::warn!("toggling a task: {error}");
+            return;
+        }
+
+        if let Some((_, preview)) = &self.preview {
+            let text = editor.read(cx).text(cx);
+            preview.update(cx, |preview, cx| preview.set_text(&text, cx));
+        }
     }
 
     /// 编辑后防抖刷新预览。
@@ -139,8 +220,17 @@ impl Workbench {
         }));
     }
 
-    /// 把焦点交给当前显示的内容：只显示预览时给预览，否则给编辑器。
+    /// 把焦点交给当前显示的内容：设置页、对比视图、只显示的预览，否则给编辑器。
+    /// 焦点落在没显示的元素上时，快捷键与菜单命令都会失效。
     pub fn focus_content(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open {
+            self.settings_focus.focus(window, cx);
+            return;
+        }
+        if self.compare.is_some() {
+            self.root_focus.focus(window, cx);
+            return;
+        }
         if self.preview_mode() == PreviewMode::Preview
             && let Some((_, preview)) = &self.preview
         {

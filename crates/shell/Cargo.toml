@@ -13,7 +13,10 @@ gpui-pre = ["gpui-kit/gpui-pre"]
 gpui-fast = ["gpui-kit/gpui-fast"]
 
 [dependencies]
+futures.workspace = true
 gpui-kit.workspace = true
+markdown.workspace = true
+notelet-core.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

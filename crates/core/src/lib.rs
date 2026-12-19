@@ -7,6 +7,7 @@ pub mod diff;
 pub mod fileio;
 pub mod i18n;
 pub mod large;
+pub mod markdown;
 pub mod session;
 pub mod settings;
 pub mod store;

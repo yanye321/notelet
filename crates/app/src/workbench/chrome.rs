@@ -22,7 +22,7 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, px,
 };
 use notelet_core::fileio::LineEnding;
-use notelet_core::session::TabKind;
+use notelet_core::session::{Tab, TabKind};
 use notelet_core::settings::Theme as ThemeSetting;
 use notelet_shell::CursorInfo;
 use uuid::Uuid;
@@ -37,8 +37,12 @@ const STATUS_BAR_HEIGHT: f32 = 24.;
 impl Workbench {
     // ----- 标题栏 -----
 
-    pub(super) fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let menu = self.render_menu_area(cx);
+    pub(super) fn render_title_bar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let menu = self.render_menu_area(window, cx);
         let tabs = self.render_tab_bar(cx);
         let entity = cx.entity();
         let new_tab = Button::new("new-tab")
@@ -71,7 +75,7 @@ impl Workbench {
     }
 
     /// 菜单区：默认是一个菜单按钮；设置为常驻或按 Alt 时展开为菜单栏。
-    fn render_menu_area(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_menu_area(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         if self.settings.show_menu_bar || self.menu_bar_open {
             let entity = cx.entity();
             return div()
@@ -83,19 +87,18 @@ impl Workbench {
         }
 
         let specs = Rc::new(self.menu_specs());
-        let focus = self
-            .active_editor()
-            .map(|editor| gpui_kit::Focusable::focus_handle(editor.read(cx), cx));
+        // 命令发给渲染时有焦点的元素（编辑器、设置页、预览或主视图），和菜单栏一致。
+        // 在打开菜单时再取会取到菜单按钮自己，编辑器的复制、粘贴就收不到了。
+        let focus = window
+            .focused(cx)
+            .unwrap_or_else(|| self.root_focus.clone());
         Button::new("app-menu")
             .icon(Icon::new(Lucide::Menu))
             .ghost()
             .small()
             .tooltip(SharedString::from(self.t("menu.app")))
             .dropdown_menu(move |menu, window, cx| {
-                let mut menu = match &focus {
-                    Some(focus) => menu.action_context(focus.clone()),
-                    None => menu,
-                };
+                let mut menu = menu.action_context(focus.clone());
                 for spec in specs.iter() {
                     let entries = spec.entries.clone();
                     menu = menu.submenu(spec.label.clone(), window, cx, move |menu, window, cx| {
@@ -367,17 +370,7 @@ impl Workbench {
             };
             let label = self.t(&format!("language.{language}")).into();
             right.push(self.render_language_button(label, cx).into_any_element());
-            let line_ending = match &tab.kind {
-                TabKind::File { line_ending, .. } => *line_ending,
-                TabKind::Draft => LineEnding::Lf,
-            };
-            right.push(text(
-                match line_ending {
-                    LineEnding::Lf => "LF",
-                    LineEnding::CrLf => "CRLF",
-                }
-                .into(),
-            ));
+            right.push(self.render_line_ending_button(&tab, cx).into_any_element());
             right.push(text("UTF-8".into()));
         }
 
@@ -400,6 +393,53 @@ impl Workbench {
             )
             .children(right)
     }
+    /// 状态栏里的换行符，点开选 LF / CRLF，保存时生效。
+    fn render_line_ending_button(
+        &self,
+        tab: &Tab,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = tab.line_ending();
+        let label = |value: LineEnding| match value {
+            LineEnding::Lf => "LF",
+            LineEnding::CrLf => "CRLF",
+        };
+        let id = tab.id;
+        let entity = cx.entity();
+        let tooltip = SharedString::from(self.t("status.line_ending_tooltip"));
+        Button::new("status-line-ending")
+            .ghost()
+            .xsmall()
+            .label(label(current))
+            .tooltip(tooltip)
+            .dropdown_menu(move |mut menu, _, _| {
+                for value in [LineEnding::Lf, LineEnding::CrLf] {
+                    let entity = entity.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(label(value))
+                            .checked(value == current)
+                            .on_click(move |_, _, cx| {
+                                entity.update(cx, |this, cx| this.set_line_ending(id, value, cx));
+                            }),
+                    );
+                }
+                menu
+            })
+    }
+
+    pub(super) fn set_line_ending(&mut self, id: Uuid, value: LineEnding, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab_mut(id) else {
+            return;
+        };
+        if tab.line_ending() == value {
+            return;
+        }
+        tab.set_line_ending(value);
+        tab.touch();
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
     /// 「行 12，列 5」，有选区时加上选中字符数，多光标时加上光标个数。
     fn cursor_text(&self, cursor: CursorInfo) -> String {
         let mut text = i18n_args(

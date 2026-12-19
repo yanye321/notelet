@@ -10,7 +10,8 @@ use gpui_kit::component::input::{
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     Action, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window, div,
 };
 
 /// 编辑器发出的事件。
@@ -20,6 +21,8 @@ pub enum TextEditorEvent {
     Changed,
     /// 主光标或选区变了，见 [`TextEditor::cursor`]。
     CursorMoved,
+    /// 用户滚动了视图，见 [`TextEditor::top_offset`]。程序调用 [`TextEditor::scroll_to_offset`] 不发。
+    Scrolled,
 }
 
 /// 主光标的位置与选区大小，供状态栏显示。
@@ -90,6 +93,8 @@ pub struct TextEditor {
     menu_groups: Vec<MenuGroup>,
     edit_labels: EditMenuLabels,
     cursor: CursorInfo,
+    /// 上次报告过的纵向滚动偏移，用来判断是否真的滚动了。
+    scroll_y: f64,
     _subscriptions: [Subscription; 2],
 }
 
@@ -153,6 +158,7 @@ impl TextEditor {
                 this.cursor = cursor;
                 cx.emit(TextEditorEvent::CursorMoved);
             }
+            this.report_scroll(cx);
         });
         let cursor = cursor_info(&state, cx);
 
@@ -161,6 +167,7 @@ impl TextEditor {
             menu_groups: Vec::new(),
             edit_labels: EditMenuLabels::default(),
             cursor,
+            scroll_y: 0.0,
             _subscriptions: [changed, moved],
         }
     }
@@ -168,6 +175,43 @@ impl TextEditor {
     /// 主光标的位置与选区大小。
     pub fn cursor(&self) -> CursorInfo {
         self.cursor
+    }
+
+    /// 视图顶部那一行的起点（字节偏移）。软换行时按显示行估算。
+    pub fn top_offset(&self, cx: &App) -> usize {
+        let state = self.state.read(cx);
+        let Some(line_height) = state.line_height() else {
+            return 0;
+        };
+        let line_height = f64::from(f32::from(line_height));
+        if line_height <= 0.0 {
+            return 0;
+        }
+        let rope = state.text();
+        let row = (-state.scroll_y_f64() / line_height).floor().max(0.0) as usize;
+        rope.line_start_offset(row.min(rope.lines_len().saturating_sub(1)))
+    }
+
+    /// 把 `offset` 所在的行滚到顶部，不发 [`TextEditorEvent::Scrolled`]。
+    pub fn scroll_to_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let Some(line_height) = self.state.read(cx).line_height() else {
+            return;
+        };
+        let rope = self.state.read(cx).text();
+        let row = rope.offset_to_point(offset.min(rope.len())).row;
+        let y = -(row as f64) * f64::from(f32::from(line_height));
+        self.scroll_y = y;
+        self.state
+            .update(cx, |state, cx| state.set_scroll_y_f64(y, cx));
+    }
+
+    /// 滚动偏移变了就发 [`TextEditorEvent::Scrolled`]。
+    fn report_scroll(&mut self, cx: &mut Context<Self>) {
+        let y = self.state.read(cx).scroll_y_f64();
+        if (y - self.scroll_y).abs() >= 0.5 {
+            self.scroll_y = y;
+            cx.emit(TextEditorEvent::Scrolled);
+        }
     }
 
     /// 打开或关闭软换行。
@@ -434,8 +478,13 @@ fn menu_label(label: &str, action: &dyn Action, window: &Window) -> SharedString
     let Some(binding) = window.highest_precedence_binding_for_action(action) else {
         return label.to_string().into();
     };
+    format!("{label}\t{}", binding_label(&binding)).into()
+}
+
+/// 把一个快捷键写成 `Ctrl+Shift+P` 的形式，多段按键用空格隔开。
+pub fn binding_label(binding: &gpui_kit::KeyBinding) -> String {
     let keys: Vec<String> = binding.keystrokes().iter().map(keystroke_text).collect();
-    format!("{label}\t{}", keys.join(" ")).into()
+    keys.join(" ")
 }
 
 /// 把一个按键写成 `Ctrl+Shift+P` 的形式。
@@ -452,7 +501,15 @@ fn keystroke_text(keystroke: &gpui_kit::KeybindingKeystroke) -> String {
         parts.push("Shift".to_string());
     }
     if modifiers.platform {
-        parts.push("Win".to_string());
+        // TODO(macOS)：按 macOS 习惯用 ⌃⌥⇧⌘ 符号显示。
+        parts.push(
+            if cfg!(target_os = "macos") {
+                "Cmd"
+            } else {
+                "Win"
+            }
+            .to_string(),
+        );
     }
     let key = keystroke.key();
     let mut chars = key.chars();
@@ -465,7 +522,7 @@ fn keystroke_text(keystroke: &gpui_kit::KeybindingKeystroke) -> String {
 }
 
 impl Render for TextEditor {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let groups = self.menu_groups.clone();
         let labels = self.edit_labels.clone();
         let state = self.state.clone();
@@ -505,7 +562,17 @@ impl Render for TextEditor {
                 menu
             });
 
-        div().size_full().child(editor)
+        // 滚轮滚动不一定让编辑器状态发通知，滚完的下一帧再读一次偏移。
+        let weak = cx.entity().downgrade();
+        div()
+            .size_full()
+            .on_scroll(move |_, window, _| {
+                let weak = weak.clone();
+                window.on_next_frame(move |_, cx| {
+                    weak.update(cx, |this, cx| this.report_scroll(cx)).ok();
+                });
+            })
+            .child(editor)
     }
 }
 

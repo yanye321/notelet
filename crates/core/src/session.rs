@@ -151,6 +151,9 @@ pub struct Tab {
     /// Markdown 标签的显示方式。
     #[serde(default)]
     pub preview: PreviewMode,
+    /// 草稿另存为文件时用的换行符。文件标签以 [`TabKind::File`] 里记录的为准，见 [`Tab::line_ending`]。
+    #[serde(default)]
+    pub line_ending: LineEnding,
     #[serde(default = "now")]
     pub created_at: DateTime<Utc>,
     #[serde(default = "now")]
@@ -170,6 +173,7 @@ impl Tab {
             carets: vec![CaretState::at(0)],
             scroll: Scroll::default(),
             preview: PreviewMode::Edit,
+            line_ending: LineEnding::Lf,
             created_at: now,
             updated_at: now,
         }
@@ -185,6 +189,27 @@ impl Tab {
         match &self.kind {
             TabKind::Draft => None,
             TabKind::File { path, .. } => Some(path.as_path()),
+        }
+    }
+
+    /// 保存时用的换行符：文件标签用文件原有的，草稿用标签上选的。
+    pub fn line_ending(&self) -> LineEnding {
+        match &self.kind {
+            TabKind::File { line_ending, .. } => *line_ending,
+            TabKind::Draft => self.line_ending,
+        }
+    }
+
+    /// 改保存时用的换行符。文件标签因此与磁盘上的文件不一致，标记为有未保存的修改。
+    pub fn set_line_ending(&mut self, value: LineEnding) {
+        self.line_ending = value;
+        if let TabKind::File {
+            line_ending, dirty, ..
+        } = &mut self.kind
+            && *line_ending != value
+        {
+            *line_ending = value;
+            *dirty = true;
         }
     }
 
@@ -640,6 +665,23 @@ mod tests {
         assert_eq!(PreviewMode::Preview.next(), PreviewMode::Edit);
         let json = serde_json::to_string(&PreviewMode::Split).expect("serialize");
         assert_eq!(json, r#""split""#);
+    }
+
+    #[test]
+    fn line_ending_follows_the_file_and_marks_it_dirty() {
+        let mut tab = Tab::new_draft();
+        tab.set_line_ending(LineEnding::CrLf);
+        assert_eq!(tab.line_ending(), LineEnding::CrLf);
+
+        tab.kind = TabKind::File {
+            path: "a.txt".into(),
+            dirty: false,
+            line_ending: LineEnding::Lf,
+        };
+        assert_eq!(tab.line_ending(), LineEnding::Lf, "文件标签以文件为准");
+        tab.set_line_ending(LineEnding::CrLf);
+        assert_eq!(tab.line_ending(), LineEnding::CrLf);
+        assert!(matches!(tab.kind, TabKind::File { dirty: true, .. }));
     }
 
     #[test]

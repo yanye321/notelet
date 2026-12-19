@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use gpui_kit::component::command::CommandState;
+use gpui_kit::component::input::CursorBlink;
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, WindowExt as _, v_flex};
 use gpui_kit::{
@@ -27,7 +28,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
     SharedString, Styled as _, Subscription, Task, Window, actions, div, px,
 };
-use notelet_core::fileio::{LineEnding, ReadTextError, read_text_file, write_text_file};
+use notelet_core::fileio::{ReadTextError, read_text_file, write_text_file};
 use notelet_core::i18n;
 use notelet_core::large;
 use notelet_core::session::{CaretState, PreviewMode, Session, Tab, TabKind, TabLabel};
@@ -156,8 +157,15 @@ pub struct Workbench {
     settings_open: bool,
     /// 设置页的焦点，聚焦后 `Esc` 才能关闭设置页。
     settings_focus: FocusHandle,
+    /// 主视图自己的焦点：编辑器不显示时（对比视图）落在这里，快捷键与菜单命令才有人接。
+    root_focus: FocusHandle,
+    /// 系统字体名，第一次打开设置页时枚举。
+    font_names: Option<std::rc::Rc<Vec<SharedString>>>,
+    /// 主视图所在的窗口。拿不到 `Window` 的回调（如预览事件）要改编辑器时经它更新。
+    window_handle: gpui_kit::AnyWindowHandle,
     /// 活动标签的 Markdown 预览，只在分屏或预览时存在。
     preview: Option<(Uuid, Entity<MarkdownPreview>)>,
+    preview_subscription: Option<Subscription>,
     /// 防抖中的预览刷新。
     preview_task: Option<Task<()>>,
 }
@@ -186,7 +194,11 @@ impl Workbench {
             alt_armed: false,
             settings_open: false,
             settings_focus: cx.focus_handle(),
+            root_focus: cx.focus_handle(),
+            font_names: None,
+            window_handle: window.window_handle(),
             preview: None,
+            preview_subscription: None,
             preview_task: None,
         };
 
@@ -323,6 +335,7 @@ impl Workbench {
                 TextEditorEvent::Changed => this.on_text_changed(id, cx),
                 // 状态栏显示光标位置。
                 TextEditorEvent::CursorMoved => cx.notify(),
+                TextEditorEvent::Scrolled => this.sync_preview_scroll(id, cx),
             }
         });
         self.editors.insert(id, editor);
@@ -787,14 +800,8 @@ impl Workbench {
             return;
         };
         let text = editor.read(cx).text(cx);
-        let line_ending = match self.tab(id).map(|tab| &tab.kind) {
-            Some(TabKind::File {
-                path: existing,
-                line_ending,
-                ..
-            }) if existing == path => *line_ending,
-            _ => LineEnding::Lf,
-        };
+        // 状态栏里选的换行符：文件标签默认是文件原有的，草稿默认 LF。另存为新文件也沿用。
+        let line_ending = self.tab(id).map(Tab::line_ending).unwrap_or_default();
 
         if let Err(error) = write_text_file(path, &text, line_ending) {
             log::warn!("saving {}: {error}", path.display());
@@ -1033,6 +1040,7 @@ impl Workbench {
     ) {
         let settings = &self.settings;
         if settings.theme != before.theme
+            || settings.ui_font_family != before.ui_font_family
             || settings.font_family != before.font_family
             || settings.font_size != before.font_size
         {
@@ -1163,7 +1171,7 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title_bar = self.render_title_bar(cx);
+        let title_bar = self.render_title_bar(window, cx);
         let toolbar = self.settings.show_toolbar.then(|| self.render_toolbar(cx));
         let status_bar = self
             .settings
@@ -1187,6 +1195,7 @@ impl Render for Workbench {
             .flex_col()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .track_focus(&self.root_focus)
             .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
             .capture_key_down(cx.listener(Self::on_any_key_down))
             .capture_any_mouse_down(cx.listener(Self::on_any_mouse_down))
@@ -1259,7 +1268,14 @@ fn write_all(data: &DataDir, texts: &[(Uuid, String)], session: &Session) {
     }
 }
 
-/// 应用设置中的主题与字体。界面语言只在启动时决定。
+/// 光标闪烁：每 500 ms 切换一次，停止操作 10 秒后停闪、保持常亮，空闲时不再定时出帧。
+const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
+const CURSOR_BLINK_IDLE: Duration = Duration::from_secs(10);
+
+/// 主题自带的界面字体，用户清空界面字体设置时恢复它。
+static DEFAULT_UI_FONT: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
+
+/// 应用设置中的主题、字体与光标闪烁。界面语言只在启动时决定。
 pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut App) {
     match settings.theme {
         ThemeSetting::System => Theme::sync_system_appearance(window, cx),
@@ -1267,16 +1283,28 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
         ThemeSetting::Dark => Theme::change(ThemeMode::Dark, window, cx),
     }
 
-    let family = settings.font_family.trim().to_string();
+    let ui_family = settings.ui_font_family.trim().to_string();
+    let mono_family = settings.font_family.trim().to_string();
     let size = settings.font_size.clamp(8.0, 48.0);
     Theme::update(cx, |theme| {
-        if !family.is_empty() {
-            theme.mono_font_family = family.into();
+        let default_ui = DEFAULT_UI_FONT.get_or_init(|| theme.font_family.clone());
+        theme.font_family = if ui_family.is_empty() {
+            default_ui.clone()
+        } else {
+            ui_family.into()
+        };
+        if !mono_family.is_empty() {
+            theme.mono_font_family = mono_family.into();
         }
         theme.mono_font_size = px(size);
     });
-}
 
+    let blink = CursorBlink::blinking(CURSOR_BLINK_INTERVAL).with_idle_timeout(CURSOR_BLINK_IDLE);
+    let base = gpui_kit::base::Theme::global_mut(cx);
+    if base.cursor_blink != blink {
+        base.cursor_blink = blink;
+    }
+}
 /// 另存为时建议的文件名：标题里不能做文件名的字符换成 `_`，空标题用 `untitled`。
 fn suggested_file_name(title: &str) -> String {
     let stem: String = title

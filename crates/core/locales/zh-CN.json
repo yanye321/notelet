@@ -132,7 +132,8 @@
     "cursor": "行 {line}，列 {column}",
     "cursors": "{count} 个光标",
     "selected": "已选 {count} 个字符",
-    "preview_markdown_only": "只有 Markdown 标签可以预览"
+    "preview_markdown_only": "只有 Markdown 标签可以预览",
+    "line_ending_tooltip": "保存时使用的换行符"
   },
   "dialog": {
     "ok": "确定",
@@ -193,8 +194,8 @@
     "page_shortcuts": "快捷键",
     "page_about": "关于",
     "theme": "主题",
-    "font_family": "等宽字体",
-    "font_family_hint": "留空使用系统默认字体",
+    "font_family": "编辑器字体",
+    "font_family_hint": "编辑区使用的字体，建议选等宽字体",
     "font_size": "字号",
     "locale": "界面语言",
     "locale_system": "跟随系统",
@@ -209,6 +210,10 @@
     "persist_drafts": "保存草稿",
     "persist_drafts_hint": "关闭后草稿只在内存里，退出即丢弃；适合处理敏感内容",
     "autosave_ms": "自动保存延迟（毫秒）",
-    "data_dir": "数据目录"
+    "data_dir": "数据目录",
+    "ui_font": "界面字体",
+    "ui_font_hint": "标签、菜单、设置页等界面文字；跟随系统时使用系统界面字体",
+    "font_system": "跟随系统",
+    "font_system_mono": "系统默认等宽字体"
   }
 }

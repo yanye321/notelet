@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use notelet_core::settings::{Settings, Theme as ThemeSetting};
 use notelet_shell::actions::{Redo, Replace, Search, Undo};
+use notelet_shell::binding_label;
 
 use super::{
     CloseTab, CommandPalette, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab,
@@ -52,6 +53,20 @@ const AUTOSAVE_RANGE: (f64, f64) = (100.0, 10_000.0);
 
 impl Workbench {
     pub(super) fn open_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.font_names.is_none() {
+            // 枚举系统字体要扫一遍字体目录，只在第一次打开设置页时做。
+            let mut names: Vec<String> = cx
+                .text_system()
+                .all_font_names()
+                .into_iter()
+                .filter(|name| !name.starts_with('.'))
+                .collect();
+            names.sort_by_key(|name| name.to_lowercase());
+            names.dedup();
+            self.font_names = Some(std::rc::Rc::new(
+                names.into_iter().map(SharedString::from).collect(),
+            ));
+        }
         self.compare = None;
         self.settings_open = true;
         self.settings_focus.focus(window, cx);
@@ -198,18 +213,44 @@ impl Workbench {
             )
             .default_value(SharedString::from("system")),
         );
-        let font_family: SharedString = s.font_family.clone().into();
-        let font = SettingItem::new(
-            t("settings.font_family"),
-            SettingField::input(
-                move |_| font_family.clone(),
+        let fonts = self.font_names.clone().unwrap_or_default();
+        let font_options = |current: &str, default_label: SharedString| {
+            let mut options: Vec<(SharedString, SharedString)> = vec![("".into(), default_label)];
+            // 设置里写的字体本机没装时也列出来，免得下拉框显示成空白。
+            if !current.is_empty() && !fonts.iter().any(|font| font.as_ref() == current) {
+                options.push((current.to_string().into(), current.to_string().into()));
+            }
+            options.extend(fonts.iter().map(|font| (font.clone(), font.clone())));
+            options
+        };
+        let ui_font_value: SharedString = s.ui_font_family.clone().into();
+        let ui_font = SettingItem::new(
+            t("settings.ui_font"),
+            SettingField::scrollable_dropdown(
+                font_options(&s.ui_font_family, t("settings.font_system")),
+                move |_| ui_font_value.clone(),
                 setter(
                     entity.clone(),
                     handle,
                     |this, value: SharedString, window, cx| {
-                        this.change_settings(window, cx, |s| {
-                            s.font_family = value.trim().to_string()
-                        });
+                        this.change_settings(window, cx, |s| s.ui_font_family = value.to_string());
+                    },
+                ),
+            )
+            .default_value(SharedString::default()),
+        )
+        .description(t("settings.ui_font_hint"));
+        let mono_font_value: SharedString = s.font_family.clone().into();
+        let font = SettingItem::new(
+            t("settings.font_family"),
+            SettingField::scrollable_dropdown(
+                font_options(&s.font_family, t("settings.font_system_mono")),
+                move |_| mono_font_value.clone(),
+                setter(
+                    entity.clone(),
+                    handle,
+                    |this, value: SharedString, window, cx| {
+                        this.change_settings(window, cx, |s| s.font_family = value.to_string());
                     },
                 ),
             )
@@ -243,6 +284,7 @@ impl Workbench {
             .group(
                 SettingGroup::new()
                     .item(theme)
+                    .item(ui_font)
                     .item(font)
                     .item(number(
                         "settings.font_size",
@@ -371,26 +413,19 @@ impl Workbench {
             );
 
         let shortcuts = self.shortcut_rows();
-        // 编辑器的快捷键绑定在编辑器的键位上下文里，要从编辑器的焦点去查。
-        let editor_focus = self
-            .active_editor()
-            .map(|editor| gpui_kit::Focusable::focus_handle(editor.read(cx), cx));
         let keys = SettingPage::new(t("settings.page_shortcuts"))
             .icon(Icon::new(gpui_kit::assets::IconName::Keyboard))
             .resettable(false)
             .group(
-                SettingGroup::new().item(SettingItem::render(move |_, window, cx| {
+                SettingGroup::new().item(SettingItem::render(move |_, _, cx| {
                     let muted = cx.theme().muted_foreground;
                     v_flex()
                         .w_full()
                         .gap_2()
                         .children(shortcuts.iter().map(|(label, action)| {
-                            let kbd = match &editor_focus {
-                                Some(focus) => {
-                                    Kbd::binding_for_action_in(action.as_ref(), focus, window)
-                                }
-                                None => Kbd::binding_for_action(action.as_ref(), None, window),
-                            };
+                            // 直接查键位表：编辑器的快捷键绑在编辑器的键位上下文里，设置页打开时
+                            // 编辑器不在界面上，按焦点去查会查不到。后注册的绑定优先。
+                            let kbd = shortcut_text(action.as_ref(), cx).map(Kbd::label);
                             h_flex()
                                 .w_full()
                                 .justify_between()
@@ -456,4 +491,19 @@ impl Workbench {
             row("command.replace", Box::new(Replace)),
         ])
     }
+}
+
+/// 命令的快捷键文字，如 `Ctrl+Shift+P / F1`；没有绑定时为 `None`。
+///
+/// 直接查键位表，不按焦点查：编辑器的快捷键绑在编辑器的键位上下文里，设置页打开时编辑器不在界面上，
+/// 按焦点去查会查不到。多个绑定按注册顺序列出，去掉重复的。
+pub(super) fn shortcut_text(action: &dyn Action, cx: &App) -> Option<String> {
+    let mut labels: Vec<String> = Vec::new();
+    for binding in cx.key_bindings().borrow().bindings_for_action(action) {
+        let label = binding_label(binding);
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    (!labels.is_empty()).then(|| labels.join(" / "))
 }
