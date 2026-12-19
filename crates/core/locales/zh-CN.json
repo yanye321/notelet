@@ -9,7 +9,9 @@
     "close": "关闭标签",
     "untitled_n": "未命名 {n}",
     "rename_title": "重命名标签",
-    "rename_placeholder": "留空恢复默认名称"
+    "rename_placeholder": "留空恢复默认名称",
+    "go_to_line_title": "转到行",
+    "go_to_line_placeholder": "行号，或 行:列（1 – {count}）"
   },
   "menu": {
     "text_processing": "文本处理",
@@ -31,7 +33,8 @@
     "recently_closed": "最近关闭",
     "theme": "主题",
     "preview": "Markdown 预览",
-    "language_placeholder": "选择标签的语言（语法高亮）…"
+    "language_placeholder": "选择标签的语言（语法高亮）…",
+    "lines": "行"
   },
   "command": {
     "palette": "命令面板",
@@ -72,7 +75,16 @@
     "preview_split": "分屏预览",
     "preview_only": "仅预览",
     "cycle_preview": "切换 Markdown 预览",
-    "change_language": "选择语言…"
+    "change_language": "选择语言…",
+    "toggle_comment": "切换行注释",
+    "move_line_up": "向上移动行",
+    "move_line_down": "向下移动行",
+    "copy_line_up": "向上复制行",
+    "copy_line_down": "向下复制行",
+    "delete_line": "删除行",
+    "select_next_occurrence": "选中下一个匹配项",
+    "select_all_occurrences": "选中所有匹配项",
+    "go_to_line": "转到行…"
   },
   "op": {
     "dedupe_lines": "去重行",

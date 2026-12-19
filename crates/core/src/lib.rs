@@ -4,6 +4,7 @@
 //! 这样换 UI 框架时这一层不动，而且全部逻辑都能用纯单元测试覆盖。
 
 pub mod diff;
+pub mod editing;
 pub mod fileio;
 pub mod i18n;
 pub mod large;

@@ -4,15 +4,37 @@
 
 use std::ops::Range;
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{
-    Copy, Cut, Editor, EditorState, InputEvent, Paste, RopeExt as _, SelectAll, TabSize,
+    Copy, Cut, Editor, EditorState, InputEvent, Paste, RangeDecoration, RangeDecorationCollection,
+    RopeExt as _, SelectAll, TabSize,
 };
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     Action, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window, div,
+    Subscription, Window, actions, div,
 };
+use notelet_core::editing::{self, LineEdit};
+use notelet_core::session::CaretState;
+
+actions!(
+    notelet_editor,
+    [
+        ToggleLineComment,
+        MoveLineUp,
+        MoveLineDown,
+        CopyLineUp,
+        CopyLineDown,
+        DeleteLine,
+        SelectNextOccurrence,
+        SelectAllOccurrences,
+    ]
+);
+
+/// 编辑器外层的键位上下文。行级命令的快捷键绑在 `NoteletEditor > Input` 上，
+/// 与 gpui-kit 编辑器自己的 `Input` 键位同一深度，后注册的优先，所以能覆盖同键的默认绑定。
+pub const EDITOR_KEY_CONTEXT: &str = "NoteletEditor > Input";
 
 /// 编辑器发出的事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +117,10 @@ pub struct TextEditor {
     cursor: CursorInfo,
     /// 上次报告过的纵向滚动偏移，用来判断是否真的滚动了。
     scroll_y: f64,
+    /// 光标旁配对括号的方框。
+    brackets: RangeDecorationCollection,
+    /// 文本改过，括号方框要重新算。
+    brackets_stale: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -146,14 +172,18 @@ impl TextEditor {
                 })
                 .default_value(text)
         });
-        let changed = cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
+        let changed = cx.subscribe(&state, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                this.brackets_stale = true;
                 cx.emit(TextEditorEvent::Changed);
             }
         });
         // 编辑器状态每次通知（包括光标闪烁）都会走到这里，只在光标信息真的变了时才发事件。
         let moved = cx.observe(&state, |this, state, cx| {
             let cursor = cursor_info(&state, cx);
+            if cursor != this.cursor || this.brackets_stale {
+                this.update_brackets(cx);
+            }
             if cursor != this.cursor {
                 this.cursor = cursor;
                 cx.emit(TextEditorEvent::CursorMoved);
@@ -161,6 +191,9 @@ impl TextEditor {
             this.report_scroll(cx);
         });
         let cursor = cursor_info(&state, cx);
+        let brackets = state.update(cx, |state, cx| {
+            state.create_range_decorations_collection(Vec::new(), cx)
+        });
 
         Self {
             state,
@@ -168,8 +201,44 @@ impl TextEditor {
             edit_labels: EditMenuLabels::default(),
             cursor,
             scroll_y: 0.0,
+            brackets,
+            brackets_stale: false,
             _subscriptions: [changed, moved],
         }
+    }
+
+    /// 主光标是空光标且旁边有括号时，给这对括号画上方框。
+    fn update_brackets(&mut self, cx: &mut Context<Self>) {
+        self.brackets_stale = false;
+        let pair = {
+            let state = self.state.read(cx);
+            let rope = state.text();
+            match state.selections().first() {
+                Some((range, _)) if range.is_empty() => {
+                    let offset = range.start;
+                    let start = rope
+                        .floor_char_boundary(offset.saturating_sub(editing::BRACKET_SCAN_LIMIT));
+                    let end = rope
+                        .ceil_char_boundary((offset + editing::BRACKET_SCAN_LIMIT).min(rope.len()));
+                    let text = rope.slice(start..end).to_string();
+                    editing::matching_bracket(&text, offset - start)
+                        .map(|(open, close)| (open + start, close + start))
+                }
+                _ => None,
+            }
+        };
+
+        let color = cx.theme().muted_foreground;
+        let decorations = pair.map_or_else(Vec::new, |(open, close)| {
+            [open, close]
+                .into_iter()
+                .map(|at| RangeDecoration::new(at..at + 1).with_color(color))
+                .collect()
+        });
+        if self.brackets.get_ranges(cx).is_empty() && decorations.is_empty() {
+            return;
+        }
+        self.brackets.set(decorations, cx);
     }
 
     /// 主光标的位置与选区大小。
@@ -414,6 +483,167 @@ impl TextEditor {
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.update(cx, |state, cx| state.focus(window, cx));
     }
+
+    /// 把光标移到第 `row` 行第 `column` 个字符（都从 0 开始，越界时停在末行 / 行尾），并滚动到可见。
+    pub fn go_to(
+        &mut self,
+        row: usize,
+        column: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rope = self.state.read(cx).text();
+        let row = row.min(rope.lines_len().saturating_sub(1));
+        let start = rope.line_start_offset(row);
+        let line = rope.slice(start..rope.line_end_offset(row)).to_string();
+        let offset = start
+            + line
+                .char_indices()
+                .nth(column)
+                .map_or(line.len(), |(i, _)| i);
+
+        self.state.update(cx, |state, cx| {
+            state.set_selected_range(offset..offset, cx);
+            state.focus(window, cx);
+        });
+    }
+
+    /// 所有光标，主光标在前。
+    fn caret_states(&self, cx: &App) -> Vec<CaretState> {
+        self.carets(cx)
+            .into_iter()
+            .map(|(anchor, offset)| CaretState { anchor, offset })
+            .collect()
+    }
+
+    /// 光标所在的所有行，以及上下各一行。行级命令只需要看这一段，不必复制全文。
+    fn line_context(&self, carets: &[CaretState], cx: &App) -> std::ops::Range<usize> {
+        let rope = self.state.read(cx).text();
+        let low = carets
+            .iter()
+            .map(|caret| caret.anchor.min(caret.offset))
+            .min()
+            .unwrap_or(0);
+        let high = carets
+            .iter()
+            .map(|caret| caret.anchor.max(caret.offset))
+            .max()
+            .unwrap_or(0);
+        let first = rope.offset_to_point(low).row.saturating_sub(1);
+        let last = (rope.offset_to_point(high).row + 1).min(rope.lines_len().saturating_sub(1));
+        rope.line_start_offset(first)..rope.line_end_offset(last)
+    }
+
+    /// 执行一条行级命令：只把光标附近的几行交给 `command`，结果作为一次替换写回，撤销时一步还原。
+    fn run_line_command(
+        &mut self,
+        command: impl FnOnce(&str, &[CaretState]) -> Option<LineEdit>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let carets = self.caret_states(cx);
+        let context = self.line_context(&carets, cx);
+        let base = context.start;
+        let text = self.text_in(context, cx);
+        let local: Vec<CaretState> = carets
+            .iter()
+            .map(|caret| CaretState {
+                anchor: caret.anchor - base,
+                offset: caret.offset - base,
+            })
+            .collect();
+        let Some(edit) = command(&text, &local) else {
+            return;
+        };
+
+        let range = edit.range.start + base..edit.range.end + base;
+        let selections = to_selections(&edit.carets, base);
+        self.state.update(cx, |state, cx| {
+            state.set_selected_range(range, cx);
+            state.replace(edit.text, window, cx);
+            state.set_selections(selections, cx);
+        });
+    }
+
+    /// 执行一条只改光标的命令，`command` 拿到全文。
+    fn run_select_command(
+        &mut self,
+        command: impl FnOnce(&str, &[CaretState]) -> Option<Vec<CaretState>>,
+        cx: &mut Context<Self>,
+    ) {
+        let carets = self.caret_states(cx);
+        let text = self.text(cx);
+        let Some(carets) = command(&text, &carets) else {
+            return;
+        };
+        let selections = to_selections(&carets, 0);
+        self.state
+            .update(cx, |state, cx| state.set_selections(selections, cx));
+    }
+
+    fn on_toggle_comment(
+        &mut self,
+        _: &ToggleLineComment,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(style) = editing::comment_style(&self.language(cx)) else {
+            return;
+        };
+        self.run_line_command(
+            |text, carets| editing::toggle_comment(text, carets, style),
+            window,
+            cx,
+        );
+    }
+
+    fn on_move_line_up(&mut self, _: &MoveLineUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_line_command(|t, c| editing::move_lines(t, c, false), window, cx);
+    }
+
+    fn on_move_line_down(&mut self, _: &MoveLineDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_line_command(|t, c| editing::move_lines(t, c, true), window, cx);
+    }
+
+    fn on_copy_line_up(&mut self, _: &CopyLineUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_line_command(|t, c| editing::copy_lines(t, c, false), window, cx);
+    }
+
+    fn on_copy_line_down(&mut self, _: &CopyLineDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_line_command(|t, c| editing::copy_lines(t, c, true), window, cx);
+    }
+
+    fn on_delete_line(&mut self, _: &DeleteLine, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_line_command(editing::delete_lines, window, cx);
+    }
+
+    fn on_select_next(&mut self, _: &SelectNextOccurrence, _: &mut Window, cx: &mut Context<Self>) {
+        self.run_select_command(editing::select_next_occurrence, cx);
+    }
+
+    fn on_select_all_occurrences(
+        &mut self,
+        _: &SelectAllOccurrences,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_select_command(editing::select_all_occurrences, cx);
+    }
+}
+
+/// 把光标换成编辑器的选区格式，偏移加上 `base`。
+fn to_selections(carets: &[CaretState], base: usize) -> Vec<(Range<usize>, bool)> {
+    carets
+        .iter()
+        .map(|caret| {
+            let (anchor, offset) = (caret.anchor + base, caret.offset + base);
+            if offset < anchor {
+                (offset..anchor, true)
+            } else {
+                (anchor..offset, false)
+            }
+        })
+        .collect()
 }
 
 /// 等到编辑器完成首次布局（知道行高）后，把 `line` 滚到顶部；最多等 `frames_left` 帧。
@@ -571,6 +801,15 @@ impl Render for TextEditor {
         let weak = cx.entity().downgrade();
         div()
             .size_full()
+            .key_context("NoteletEditor")
+            .on_action(cx.listener(Self::on_toggle_comment))
+            .on_action(cx.listener(Self::on_move_line_up))
+            .on_action(cx.listener(Self::on_move_line_down))
+            .on_action(cx.listener(Self::on_copy_line_up))
+            .on_action(cx.listener(Self::on_copy_line_down))
+            .on_action(cx.listener(Self::on_delete_line))
+            .on_action(cx.listener(Self::on_select_next))
+            .on_action(cx.listener(Self::on_select_all_occurrences))
             .on_scroll(move |_, window, _| {
                 let weak = weak.clone();
                 window.on_next_frame(move |_, cx| {
@@ -586,7 +825,10 @@ mod tests {
     use gpui_kit::TestAppContext;
     use gpui_kit::component::input::Undo;
 
-    use super::{Edit, EditorOptions, TextEditor};
+    use super::{
+        CopyLineDown, DeleteLine, EDITOR_KEY_CONTEXT, Edit, EditorOptions, MoveLineUp,
+        SelectNextOccurrence, TextEditor, ToggleLineComment,
+    };
 
     fn edit(range: std::ops::Range<usize>, text: &str) -> Edit {
         Edit {
@@ -645,5 +887,153 @@ mod tests {
         cx.dispatch_action(Undo);
         cx.run_until_parked();
         editor.read_with(cx, |editor, cx| assert_eq!(editor.text(cx), "ab y"));
+    }
+
+    #[gpui_kit::test]
+    fn line_command_with_many_carets_undoes_in_one_step(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let options = EditorOptions {
+            language: "rust".to_string(),
+            ..EditorOptions::default()
+        };
+        let (editor, cx) =
+            cx.add_window_view(|window, cx| TextEditor::new(&options, "a\nb\nc\nd", window, cx));
+
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.focus(window, cx);
+                editor.restore_carets(&[(0, 0), (4, 4)], cx);
+            });
+        });
+        cx.dispatch_action(ToggleLineComment);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.text(cx), "// a\nb\n// c\nd");
+            assert_eq!(editor.carets(cx), vec![(3, 3), (10, 10)]);
+        });
+
+        cx.dispatch_action(Undo);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| assert_eq!(editor.text(cx), "a\nb\nc\nd"));
+    }
+
+    #[gpui_kit::test]
+    fn line_commands_only_see_nearby_lines(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "1\n2\n3\n4\n5", window, cx)
+        });
+
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.focus(window, cx);
+                editor.restore_carets(&[(4, 4)], cx);
+            });
+        });
+        cx.dispatch_action(MoveLineUp);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.text(cx), "1\n3\n2\n4\n5");
+            assert_eq!(editor.carets(cx), vec![(2, 2)]);
+        });
+
+        cx.dispatch_action(DeleteLine);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| assert_eq!(editor.text(cx), "1\n2\n4\n5"));
+    }
+
+    #[gpui_kit::test]
+    fn editor_bindings_override_default_input_bindings(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.bind_keys([gpui_kit::KeyBinding::new(
+                "shift-alt-down",
+                CopyLineDown,
+                Some(EDITOR_KEY_CONTEXT),
+            )]);
+        });
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "ab\ncd", window, cx)
+        });
+
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.focus(window, cx);
+                editor.restore_carets(&[(1, 1)], cx);
+            });
+        });
+        cx.simulate_keystrokes("shift-alt-down");
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.text(cx), "ab\nab\ncd");
+            assert_eq!(editor.carets(cx), vec![(4, 4)]);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn select_next_occurrence_adds_a_cursor(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "id idx id", window, cx)
+        });
+
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.focus(window, cx);
+                editor.restore_carets(&[(1, 1)], cx);
+            });
+        });
+        cx.dispatch_action(SelectNextOccurrence);
+        cx.dispatch_action(SelectNextOccurrence);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| {
+            let mut selections = editor.selections(cx);
+            selections.sort_by_key(|range| range.start);
+            assert_eq!(selections, vec![0..2, 7..9]);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn matching_brackets_get_a_frame(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "f(a, b) x", window, cx)
+        });
+
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.focus(window, cx);
+                editor.restore_carets(&[(2, 2)], cx);
+            });
+        });
+        cx.run_until_parked();
+        let ranges = |cx: &mut gpui_kit::VisualTestContext| {
+            editor.read_with(cx, |editor, cx| editor.brackets.get_ranges(cx))
+        };
+        assert_eq!(ranges(cx), vec![1..2, 6..7]);
+
+        cx.update(|_, cx| editor.update(cx, |editor, cx| editor.restore_carets(&[(9, 9)], cx)));
+        cx.run_until_parked();
+        assert!(ranges(cx).is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn go_to_clamps_to_the_document(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "ab\n中文x", window, cx)
+        });
+
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| editor.go_to(1, 2, window, cx));
+        });
+        editor.read_with(cx, |editor, cx| assert_eq!(editor.carets(cx), vec![(9, 9)]));
+
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| editor.go_to(9, 9, window, cx));
+        });
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.carets(cx), vec![(10, 10)])
+        });
     }
 }

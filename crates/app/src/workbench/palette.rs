@@ -13,12 +13,16 @@ use gpui_kit::{
 };
 use notelet_core::i18n;
 use notelet_core::textops::OpCategory;
+use notelet_shell::actions::{
+    CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
+    SelectNextOccurrence, ToggleLineComment,
+};
 use uuid::Uuid;
 
 use super::{
     About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CyclePreview,
-    CycleTheme, NewTab, OpenDataDir, OpenFile, OpenSettings, RenameTab, ReopenClosedTab, RunTextOp,
-    SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar,
+    CycleTheme, GoToLine, NewTab, OpenDataDir, OpenFile, OpenSettings, RenameTab, ReopenClosedTab,
+    RunTextOp, SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar,
     ToggleToolbar, ToggleWhitespace, Workbench,
 };
 
@@ -61,6 +65,20 @@ impl Workbench {
                     action("command.settings", OpenSettings),
                     action("command.open_data_dir", OpenDataDir),
                     action("command.about", About),
+                ],
+            ),
+            (
+                "menu.edit",
+                vec![
+                    action("command.toggle_comment", ToggleLineComment),
+                    action("command.move_line_up", MoveLineUp),
+                    action("command.move_line_down", MoveLineDown),
+                    action("command.copy_line_up", CopyLineUp),
+                    action("command.copy_line_down", CopyLineDown),
+                    action("command.delete_line", DeleteLine),
+                    action("command.select_next_occurrence", SelectNextOccurrence),
+                    action("command.select_all_occurrences", SelectAllOccurrences),
+                    action("command.go_to_line", GoToLine),
                 ],
             ),
             (

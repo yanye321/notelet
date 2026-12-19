@@ -72,6 +72,7 @@ actions!(
         Quit,
         CyclePreview,
         ChangeLanguage,
+        GoToLine,
     ]
 );
 
@@ -168,6 +169,8 @@ pub struct Workbench {
     preview_subscription: Option<Subscription>,
     /// 防抖中的预览刷新。
     preview_task: Option<Task<()>>,
+    /// 任何按键都取消「单独按 Alt」。被快捷键处理掉的按键（如 `Alt+↑`）不会走到按键监听，只能在这里看到。
+    _keystrokes: Subscription,
 }
 
 impl Workbench {
@@ -200,6 +203,7 @@ impl Workbench {
             preview: None,
             preview_subscription: None,
             preview_task: None,
+            _keystrokes: cx.observe_keystrokes(|this, _, _, _| this.alt_armed = false),
         };
 
         this.refresh_menus(cx);
@@ -1229,6 +1233,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_set_preview))
             .on_action(cx.listener(Self::on_change_language))
             .on_action(cx.listener(Self::on_set_language))
+            .on_action(cx.listener(Self::on_go_to_line))
             .on_drop(cx.listener(Self::on_drop_paths))
             .child(title_bar)
             .children(toolbar)

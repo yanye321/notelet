@@ -501,3 +501,49 @@ fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
     let row = cx.update(|_, cx| editor.read(cx).top_row(cx));
     assert!((row - 30.0).abs() < 0.5, "row {row}");
 }
+
+#[gpui_kit::test]
+fn alt_shortcuts_do_not_toggle_the_menu_bar(cx: &mut TestAppContext) {
+    use gpui_kit::Modifiers;
+
+    let (_fixture, view, cx) = open(cx);
+    cx.update(|_, cx| cx.bind_keys(crate::key_bindings()));
+    type_text(&view, "a\nb", cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_editor(window, cx)));
+
+    // 只按 Alt 再松开：展开菜单栏。
+    cx.simulate_modifiers_change(Modifiers::alt());
+    cx.simulate_modifiers_change(Modifiers::default());
+    assert!(view.read_with(cx, |view, _| view.menu_bar_open));
+    cx.simulate_modifiers_change(Modifiers::alt());
+    cx.simulate_modifiers_change(Modifiers::default());
+    assert!(!view.read_with(cx, |view, _| view.menu_bar_open));
+
+    // Alt+↓ 被「下移行」处理掉，松开 Alt 时不应展开菜单栏。
+    cx.simulate_modifiers_change(Modifiers::alt());
+    cx.simulate_keystrokes("alt-down");
+    cx.simulate_modifiers_change(Modifiers::default());
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |view, _| view.menu_bar_open));
+    assert_eq!(active_text(&view, cx), "b\na");
+}
+
+#[gpui_kit::test]
+fn go_to_line_moves_the_cursor(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "one\ntwo\nthree", cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_go_to_line(&super::GoToLine, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_input("3:2");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    let cursor = view.read_with(cx, |view, cx| {
+        view.active_editor().expect("editor").read(cx).cursor()
+    });
+    assert_eq!((cursor.line, cursor.column), (3, 2));
+}

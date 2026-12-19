@@ -9,7 +9,9 @@
     "close": "Close tab",
     "untitled_n": "Untitled {n}",
     "rename_title": "Rename Tab",
-    "rename_placeholder": "Leave empty to restore the default name"
+    "rename_placeholder": "Leave empty to restore the default name",
+    "go_to_line_title": "Go to Line",
+    "go_to_line_placeholder": "Line, or line:column (1 – {count})"
   },
   "menu": {
     "text_processing": "Text Processing",
@@ -31,7 +33,8 @@
     "recently_closed": "Recently Closed",
     "theme": "Theme",
     "preview": "Markdown Preview",
-    "language_placeholder": "Choose the language for syntax highlighting…"
+    "language_placeholder": "Choose the language for syntax highlighting…",
+    "lines": "Line"
   },
   "command": {
     "palette": "Command palette",
@@ -72,7 +75,16 @@
     "preview_split": "Split Preview",
     "preview_only": "Preview Only",
     "cycle_preview": "Toggle Markdown Preview",
-    "change_language": "Change Language…"
+    "change_language": "Change Language…",
+    "toggle_comment": "Toggle Line Comment",
+    "move_line_up": "Move Line Up",
+    "move_line_down": "Move Line Down",
+    "copy_line_up": "Copy Line Up",
+    "copy_line_down": "Copy Line Down",
+    "delete_line": "Delete Line",
+    "select_next_occurrence": "Add Next Occurrence",
+    "select_all_occurrences": "Select All Occurrences",
+    "go_to_line": "Go to Line…"
   },
   "op": {
     "dedupe_lines": "Dedupe lines",

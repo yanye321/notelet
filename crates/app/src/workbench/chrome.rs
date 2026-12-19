@@ -21,14 +21,15 @@ use gpui_kit::{
     KeyDownEvent, Modifiers, ModifiersChangedEvent, MouseDownEvent, ParentElement as _,
     SharedString, Styled as _, Window, div, px,
 };
+use notelet_core::editing;
 use notelet_core::fileio::LineEnding;
-use notelet_core::session::{Tab, TabKind};
+use notelet_core::session::{PreviewMode, Tab, TabKind};
 use notelet_core::settings::Theme as ThemeSetting;
 use notelet_shell::CursorInfo;
 use uuid::Uuid;
 
 use super::menus::fill_popup;
-use super::{CommandPalette, CompareTabs, RunTextOp, Workbench};
+use super::{CommandPalette, CompareTabs, GoToLine, RunTextOp, Workbench};
 
 /// 工具栏与状态栏的高度。
 const TOOLBAR_HEIGHT: f32 = 32.;
@@ -357,7 +358,18 @@ impl Workbench {
             && self.compare.is_none()
             && !self.settings_open
         {
-            right.push(text(self.cursor_text(cursor).into()));
+            let entity = cx.entity();
+            right.push(
+                Button::new("status-cursor")
+                    .ghost()
+                    .xsmall()
+                    .label(self.cursor_text(cursor))
+                    .tooltip(SharedString::from(self.t("command.go_to_line")))
+                    .on_click(move |_, window, cx| {
+                        entity.update(cx, |this, cx| this.on_go_to_line(&GoToLine, window, cx));
+                    })
+                    .into_any_element(),
+            );
         }
         if let Some(tab) = tab {
             if let Some(switch) = self.render_preview_switch(cx) {
@@ -589,6 +601,63 @@ impl Workbench {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
+    }
+
+    // ----- 转到行 -----
+
+    pub(super) fn on_go_to_line(
+        &mut self,
+        _: &GoToLine,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings_open || self.compare.is_some() {
+            return;
+        }
+        let Some(editor) = self.active_editor().cloned() else {
+            return;
+        };
+        // 仅预览时编辑器不在界面上，切到分屏才能看到光标。
+        if self.preview_mode() == PreviewMode::Preview {
+            self.set_preview_mode(PreviewMode::Split, window, cx);
+        }
+
+        let lines = editor.read(cx).line_count(cx);
+        let placeholder = i18n_args(
+            self,
+            "tab.go_to_line_placeholder",
+            &[("count", lines.to_string())],
+        );
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        // 回车的回调已经在主视图的更新里，直接改，不再经实体更新（会重入）。
+        cx.subscribe_in(
+            &input,
+            window,
+            move |this, input, event: &InputEvent, window, cx| {
+                if !matches!(event, InputEvent::PressEnter { .. }) {
+                    return;
+                }
+                let value = input.read(cx).value().to_string();
+                let Some((row, column)) = editing::parse_line_target(&value) else {
+                    return;
+                };
+                window.close_dialog(cx);
+                if let Some(editor) = this.active_editor().cloned() {
+                    editor.update(cx, |editor, cx| editor.go_to(row, column, window, cx));
+                }
+            },
+        )
+        .detach();
+
+        let title = self.t("tab.go_to_line_title");
+        let dialog_input = input.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .w(px(360.))
+                .title(title.clone())
+                .child(Input::new(&dialog_input))
+        });
+        input.update(cx, |input, cx| input.focus(window, cx));
     }
 
     pub(super) fn rename(&mut self, id: Uuid, name: String, cx: &mut Context<Self>) {

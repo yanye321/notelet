@@ -32,8 +32,8 @@ use notelet_core::store::{DataDir, StoreError};
 use assets::AppAssets;
 use bench::Bench;
 use workbench::{
-    CloseTab, CommandPalette, CyclePreview, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab,
-    ReopenClosedTab, SaveFile, SaveFileAs, Startup, Workbench, apply_settings,
+    CloseTab, CommandPalette, CyclePreview, GoToLine, NewTab, NextTab, OpenFile, OpenSettings,
+    PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, Startup, Workbench, apply_settings,
 };
 
 /// 数据目录，按优先级：环境变量 `NOTELET_DATA_DIR`；便携模式（程序目录下有 `portable`
@@ -87,6 +87,12 @@ macro_rules! primary {
 
 /// 全局快捷键。
 fn key_bindings() -> Vec<KeyBinding> {
+    use notelet_shell::EDITOR_KEY_CONTEXT as EDITOR;
+    use notelet_shell::actions::{
+        CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
+        SelectNextOccurrence, ToggleLineComment,
+    };
+
     vec![
         KeyBinding::new(primary!("t"), NewTab, None),
         KeyBinding::new(primary!("w"), CloseTab, None),
@@ -100,6 +106,17 @@ fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(primary!("shift-p"), CommandPalette, None),
         KeyBinding::new(primary!("shift-v"), CyclePreview, None),
         KeyBinding::new("f1", CommandPalette, None),
+        // 与 VS Code 默认键位一致；macOS 上 VS Code 的「转到行」也是 Ctrl+G。
+        KeyBinding::new("ctrl-g", GoToLine, None),
+        KeyBinding::new(primary!("/"), ToggleLineComment, Some(EDITOR)),
+        KeyBinding::new("alt-up", MoveLineUp, Some(EDITOR)),
+        KeyBinding::new("alt-down", MoveLineDown, Some(EDITOR)),
+        // gpui-kit 把这两个键绑成「在上方 / 下方添加光标」；VS Code 用 Ctrl+Alt+↑/↓ 加光标，编辑器也支持。
+        KeyBinding::new("shift-alt-up", CopyLineUp, Some(EDITOR)),
+        KeyBinding::new("shift-alt-down", CopyLineDown, Some(EDITOR)),
+        KeyBinding::new(primary!("shift-k"), DeleteLine, Some(EDITOR)),
+        KeyBinding::new(primary!("d"), SelectNextOccurrence, Some(EDITOR)),
+        KeyBinding::new(primary!("shift-l"), SelectAllOccurrences, Some(EDITOR)),
     ]
 }
 

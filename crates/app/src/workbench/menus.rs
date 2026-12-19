@@ -11,10 +11,14 @@ use gpui_kit::{Action, App, Context, Menu, MenuItem as AppMenuItem, SharedString
 use notelet_core::session::PreviewMode;
 use notelet_core::settings::Theme as ThemeSetting;
 use notelet_core::textops::{OpCategory, OpScope};
-use notelet_shell::actions::{Copy, Cut, Paste, Redo, Replace, Search, SelectAll, Undo};
+use notelet_shell::actions::{
+    Copy, CopyLineDown, CopyLineUp, Cut, DeleteLine, MoveLineDown, MoveLineUp, Paste, Redo,
+    Replace, Search, SelectAll, SelectAllOccurrences, SelectNextOccurrence, ToggleLineComment,
+    Undo,
+};
 
 use super::{
-    About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, NewTab,
+    About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, GoToLine, NewTab,
     OpenDataDir, OpenFile, OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs,
     SetPreview, SetTheme, ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar,
     ToggleWhitespace, Workbench,
@@ -180,6 +184,21 @@ impl Workbench {
             Entry::Separator,
             Entry::action(t("command.find"), Search),
             Entry::action(t("command.replace"), Replace),
+            Entry::Separator,
+            Entry::action(t("command.toggle_comment"), ToggleLineComment),
+            Entry::submenu(
+                t("menu.lines"),
+                vec![
+                    Entry::action(t("command.move_line_up"), MoveLineUp),
+                    Entry::action(t("command.move_line_down"), MoveLineDown),
+                    Entry::action(t("command.copy_line_up"), CopyLineUp),
+                    Entry::action(t("command.copy_line_down"), CopyLineDown),
+                    Entry::action(t("command.delete_line"), DeleteLine),
+                ],
+            ),
+            Entry::action(t("command.select_next_occurrence"), SelectNextOccurrence),
+            Entry::action(t("command.select_all_occurrences"), SelectAllOccurrences),
+            Entry::action(t("command.go_to_line"), GoToLine),
             Entry::Separator,
             Entry::action(t("command.palette"), CommandPalette),
         ];

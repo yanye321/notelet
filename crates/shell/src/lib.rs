@@ -13,12 +13,16 @@ extern crate gpui_kit as gpui;
 pub use mdview::{MarkdownPreview, MarkdownPreviewEvent};
 
 pub use editor::{
-    CursorInfo, Edit, EditMenuLabels, EditorOptions, MenuGroup, MenuItem, TextEditor,
-    TextEditorEvent, binding_label,
+    CursorInfo, EDITOR_KEY_CONTEXT, Edit, EditMenuLabels, EditorOptions, MenuGroup, MenuItem,
+    TextEditor, TextEditorEvent, binding_label,
 };
 
-/// 编辑器自带的动作，供应用菜单与快捷键列表引用。
+/// 编辑器的动作，供应用菜单与快捷键列表引用。
 pub mod actions {
+    pub use crate::editor::{
+        CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
+        SelectNextOccurrence, ToggleLineComment,
+    };
     pub use gpui_kit::component::input::{
         Copy, Cut, Paste, Redo, Replace, Search, SelectAll, Undo,
     };

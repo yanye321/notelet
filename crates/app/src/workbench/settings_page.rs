@@ -16,7 +16,10 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use notelet_core::settings::{Settings, Theme as ThemeSetting};
-use notelet_shell::actions::{Redo, Replace, Search, Undo};
+use notelet_shell::actions::{
+    CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, Redo, Replace, Search,
+    SelectAllOccurrences, SelectNextOccurrence, ToggleLineComment, Undo,
+};
 use notelet_shell::binding_label;
 
 use super::{
@@ -489,6 +492,21 @@ impl Workbench {
             row("command.redo", Box::new(Redo)),
             row("command.find", Box::new(Search)),
             row("command.replace", Box::new(Replace)),
+            row("command.go_to_line", Box::new(super::GoToLine)),
+            row("command.toggle_comment", Box::new(ToggleLineComment)),
+            row("command.move_line_up", Box::new(MoveLineUp)),
+            row("command.move_line_down", Box::new(MoveLineDown)),
+            row("command.copy_line_up", Box::new(CopyLineUp)),
+            row("command.copy_line_down", Box::new(CopyLineDown)),
+            row("command.delete_line", Box::new(DeleteLine)),
+            row(
+                "command.select_next_occurrence",
+                Box::new(SelectNextOccurrence),
+            ),
+            row(
+                "command.select_all_occurrences",
+                Box::new(SelectAllOccurrences),
+            ),
         ])
     }
 }
