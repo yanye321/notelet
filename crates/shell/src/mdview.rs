@@ -2,7 +2,8 @@
 //!
 //! - 段落内的单个换行按硬换行显示（见 `notelet_core::markdown`），不要求行尾两个空格；
 //! - 对外的偏移都是原文（编辑器里的文本）的字节偏移，内部换算到补过空格的预览源文本；
-//! - 滚动同步按块对齐：预览的每一行列表项是一个顶层块（段落、标题、列表、表格、代码块）。
+//! - 滚动同步按块对齐：预览的列表每一项是一个顶层块（段落、标题、列表、表格、代码块），
+//!   块内按比例对齐，滚动是连续的，不会一块一块地跳。
 //!
 //! 预览按需创建：只有切到分屏或预览时才建，切回编辑即释放。
 
@@ -13,15 +14,15 @@ use futures::channel::mpsc;
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListOffset, ParentElement as _, Render, Styled as _, Task, Window, div, px,
+    ListOffset, ParentElement as _, Render, Styled as _, Subscription, Task, Window, div, px,
 };
 use notelet_core::markdown::{HardBreaks, with_hard_breaks};
 
 /// 预览发出的事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MarkdownPreviewEvent {
-    /// 用户滚动了预览；值是顶部那一块在原文里的起点。
-    Scrolled(usize),
+    /// 用户滚动了预览，见 [`MarkdownPreview::top_block`]。程序调用 [`MarkdownPreview::scroll_to_block`] 不发。
+    Scrolled,
     /// 用户点了任务框：`marker` 是原文里的 `[ ]` / `[x]`，`checked` 是点击后的状态。
     TaskToggled { marker: Range<usize>, checked: bool },
 }
@@ -33,9 +34,12 @@ pub struct MarkdownPreview {
     source: HardBreaks,
     /// 每个顶层块在预览源文本里的起点，升序。
     blocks: Vec<usize>,
+    /// 上次看到的滚动位置，用来判断是否真的滚动了。
+    last_top: ListOffset,
     /// 任务框点击从渲染线程外的回调送来，在这里转成事件。
     task_tx: mpsc::UnboundedSender<(Range<usize>, bool)>,
     _task_rx: Task<()>,
+    _scrolled: Subscription,
 }
 
 impl EventEmitter<MarkdownPreviewEvent> for MarkdownPreview {}
@@ -50,22 +54,8 @@ impl MarkdownPreview {
                 .scrollable(true)
         });
 
-        // 列表的滚动回调在列表内部借用期间调用，推迟到之后再读滚动位置。
-        let weak = cx.entity().downgrade();
-        state
-            .read(cx)
-            .list_state()
-            .set_scroll_handler(move |_, _, cx| {
-                let weak = weak.clone();
-                cx.defer(move |cx| {
-                    weak.update(cx, |this, cx| {
-                        if let Some(offset) = this.top_offset(cx) {
-                            cx.emit(MarkdownPreviewEvent::Scrolled(offset));
-                        }
-                    })
-                    .ok();
-                });
-            });
+        // 其它原因的重绘（如键盘翻页、文本更新后的重排）也比对一次滚动位置。
+        let scrolled = cx.observe(&state, |this, _, cx| this.report_scroll(cx));
 
         let (task_tx, mut task_rx) = mpsc::unbounded::<(Range<usize>, bool)>();
         let task_rx = cx.spawn(async move |this, cx| {
@@ -88,8 +78,10 @@ impl MarkdownPreview {
             state,
             source,
             blocks,
+            last_top: ListOffset::default(),
             task_tx,
             _task_rx: task_rx,
+            _scrolled: scrolled,
         }
     }
 
@@ -102,37 +94,60 @@ impl MarkdownPreview {
             .update(cx, |state, cx| state.set_text(&source, cx));
     }
 
-    /// 把原文 `offset` 所在的块滚到顶部。
-    pub fn scroll_to_source(&self, offset: usize, cx: &App) {
-        let preview_offset = self.source.to_preview(offset);
-        let block = self
-            .blocks
-            .partition_point(|&start| start <= preview_offset)
-            .saturating_sub(1);
-        let list = self.state.read(cx).list_state();
-        if list.item_count() == 0 {
-            return;
+    /// 滚动位置变了就发 [`MarkdownPreviewEvent::Scrolled`]。
+    fn report_scroll(&mut self, cx: &mut Context<Self>) {
+        let top = self.state.read(cx).list_state().logical_scroll_top();
+        if top != self.last_top {
+            self.last_top = top;
+            cx.emit(MarkdownPreviewEvent::Scrolled);
         }
-        let item_ix = block.min(list.item_count() - 1);
-        if list.logical_scroll_top().item_ix == item_ix {
-            return;
-        }
-        list.scroll_to(ListOffset {
-            item_ix,
-            offset_in_item: px(0.),
-        });
     }
 
-    /// 顶部那一块在原文里的起点。
-    fn top_offset(&self, cx: &App) -> Option<usize> {
-        let item_ix = self
-            .state
-            .read(cx)
-            .list_state()
-            .logical_scroll_top()
-            .item_ix;
-        let start = self.blocks.get(item_ix).copied()?;
-        Some(self.source.to_source(start))
+    /// 每个顶层块在原文里的起点，升序。
+    pub fn block_starts(&self) -> Vec<usize> {
+        self.blocks
+            .iter()
+            .map(|&start| self.source.to_source(start))
+            .collect()
+    }
+
+    /// 顶部那一块的序号，以及已经滚过了它的几分之几（0 到 1）。
+    pub fn top_block(&self, cx: &App) -> (usize, f64) {
+        let list = self.state.read(cx).list_state();
+        let top = list.logical_scroll_top();
+        let height = list
+            .bounds_for_item(top.item_ix)
+            .map_or(0.0, |bounds| f64::from(f32::from(bounds.size.height)));
+        let fraction = if height > 0.0 {
+            (f64::from(f32::from(top.offset_in_item)) / height).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (top.item_ix, fraction)
+    }
+
+    /// 把第 `block` 块滚到顶部，再往下滚它高度的 `fraction`。不发 [`MarkdownPreviewEvent::Scrolled`]。
+    pub fn scroll_to_block(&mut self, block: usize, fraction: f64, cx: &mut Context<Self>) {
+        let list = self.state.read(cx).list_state().clone();
+        let count = list.item_count();
+        if count == 0 {
+            return;
+        }
+        let item_ix = block.min(count - 1);
+        // 还没排版过的块不知道高度，先滚到块首，下次同步时再细调。
+        let height = list
+            .bounds_for_item(item_ix)
+            .map_or(0.0, |bounds| f64::from(f32::from(bounds.size.height)));
+        let target = ListOffset {
+            item_ix,
+            offset_in_item: px((height * fraction.clamp(0.0, 1.0)) as f32),
+        };
+        if list.logical_scroll_top() == target {
+            return;
+        }
+        list.scroll_to(target);
+        self.last_top = list.logical_scroll_top();
+        self.state.update(cx, |_, cx| cx.notify());
     }
 }
 
@@ -158,8 +173,11 @@ impl Focusable for MarkdownPreview {
 }
 
 impl Render for MarkdownPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let task_tx = self.task_tx.clone();
+        // TextView 自己处理滚轮，不经列表的滚动回调，也不通知谁，但滚动会让窗口重绘、本视图重新渲染，
+        // 在这里比对滚动位置。
+        self.report_scroll(cx);
         // 容器限定高度并裁剪，预览在自己的列表里滚动，不会撑出去压住状态栏。
         div().size_full().min_h_0().overflow_hidden().child(
             TextView::new(&self.state)
@@ -180,7 +198,7 @@ impl Render for MarkdownPreview {
 mod tests {
     use gpui_kit::{AppContext as _, TestAppContext};
 
-    use super::{MarkdownPreview, block_starts};
+    use super::{MarkdownPreview, MarkdownPreviewEvent, block_starts};
 
     #[gpui_kit::test]
     fn preview_text_can_be_replaced(cx: &mut TestAppContext) {
@@ -188,6 +206,51 @@ mod tests {
         let preview = cx.new(|cx| MarkdownPreview::new("# a", cx));
         preview.update(cx, |preview, cx| preview.set_text("# b\n\n- [ ] task", cx));
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn wheel_scrolling_reports_and_programmatic_scrolling_does_not(cx: &mut TestAppContext) {
+        use gpui_kit::{Modifiers, ScrollDelta, ScrollEvent, TouchPhase, point, px};
+
+        cx.update(gpui_kit::init);
+        let text: String = (0..200).map(|i| format!("段落 {i}\n\n")).collect();
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (preview, cx) = cx.add_window_view(|_, cx| MarkdownPreview::new(&text, cx));
+        let sink = events.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&preview, move |_, event: &MarkdownPreviewEvent, _| {
+                sink.borrow_mut().push(event.clone());
+            })
+            .detach();
+        });
+        cx.run_until_parked();
+
+        cx.simulate_event(ScrollEvent {
+            position: point(px(100.), px(100.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-600.))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert!(
+            events.borrow().contains(&MarkdownPreviewEvent::Scrolled),
+            "events: {:?}",
+            events.borrow()
+        );
+        let (block, _) = cx.update(|_, cx| preview.read(cx).top_block(cx));
+        assert!(block > 0, "滚动后顶部不是第一块");
+
+        events.borrow_mut().clear();
+        // 第一次滚到时第 3 块还没排版、不知道高度，只能到块首；排版后再同步一次就能对齐到块内。
+        for _ in 0..2 {
+            preview.update(cx, |preview, cx| preview.scroll_to_block(3, 0.5, cx));
+            cx.run_until_parked();
+        }
+        assert!(events.borrow().is_empty(), "events: {:?}", events.borrow());
+        let (block, fraction) = cx.update(|_, cx| preview.read(cx).top_block(cx));
+        assert_eq!(block, 3);
+        assert!((fraction - 0.5).abs() < 0.1, "fraction {fraction}");
     }
 
     #[test]

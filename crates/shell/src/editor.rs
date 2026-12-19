@@ -21,7 +21,7 @@ pub enum TextEditorEvent {
     Changed,
     /// 主光标或选区变了，见 [`TextEditor::cursor`]。
     CursorMoved,
-    /// 用户滚动了视图，见 [`TextEditor::top_offset`]。程序调用 [`TextEditor::scroll_to_offset`] 不发。
+    /// 用户滚动了视图，见 [`TextEditor::top_row`]。程序调用 [`TextEditor::scroll_to_row`] 不发。
     Scrolled,
 }
 
@@ -177,29 +177,34 @@ impl TextEditor {
         self.cursor
     }
 
-    /// 视图顶部那一行的起点（字节偏移）。软换行时按显示行估算。
-    pub fn top_offset(&self, cx: &App) -> usize {
+    /// 视图顶部所在的行，带小数：`12.5` 表示第 12 行（从 0 开始）滚过了一半。软换行时按显示行估算。
+    pub fn top_row(&self, cx: &App) -> f64 {
         let state = self.state.read(cx);
         let Some(line_height) = state.line_height() else {
-            return 0;
+            return 0.0;
         };
         let line_height = f64::from(f32::from(line_height));
         if line_height <= 0.0 {
-            return 0;
+            return 0.0;
         }
-        let rope = state.text();
-        let row = (-state.scroll_y_f64() / line_height).floor().max(0.0) as usize;
-        rope.line_start_offset(row.min(rope.lines_len().saturating_sub(1)))
+        (-state.scroll_y_f64() / line_height).max(0.0)
     }
 
-    /// 把 `offset` 所在的行滚到顶部，不发 [`TextEditorEvent::Scrolled`]。
-    pub fn scroll_to_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
+    /// `offset` 所在的行，从 0 开始。
+    pub fn row_of(&self, offset: usize, cx: &App) -> usize {
+        let rope = self.state.read(cx).text();
+        rope.offset_to_point(offset.min(rope.len())).row
+    }
+
+    /// 把第 `row` 行（可带小数）滚到顶部，不发 [`TextEditorEvent::Scrolled`]。
+    pub fn scroll_to_row(&mut self, row: f64, cx: &mut Context<Self>) {
         let Some(line_height) = self.state.read(cx).line_height() else {
             return;
         };
-        let rope = self.state.read(cx).text();
-        let row = rope.offset_to_point(offset.min(rope.len())).row;
-        let y = -(row as f64) * f64::from(f32::from(line_height));
+        let y = -row.max(0.0) * f64::from(f32::from(line_height));
+        if (y - self.scroll_y).abs() < 0.5 {
+            return;
+        }
         self.scroll_y = y;
         self.state
             .update(cx, |state, cx| state.set_scroll_y_f64(y, cx));

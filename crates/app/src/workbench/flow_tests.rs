@@ -455,3 +455,49 @@ fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext
     let undo = text(&notelet_shell::actions::Undo, cx).expect("undo");
     assert!(undo.ends_with('Z'), "{undo}");
 }
+
+#[gpui_kit::test]
+fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
+    use notelet_core::session::PreviewMode;
+
+    let (_fixture, view, cx) = open(cx);
+    let text: String = (0..120).map(|i| format!("段落 {i}\n第二行\n\n")).collect();
+    type_text(&view, &text, cx);
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_set_language(
+                &super::SetLanguage {
+                    language: "markdown",
+                },
+                window,
+                cx,
+            );
+            view.set_preview_mode(PreviewMode::Split, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    let editor = view.read_with(cx, |view, _| view.editors[&id].clone());
+    let preview = view.read_with(cx, |view, _| view.preview.clone().expect("preview").1);
+
+    // 编辑器滚到第 30 块（每块 3 行）中间，预览跟到同一块。
+    for _ in 0..2 {
+        editor.update(cx, |editor, cx| editor.scroll_to_row(91.5, cx));
+        cx.run_until_parked();
+        view.update(cx, |view, cx| view.sync_preview_scroll(id, cx));
+        cx.run_until_parked();
+    }
+    let (block, fraction) = cx.update(|_, cx| preview.read(cx).top_block(cx));
+    assert_eq!(block, 30);
+    assert!((fraction - 0.5).abs() < 0.2, "fraction {fraction}");
+
+    // 反过来：预览滚到第 10 块开头，编辑器跟到第 30 行。
+    for _ in 0..2 {
+        preview.update(cx, |preview, cx| preview.scroll_to_block(10, 0.0, cx));
+        cx.run_until_parked();
+    }
+    view.update(cx, |view, cx| view.sync_editor_scroll(id, cx));
+    cx.run_until_parked();
+    let row = cx.update(|_, cx| editor.read(cx).top_row(cx));
+    assert!((row - 30.0).abs() < 0.5, "row {row}");
+}

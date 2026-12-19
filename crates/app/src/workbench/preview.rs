@@ -9,11 +9,12 @@ use std::time::Duration;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 use notelet_core::session::PreviewMode;
-use notelet_shell::{Edit, MarkdownPreview, MarkdownPreviewEvent};
+use notelet_shell::{Edit, MarkdownPreview, MarkdownPreviewEvent, TextEditor};
 use uuid::Uuid;
 
 use super::{ChangeLanguage, CyclePreview, SetLanguage, SetPreview, Workbench};
@@ -112,12 +113,7 @@ impl Workbench {
             .unwrap_or_default();
         let preview = cx.new(|cx| MarkdownPreview::new(&text, cx));
         let subscription = cx.subscribe(&preview, move |this, _, event, cx| match event {
-            MarkdownPreviewEvent::Scrolled(offset) => {
-                if let Some(editor) = this.editors.get(&id) {
-                    let offset = *offset;
-                    editor.update(cx, |editor, cx| editor.scroll_to_offset(offset, cx));
-                }
-            }
+            MarkdownPreviewEvent::Scrolled => this.sync_editor_scroll(id, cx),
             MarkdownPreviewEvent::TaskToggled { marker, checked } => {
                 this.toggle_task(id, marker.clone(), *checked, cx);
             }
@@ -126,24 +122,66 @@ impl Workbench {
         self.preview_subscription = Some(subscription);
     }
 
-    /// 编辑器滚动后，分屏的预览跟着把同一块滚到顶部。
-    pub(super) fn sync_preview_scroll(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    /// 分屏时的编辑器与预览，以及每个顶层块在编辑器里的起始行。不在分屏时为 `None`。
+    fn split_pair(&self, id: Uuid, cx: &Context<Self>) -> Option<SplitPair> {
         if self.preview_mode() != PreviewMode::Split {
-            return;
+            return None;
         }
-        let Some((current, preview)) = &self.preview else {
-            return;
-        };
+        let (current, preview) = self.preview.as_ref()?;
         if *current != id {
-            return;
+            return None;
         }
-        let Some(editor) = self.editors.get(&id) else {
+        let editor = self.editors.get(&id)?;
+        let rows = {
+            let editor = editor.read(cx);
+            preview
+                .read(cx)
+                .block_starts()
+                .into_iter()
+                .map(|offset| editor.row_of(offset, cx))
+                .collect()
+        };
+        let total = editor.read(cx).line_count(cx);
+        Some(SplitPair {
+            editor: editor.clone(),
+            preview: preview.clone(),
+            rows,
+            total,
+        })
+    }
+    /// 编辑器滚动后，分屏的预览跟着滚：顶部是同一块，块内滚过的比例也一样。
+    pub(super) fn sync_preview_scroll(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        let Some(SplitPair {
+            editor,
+            preview,
+            rows,
+            total,
+        }) = self.split_pair(id, cx)
+        else {
             return;
         };
-        let offset = editor.read(cx).top_offset(cx);
-        preview.read(cx).scroll_to_source(offset, cx);
+        let top = editor.read(cx).top_row(cx);
+        let (block, fraction) = block_at_row(&rows, total, top);
+        preview.update(cx, |preview, cx| {
+            preview.scroll_to_block(block, fraction, cx)
+        });
     }
 
+    /// 预览滚动后，编辑器跟着滚，换算方式与 [`Self::sync_preview_scroll`] 相反。
+    pub(super) fn sync_editor_scroll(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        let Some(SplitPair {
+            editor,
+            preview,
+            rows,
+            total,
+        }) = self.split_pair(id, cx)
+        else {
+            return;
+        };
+        let (block, fraction) = preview.read(cx).top_block(cx);
+        let row = row_at_block(&rows, total, block, fraction);
+        editor.update(cx, |editor, cx| editor.scroll_to_row(row, cx));
+    }
     /// 在预览里点了任务框：改写原文里的 `[ ]` / `[x]`，光标不动，预览立即刷新。
     pub(super) fn toggle_task(
         &mut self,
@@ -376,5 +414,56 @@ impl Workbench {
         self.refresh_menus(cx);
         self.schedule_save(cx);
         cx.notify();
+    }
+}
+
+/// 分屏同步用到的两边，以及每个顶层块在编辑器里的起始行与编辑器的总行数。
+struct SplitPair {
+    editor: Entity<TextEditor>,
+    preview: Entity<MarkdownPreview>,
+    rows: Vec<usize>,
+    total: usize,
+}
+
+/// 第 `block` 块所占的行：从它的起始行到下一块的起始行（最后一块到文末）。
+fn block_rows(rows: &[usize], total: usize, block: usize) -> (f64, f64) {
+    let start = rows.get(block).copied().unwrap_or(0);
+    let end = rows.get(block + 1).copied().unwrap_or(total).max(start + 1);
+    (start as f64, end as f64)
+}
+
+/// 编辑器顶部的行（可带小数）落在哪一块，以及在块内的比例。
+fn block_at_row(rows: &[usize], total: usize, top: f64) -> (usize, f64) {
+    let block = rows
+        .partition_point(|&row| row as f64 <= top)
+        .saturating_sub(1);
+    let (start, end) = block_rows(rows, total, block);
+    (block, ((top - start) / (end - start)).clamp(0.0, 1.0))
+}
+
+/// 预览顶部的块与块内比例换算成编辑器的行。
+fn row_at_block(rows: &[usize], total: usize, block: usize, fraction: f64) -> f64 {
+    let (start, end) = block_rows(rows, total, block);
+    start + fraction * (end - start)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{block_at_row, row_at_block};
+
+    #[test]
+    fn rows_and_blocks_convert_both_ways() {
+        // 三块：第 0、4、10 行开始，共 20 行。
+        let rows = [0, 4, 10];
+        assert_eq!(block_at_row(&rows, 20, 0.0), (0, 0.0));
+        assert_eq!(block_at_row(&rows, 20, 2.0), (0, 0.5));
+        assert_eq!(block_at_row(&rows, 20, 7.0), (1, 0.5));
+        assert_eq!(block_at_row(&rows, 20, 15.0), (2, 0.5));
+
+        for top in [0.0, 1.5, 4.0, 9.9, 12.25] {
+            let (block, fraction) = block_at_row(&rows, 20, top);
+            let back = row_at_block(&rows, 20, block, fraction);
+            assert!((back - top).abs() < 1e-9, "{top} -> {back}");
+        }
     }
 }
