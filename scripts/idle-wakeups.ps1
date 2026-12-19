@@ -21,7 +21,7 @@ Add-Type -Namespace Idle -Name Win32 -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern int GetThreadDescription(IntPtr h, out IntPtr desc);
 [DllImport("kernel32.dll")] public static extern IntPtr LocalFree(IntPtr p);
 public static string ThreadName(uint id) {
-    IntPtr h = OpenThread(0x1000, false, id); // THREAD_QUERY_LIMITED_INFORMATION
+    IntPtr h = OpenThread(0x0800, false, id); // THREAD_QUERY_LIMITED_INFORMATION
     if (h == IntPtr.Zero) return "";
     try {
         IntPtr p;
