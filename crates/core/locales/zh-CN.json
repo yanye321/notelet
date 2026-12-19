@@ -29,7 +29,9 @@
     "tools": "工具",
     "help": "帮助",
     "recently_closed": "最近关闭",
-    "theme": "主题"
+    "theme": "主题",
+    "preview": "Markdown 预览",
+    "language_placeholder": "选择标签的语言（语法高亮）…"
   },
   "command": {
     "palette": "命令面板",
@@ -65,7 +67,12 @@
     "copy_path": "复制文件路径",
     "reveal": "在资源管理器中显示",
     "next_tab": "下一个标签",
-    "previous_tab": "上一个标签"
+    "previous_tab": "上一个标签",
+    "preview_edit": "编辑",
+    "preview_split": "分屏预览",
+    "preview_only": "仅预览",
+    "cycle_preview": "切换 Markdown 预览",
+    "change_language": "选择语言…"
   },
   "op": {
     "dedupe_lines": "去重行",
@@ -124,7 +131,8 @@
     "diff_identical": "两个标签的内容相同",
     "cursor": "行 {line}，列 {column}",
     "cursors": "{count} 个光标",
-    "selected": "已选 {count} 个字符"
+    "selected": "已选 {count} 个字符",
+    "preview_markdown_only": "只有 Markdown 标签可以预览"
   },
   "dialog": {
     "ok": "确定",

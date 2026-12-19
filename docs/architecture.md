@@ -185,7 +185,11 @@ struct OpError {
 
 **(d) Markdown 预览**
 
-切换到预览时才创建 TextView，切回编辑即释放；编辑器变更后 300 ms 防抖重新解析。
+Markdown 标签有三种显示方式：编辑、分屏、仅预览（`PreviewMode`，存在标签的 `preview` 字段，早期的布尔值 `true` 读作分屏）。切换入口：状态栏右侧的三态按钮（只对 Markdown 标签显示）、`Ctrl` + `Shift` + `V` 循环切换、「视图 → Markdown 预览」、命令面板。预览用 gpui-kit 的 `TextView`，经 `notelet-shell` 的 `MarkdownPreview` 适配，原生渲染 GFM。
+
+预览只为活动标签创建，切回编辑或切走标签即释放；编辑器变更后 300 ms 防抖重新解析。只显示预览时焦点放在预览上，键盘输入不会落到看不见的编辑器里。大文件模式下不提供预览。
+
+标签的语言可以在状态栏点语言名、「视图 → 选择语言…」或命令面板里改，语法高亮随之切换；改成 Markdown 后才能预览。
 
 **(e) 大文件**
 
@@ -237,6 +241,7 @@ TODO(macOS)：标题栏左侧给红绿灯留位置，菜单走系统菜单栏，
 | `Ctrl` + `S` / `Ctrl` + `Shift` + `S` | 保存 / 另存为 |
 | `Ctrl` + `,` | 打开设置页 |
 | `Ctrl` + `Shift` + `P` / `F1` | 命令面板 |
+| `Ctrl` + `Shift` + `V` | Markdown：编辑 → 分屏 → 仅预览 循环切换 |
 
 ## 6. 性能与内存要点
 

@@ -10,6 +10,7 @@ mod compare;
 mod flow_tests;
 mod menus;
 mod palette;
+mod preview;
 mod settings_page;
 
 use std::collections::{HashMap, HashSet};
@@ -29,7 +30,7 @@ use gpui_kit::{
 use notelet_core::fileio::{LineEnding, ReadTextError, read_text_file, write_text_file};
 use notelet_core::i18n;
 use notelet_core::large;
-use notelet_core::session::{CaretState, Session, Tab, TabKind, TabLabel};
+use notelet_core::session::{CaretState, PreviewMode, Session, Tab, TabKind, TabLabel};
 use notelet_core::settings::{Settings, Theme as ThemeSetting};
 use notelet_core::store::DataDir;
 use notelet_core::textops::{
@@ -37,7 +38,8 @@ use notelet_core::textops::{
     registry,
 };
 use notelet_shell::{
-    Edit, EditMenuLabels, EditorOptions, MenuGroup, MenuItem, TextEditor, TextEditorEvent,
+    Edit, EditMenuLabels, EditorOptions, MarkdownPreview, MenuGroup, MenuItem, TextEditor,
+    TextEditorEvent,
 };
 use uuid::Uuid;
 
@@ -67,8 +69,24 @@ actions!(
         OpenDataDir,
         About,
         Quit,
+        CyclePreview,
+        ChangeLanguage,
     ]
 );
+
+/// 设置 Markdown 标签的显示方式。
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = notelet, no_json)]
+pub struct SetPreview {
+    pub mode: PreviewMode,
+}
+
+/// 设置活动标签的语言（语法高亮）。
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = notelet, no_json)]
+pub struct SetLanguage {
+    pub language: &'static str,
+}
 
 /// 切换到指定主题。
 #[derive(Clone, PartialEq, Action)]
@@ -138,6 +156,10 @@ pub struct Workbench {
     settings_open: bool,
     /// 设置页的焦点，聚焦后 `Esc` 才能关闭设置页。
     settings_focus: FocusHandle,
+    /// 活动标签的 Markdown 预览，只在分屏或预览时存在。
+    preview: Option<(Uuid, Entity<MarkdownPreview>)>,
+    /// 防抖中的预览刷新。
+    preview_task: Option<Task<()>>,
 }
 
 impl Workbench {
@@ -164,11 +186,14 @@ impl Workbench {
             alt_armed: false,
             settings_open: false,
             settings_focus: cx.focus_handle(),
+            preview: None,
+            preview_task: None,
         };
 
         this.refresh_menus(cx);
         if let Some(id) = this.session.active {
             this.ensure_editor(id, None, window, cx);
+            this.sync_preview(cx);
         }
         if let Some(path) = startup.open {
             this.open_path(&path, window, cx);
@@ -353,6 +378,7 @@ impl Workbench {
 
     fn on_text_changed(&mut self, id: Uuid, cx: &mut Context<Self>) {
         self.dirty.insert(id);
+        self.schedule_preview_update(id, cx);
         if let Some(TabKind::File { dirty, .. }) = self.tab_mut(id).map(|tab| &mut tab.kind) {
             *dirty = true;
         }
@@ -494,7 +520,8 @@ impl Workbench {
         self.settings_open = false;
         self.session.active = Some(id);
         self.ensure_editor(id, None, window, cx);
-        self.focus_editor(window, cx);
+        self.sync_preview(cx);
+        self.focus_content(window, cx);
         self.status = if self.large.contains(&id) {
             self.t("status.large_file").into()
         } else {
@@ -1147,10 +1174,9 @@ impl Render for Workbench {
                 .size_full()
                 .child(self.render_settings_page(window, cx))
         } else {
-            let editor = self.active_editor().cloned();
             match self.render_compare(cx) {
                 Some(compare) => div().size_full().child(compare),
-                None => div().size_full().children(editor),
+                None => div().size_full().child(self.render_editor_area(cx)),
             }
         };
         let theme = cx.theme();
@@ -1190,6 +1216,10 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_open_data_dir))
             .on_action(cx.listener(Self::on_about))
             .on_action(cx.listener(Self::on_quit))
+            .on_action(cx.listener(Self::on_cycle_preview))
+            .on_action(cx.listener(Self::on_set_preview))
+            .on_action(cx.listener(Self::on_change_language))
+            .on_action(cx.listener(Self::on_set_language))
             .on_drop(cx.listener(Self::on_drop_paths))
             .child(title_bar)
             .children(toolbar)

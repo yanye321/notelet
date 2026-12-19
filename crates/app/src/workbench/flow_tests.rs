@@ -317,3 +317,64 @@ fn turning_off_draft_persistence_deletes_drafts(cx: &mut TestAppContext) {
     flush(&view, cx);
     assert_eq!(fixture.data.read_draft(&tab).expect("read"), None);
 }
+
+#[gpui_kit::test]
+fn markdown_preview_cycles_and_is_released_when_leaving_the_tab(cx: &mut TestAppContext) {
+    use notelet_core::session::PreviewMode;
+
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "# 标题\n\n- [ ] 待办", cx);
+    let markdown = view.read_with(cx, |view, _| view.session.active.expect("active"));
+
+    // 纯文本标签不能预览。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_cycle_preview(&super::CyclePreview, window, cx)
+        });
+    });
+    assert_eq!(
+        view.read_with(cx, |view, _| view.preview_mode()),
+        PreviewMode::Edit
+    );
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_set_language(
+                &super::SetLanguage {
+                    language: "markdown",
+                },
+                window,
+                cx,
+            );
+            view.on_cycle_preview(&super::CyclePreview, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |view, _| view.preview_mode()),
+        PreviewMode::Split
+    );
+    assert!(view.read_with(cx, |view, _| view.preview.is_some()));
+
+    // 编辑后防抖刷新预览，不能 panic。
+    type_text(&view, "# 新标题", cx);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.new_draft(None, window, cx)));
+    assert!(
+        view.read_with(cx, |view, _| view.preview.is_none()),
+        "切走标签即释放"
+    );
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.activate(markdown, window, cx)));
+    assert!(
+        view.read_with(cx, |view, _| view.preview.is_some()),
+        "切回来按保存的方式重建"
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.tab(markdown).expect("tab").preview),
+        PreviewMode::Split
+    );
+}

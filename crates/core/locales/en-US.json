@@ -29,7 +29,9 @@
     "tools": "Tools",
     "help": "Help",
     "recently_closed": "Recently Closed",
-    "theme": "Theme"
+    "theme": "Theme",
+    "preview": "Markdown Preview",
+    "language_placeholder": "Choose the language for syntax highlighting…"
   },
   "command": {
     "palette": "Command palette",
@@ -65,7 +67,12 @@
     "copy_path": "Copy File Path",
     "reveal": "Reveal in File Explorer",
     "next_tab": "Next Tab",
-    "previous_tab": "Previous Tab"
+    "previous_tab": "Previous Tab",
+    "preview_edit": "Edit",
+    "preview_split": "Split Preview",
+    "preview_only": "Preview Only",
+    "cycle_preview": "Toggle Markdown Preview",
+    "change_language": "Change Language…"
   },
   "op": {
     "dedupe_lines": "Dedupe lines",
@@ -124,7 +131,8 @@
     "diff_identical": "The two tabs are identical",
     "cursor": "Ln {line}, Col {column}",
     "cursors": "{count} cursors",
-    "selected": "{count} selected"
+    "selected": "{count} selected",
+    "preview_markdown_only": "Only Markdown tabs can be previewed"
   },
   "dialog": {
     "ok": "OK",

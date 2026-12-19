@@ -8,14 +8,16 @@ use std::rc::Rc;
 use gpui_kit::component::GlobalState;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{Action, App, Context, Menu, MenuItem as AppMenuItem, SharedString, Window};
+use notelet_core::session::PreviewMode;
 use notelet_core::settings::Theme as ThemeSetting;
 use notelet_core::textops::{OpCategory, OpScope};
 use notelet_shell::actions::{Copy, Cut, Paste, Redo, Replace, Search, SelectAll, Undo};
 
 use super::{
-    About, CommandPalette, CompareTabs, CycleTheme, NewTab, OpenDataDir, OpenFile, OpenSettings,
-    Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetTheme, ToggleMenuBar, ToggleSoftWrap,
-    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench,
+    About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, NewTab,
+    OpenDataDir, OpenFile, OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs,
+    SetPreview, SetTheme, ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar,
+    ToggleWhitespace, Workbench,
 };
 
 /// 菜单里的一项。
@@ -183,7 +185,25 @@ impl Workbench {
         ];
 
         let theme = self.settings.theme;
+        let preview = self.preview_mode();
         let view = vec![
+            Entry::submenu(
+                t("menu.preview"),
+                [
+                    (PreviewMode::Edit, "command.preview_edit"),
+                    (PreviewMode::Split, "command.preview_split"),
+                    (PreviewMode::Preview, "command.preview_only"),
+                ]
+                .into_iter()
+                .map(|(mode, key)| Entry::check(t(key), preview == mode, SetPreview { mode }))
+                .chain([
+                    Entry::Separator,
+                    Entry::action(t("command.cycle_preview"), CyclePreview),
+                ])
+                .collect(),
+            ),
+            Entry::action(t("command.change_language"), ChangeLanguage),
+            Entry::Separator,
             Entry::check(
                 t("command.toggle_menu_bar"),
                 self.settings.show_menu_bar,

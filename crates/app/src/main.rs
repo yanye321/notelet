@@ -32,7 +32,7 @@ use notelet_core::store::{DataDir, StoreError};
 use assets::AppAssets;
 use bench::Bench;
 use workbench::{
-    CloseTab, CommandPalette, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab,
+    CloseTab, CommandPalette, CyclePreview, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab,
     ReopenClosedTab, SaveFile, SaveFileAs, Startup, Workbench, apply_settings,
 };
 
@@ -98,6 +98,7 @@ fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(primary!("shift-s"), SaveFileAs, None),
         KeyBinding::new(primary!(","), OpenSettings, None),
         KeyBinding::new(primary!("shift-p"), CommandPalette, None),
+        KeyBinding::new(primary!("shift-v"), CyclePreview, None),
         KeyBinding::new("f1", CommandPalette, None),
     ]
 }
@@ -289,7 +290,7 @@ fn main() {
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let view = cx.new(|cx| Workbench::new(startup, window, cx));
-                view.update(cx, |view, cx| view.focus_editor(window, cx));
+                view.update(cx, |view, cx| view.focus_content(window, cx));
 
                 let workbench = view.clone();
                 window.on_window_should_close(cx, move |window, cx| {

@@ -345,38 +345,43 @@ impl Workbench {
     // ----- 状态栏 -----
 
     pub(super) fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let tab = self.session.active_tab();
+        let tab = self.session.active_tab().cloned();
         let cursor = self.active_editor().map(|editor| editor.read(cx).cursor());
 
-        let mut right: Vec<SharedString> = Vec::new();
+        let mut right: Vec<AnyElement> = Vec::new();
+        let text = |text: SharedString| div().flex_shrink_0().child(text).into_any_element();
         if let Some(cursor) = cursor
             && self.compare.is_none()
             && !self.settings_open
         {
-            right.push(self.cursor_text(cursor).into());
+            right.push(text(self.cursor_text(cursor).into()));
         }
         if let Some(tab) = tab {
+            if let Some(switch) = self.render_preview_switch(cx) {
+                right.push(switch);
+            }
             let language = if self.large.contains(&tab.id) {
                 "plain"
             } else {
                 tab.language.as_str()
             };
-            right.push(self.t(&format!("language.{language}")).into());
+            let label = self.t(&format!("language.{language}")).into();
+            right.push(self.render_language_button(label, cx).into_any_element());
             let line_ending = match &tab.kind {
                 TabKind::File { line_ending, .. } => *line_ending,
                 TabKind::Draft => LineEnding::Lf,
             };
-            right.push(
+            right.push(text(
                 match line_ending {
                     LineEnding::Lf => "LF",
                     LineEnding::CrLf => "CRLF",
                 }
                 .into(),
-            );
-            right.push("UTF-8".into());
+            ));
+            right.push(text("UTF-8".into()));
         }
 
+        let theme = cx.theme();
         h_flex()
             .h(px(STATUS_BAR_HEIGHT))
             .px_3()
@@ -393,13 +398,8 @@ impl Workbench {
                     .whitespace_nowrap()
                     .child(self.status.clone()),
             )
-            .children(
-                right
-                    .into_iter()
-                    .map(|text| div().flex_shrink_0().child(text)),
-            )
+            .children(right)
     }
-
     /// 「行 12，列 5」，有选区时加上选中字符数，多光标时加上光标个数。
     fn cursor_text(&self, cursor: CursorInfo) -> String {
         let mut text = i18n_args(

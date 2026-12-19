@@ -69,6 +69,56 @@ impl CaretState {
     }
 }
 
+/// Markdown 标签的显示方式。其它语言的标签总是只显示编辑器。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewMode {
+    #[default]
+    Edit,
+    /// 左边编辑，右边预览。
+    Split,
+    /// 只显示预览。
+    Preview,
+}
+
+impl PreviewMode {
+    /// 预览按钮与快捷键的循环顺序：编辑 → 分屏 → 预览 → 编辑。
+    pub fn next(self) -> Self {
+        match self {
+            Self::Edit => Self::Split,
+            Self::Split => Self::Preview,
+            Self::Preview => Self::Edit,
+        }
+    }
+
+    /// 是否需要预览视图。
+    pub fn shows_preview(self) -> bool {
+        self != Self::Edit
+    }
+}
+
+/// 兼容早期的 `"preview": false` 布尔字段：`true` 读作分屏。
+impl<'de> Deserialize<'de> for PreviewMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Bool(bool),
+            Mode(String),
+        }
+
+        Ok(match Raw::deserialize(deserializer)? {
+            Raw::Bool(true) => Self::Split,
+            Raw::Bool(false) => Self::Edit,
+            Raw::Mode(mode) => match mode.as_str() {
+                "split" => Self::Split,
+                "preview" => Self::Preview,
+                _ => Self::Edit,
+            },
+        })
+    }
+}
+
 /// 滚动位置。纵向存首个可见行而不是像素，改字号后仍能对上。
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -98,9 +148,9 @@ pub struct Tab {
     pub carets: Vec<CaretState>,
     #[serde(default)]
     pub scroll: Scroll,
-    /// 是否处于 Markdown 预览模式。
+    /// Markdown 标签的显示方式。
     #[serde(default)]
-    pub preview: bool,
+    pub preview: PreviewMode,
     #[serde(default = "now")]
     pub created_at: DateTime<Utc>,
     #[serde(default = "now")]
@@ -119,7 +169,7 @@ impl Tab {
             language: default_language(),
             carets: vec![CaretState::at(0)],
             scroll: Scroll::default(),
-            preview: false,
+            preview: PreviewMode::Edit,
             created_at: now,
             updated_at: now,
         }
@@ -569,6 +619,27 @@ mod tests {
 
         let restored = Session::from_json(&json).expect("deserialize");
         assert_eq!(restored.tabs[0].label(), TabLabel::Custom("查询"));
+    }
+
+    #[test]
+    fn preview_mode_reads_the_old_boolean_and_cycles() {
+        use super::PreviewMode;
+
+        let tab = |json: &str| -> Tab {
+            serde_json::from_str(&format!(
+                r#"{{"id":"00000000-0000-0000-0000-000000000001","preview":{json}}}"#
+            ))
+            .expect("deserialize tab")
+        };
+        assert_eq!(tab("false").preview, PreviewMode::Edit);
+        assert_eq!(tab("true").preview, PreviewMode::Split);
+        assert_eq!(tab(r#""preview""#).preview, PreviewMode::Preview);
+        assert_eq!(tab(r#""unknown""#).preview, PreviewMode::Edit);
+
+        assert_eq!(PreviewMode::Edit.next(), PreviewMode::Split);
+        assert_eq!(PreviewMode::Preview.next(), PreviewMode::Edit);
+        let json = serde_json::to_string(&PreviewMode::Split).expect("serialize");
+        assert_eq!(json, r#""split""#);
     }
 
     #[test]

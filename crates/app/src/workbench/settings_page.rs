@@ -63,7 +63,7 @@ impl Workbench {
             return;
         }
         self.settings_open = false;
-        self.focus_editor(window, cx);
+        self.focus_content(window, cx);
         cx.notify();
     }
 
@@ -448,6 +448,7 @@ impl Workbench {
             row("command.save", Box::new(SaveFile)),
             row("command.save_as", Box::new(SaveFileAs)),
             row("command.palette", Box::new(CommandPalette)),
+            row("command.cycle_preview", Box::new(super::CyclePreview)),
             row("command.settings", Box::new(OpenSettings)),
             row("command.undo", Box::new(Undo)),
             row("command.redo", Box::new(Redo)),

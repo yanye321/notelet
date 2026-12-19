@@ -15,9 +15,10 @@ use notelet_core::textops::OpCategory;
 use uuid::Uuid;
 
 use super::{
-    About, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CycleTheme, NewTab, OpenDataDir,
-    OpenFile, OpenSettings, RenameTab, ReopenClosedTab, RunTextOp, SaveFile, SaveFileAs,
-    ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench,
+    About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CyclePreview,
+    CycleTheme, NewTab, OpenDataDir, OpenFile, OpenSettings, RenameTab, ReopenClosedTab, RunTextOp,
+    SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar,
+    ToggleToolbar, ToggleWhitespace, Workbench,
 };
 
 /// 面板条目对应的动作。
@@ -64,6 +65,8 @@ impl Workbench {
             (
                 "menu.view",
                 vec![
+                    action("command.cycle_preview", CyclePreview),
+                    action("command.change_language", ChangeLanguage),
                     action("command.toggle_soft_wrap", ToggleSoftWrap),
                     action("command.toggle_whitespace", ToggleWhitespace),
                     action("command.cycle_theme", CycleTheme),
@@ -151,6 +154,30 @@ impl Workbench {
         self.open_command_dialog(state, groups, targets, placeholder, window, cx);
     }
 
+    /// 选择活动标签的语言。
+    pub(super) fn on_change_language(
+        &mut self,
+        _: &ChangeLanguage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let languages = super::preview::LANGUAGES;
+        let groups = vec![CommandGroup::new().items(languages.iter().map(|language| {
+            CommandItem::new()
+                .label(self.t(&format!("language.{language}")))
+                .keywords([*language])
+        }))];
+        let targets = vec![
+            languages
+                .iter()
+                .map(|language| Target::Action(Box::new(SetLanguage { language })))
+                .collect(),
+        ];
+        let state = self.palette_state(true, window, cx);
+        let placeholder = self.t("menu.language_placeholder");
+        self.open_command_dialog(state, groups, targets, placeholder, window, cx);
+    }
+
     /// 取出（必要时创建）面板状态，并清空上次的输入。
     fn palette_state(
         &mut self,
@@ -214,7 +241,7 @@ impl Workbench {
                             };
                             window.close_dialog(cx);
                             workbench
-                                .update(cx, |this, cx| this.focus_editor(window, cx))
+                                .update(cx, |this, cx| this.focus_content(window, cx))
                                 .ok();
                             match target {
                                 Target::Action(action) => {
