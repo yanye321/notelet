@@ -648,3 +648,19 @@ fn middle_click_closes_a_tab(cx: &mut TestAppContext) {
     assert_eq!(ids.len(), 2);
     assert!(!ids.contains(&first));
 }
+
+#[gpui_kit::test]
+fn the_cursor_stops_blinking_when_the_window_loses_focus(cx: &mut TestAppContext) {
+    let (_fixture, _view, cx) = open(cx);
+    let blinking = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| !gpui_kit::base::Theme::global(cx).cursor_blink.is_steady())
+    };
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    cx.update(|_, cx| super::set_cursor_blink(true, cx));
+    assert!(blinking(cx));
+
+    cx.deactivate_window();
+    cx.run_until_parked();
+    assert!(!blinking(cx));
+}

@@ -7,6 +7,8 @@ param(
     [Parameter(Mandatory)] [string]$Exe,
     [int]$SettleSeconds = 10,
     [int]$SampleSeconds = 20,
+    # 最小化、恢复窗口后等多久再采样。光标闪烁在无操作 10 秒后才停，想排除它就设得比 10 大。
+    [int]$StateSettleSeconds = 3,
     # 可选：从这个目录复制一份数据（会话、草稿、设置）再启动，用来测带内容的状态，例如打开了 Markdown 预览。
     [string]$SeedDataDir = ''
 )
@@ -71,11 +73,11 @@ try {
 
     $p.Refresh()
     [void][Idle.Win32]::ShowWindow($p.MainWindowHandle, 6)   # SW_MINIMIZE
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds $StateSettleSeconds
     Sample $p 'minimized'
 
     [void][Idle.Win32]::ShowWindow($p.MainWindowHandle, 4)   # SW_SHOWNOACTIVATE
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds $StateSettleSeconds
     Sample $p 'unfocused'
 } finally {
     $p.Kill(); $p.WaitForExit()

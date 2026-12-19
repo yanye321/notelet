@@ -173,6 +173,8 @@ pub struct Workbench {
     preview_task: Option<Task<()>>,
     /// 任何按键都取消「单独按 Alt」。被快捷键处理掉的按键（如 `Alt+↑`）不会走到按键监听，只能在这里看到。
     _keystrokes: Subscription,
+    /// 窗口失去焦点时让光标停闪，见 [`set_cursor_blink`]。
+    _activation: Subscription,
     /// 标题栏标签条的滚动位置；切换标签时把活动标签滚到可见处。
     tab_scroll: gpui_kit::ScrollHandle,
 }
@@ -208,6 +210,9 @@ impl Workbench {
             preview_subscription: None,
             preview_task: None,
             _keystrokes: cx.observe_keystrokes(|this, _, _, _| this.alt_armed = false),
+            _activation: cx.observe_window_activation(window, |_, window, cx| {
+                set_cursor_blink(window.is_window_active(), cx);
+            }),
             tab_scroll: gpui_kit::ScrollHandle::new(),
         };
 
@@ -1335,10 +1340,22 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
         theme.mono_font_size = px(size);
     });
 
-    let blink = CursorBlink::blinking(CURSOR_BLINK_INTERVAL).with_idle_timeout(CURSOR_BLINK_IDLE);
-    let base = gpui_kit::base::Theme::global_mut(cx);
-    if base.cursor_blink != blink {
-        base.cursor_blink = blink;
+    set_cursor_blink(true, cx);
+}
+
+/// 窗口在前台时光标按 [`CURSOR_BLINK_INTERVAL`] 闪烁，失去焦点后常亮。
+///
+/// gpui-kit 的编辑器在窗口失去焦点时不停闪，还要闪到 [`CURSOR_BLINK_IDLE`] 才停，
+/// 这段时间每次闪烁都要出一帧。
+pub(crate) fn set_cursor_blink(window_active: bool, cx: &mut App) {
+    let blink = if window_active {
+        CursorBlink::blinking(CURSOR_BLINK_INTERVAL).with_idle_timeout(CURSOR_BLINK_IDLE)
+    } else {
+        CursorBlink::steady()
+    };
+    // 取可变引用就会通知所有观察者，没变时不取。
+    if gpui_kit::base::Theme::global(cx).cursor_blink != blink {
+        gpui_kit::base::Theme::global_mut(cx).cursor_blink = blink;
     }
 }
 /// 另存为时建议的文件名：标题里不能做文件名的字符换成 `_`，空标题用 `untitled`。
