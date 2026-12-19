@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Utc;
+use futures::StreamExt as _;
 use gpui_kit::component::command::CommandState;
 use gpui_kit::component::input::CursorBlink;
 use gpui_kit::component::menu::AppMenuBar;
@@ -30,6 +31,7 @@ use gpui_kit::{
 };
 use notelet_core::fileio::{ReadTextError, read_text_file, write_text_file};
 use notelet_core::i18n;
+use notelet_core::instance;
 use notelet_core::large;
 use notelet_core::session::{CaretState, PreviewMode, Session, Tab, TabKind, TabLabel};
 use notelet_core::settings::{Settings, Theme as ThemeSetting};
@@ -740,6 +742,29 @@ impl Workbench {
                 }
             })
             .ok();
+        })
+        .detach();
+    }
+
+    /// 处理再次启动的进程发来的请求：把窗口带到前台，打开它带来的文件。
+    pub fn listen_for_instances(
+        &mut self,
+        mut requests: futures::channel::mpsc::UnboundedReceiver<instance::Request>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(request) = requests.next().await {
+                let result = this.update_in(cx, |this, window, cx| {
+                    window.activate_window();
+                    for path in &request.open {
+                        this.open_path(path, window, cx);
+                    }
+                });
+                if result.is_err() {
+                    return;
+                }
+            }
         })
         .detach();
     }

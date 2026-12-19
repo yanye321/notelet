@@ -25,6 +25,7 @@ use gpui_kit::{
     WindowOptions, div, point, px,
 };
 use notelet_core::i18n;
+use notelet_core::instance;
 use notelet_core::session::{Session, WindowState};
 use notelet_core::settings::Settings;
 use notelet_core::store::{DataDir, StoreError};
@@ -245,9 +246,21 @@ fn main() {
     let locale = i18n::resolve(&settings.locale, system_locale.as_deref());
 
     // 锁在进程整个生命周期内持有，由系统在退出时释放。
+    let open = std::env::args_os().nth(1).map(PathBuf::from);
     let _lock = match data.lock() {
         Ok(lock) => Some(lock),
         Err(StoreError::AlreadyRunning) => {
+            // 交给已有实例：它把窗口带到前台并打开文件。交不出去（对方没响应）时才提示。
+            let request = instance::Request {
+                open: open
+                    .iter()
+                    .filter_map(|path| std::path::absolute(path).ok())
+                    .collect(),
+            };
+            match instance::send(&data, &request) {
+                Ok(()) => return,
+                Err(error) => log::warn!("handing over to the running instance: {error}"),
+            }
             run_already_running(locale);
             return;
         }
@@ -257,8 +270,17 @@ fn main() {
         }
     };
 
+    // 拿到锁才接收其它进程的请求，否则会覆盖正在运行的实例的连接信息。
+    let (request_tx, request_rx) = futures::channel::mpsc::unbounded();
+    if _lock.is_some()
+        && let Err(error) = instance::serve(&data, move |request| {
+            request_tx.unbounded_send(request).ok();
+        })
+    {
+        log::warn!("listening for other instances: {error}");
+    }
+
     let (session, persist, status) = load_session(&data, locale);
-    let open = std::env::args_os().nth(1).map(PathBuf::from);
 
     gpui_kit::application()
         .with_assets(AppAssets)
@@ -307,7 +329,10 @@ fn main() {
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let view = cx.new(|cx| Workbench::new(startup, window, cx));
-                view.update(cx, |view, cx| view.focus_content(window, cx));
+                view.update(cx, |view, cx| {
+                    view.focus_content(window, cx);
+                    view.listen_for_instances(request_rx, window, cx);
+                });
 
                 let workbench = view.clone();
                 window.on_window_should_close(cx, move |window, cx| {

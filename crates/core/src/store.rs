@@ -3,6 +3,7 @@
 //! ```text
 //! <root>/
 //!   notelet.lock        实例锁，进程持有期间其它实例无法获取
+//!   notelet.port        持锁实例的本机端口与口令，再次启动的进程经它把文件交给已有实例（见 `instance`）
 //!   session.json        会话元数据：标签顺序、活动标签、光标、滚动、窗口、最近关闭
 //!   settings.json       用户设置
 //!   drafts/<id>.txt     每个标签的正文，原文存储
