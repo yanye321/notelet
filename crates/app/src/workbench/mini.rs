@@ -1,13 +1,14 @@
 //! 小窗模式：同一个窗口缩成便签大小，只显示当前标签的正文，默认置顶。再切回来时恢复原来的位置与大小。
 //!
 //! 只有一个窗口（见 `docs/requirements.md`），小窗是这个窗口的另一种样子，不是新窗口。
-//! TODO(macOS)：置顶与摆放窗口要用 NSWindow 实现，见 `window_ops`。
+//! macOS 上左侧仍有红绿灯，小窗标题栏不再放自己的关闭按钮。
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, TitleBar, h_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, WindowBounds, div, point, px, size,
@@ -163,7 +164,9 @@ impl Workbench {
                     )
                     .child(div().occlude().child(pin))
                     .child(div().occlude().child(exit))
-                    .child(div().occlude().child(close)),
+                    .when(!cfg!(target_os = "macos"), |bar| {
+                        bar.child(div().occlude().child(close))
+                    }),
             )
     }
 

@@ -32,6 +32,12 @@ sys-locale.workspace = true
 raw-window-handle.workspace = true
 windows.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+raw-window-handle.workspace = true
+
 # 只在 Windows 上构建时需要；macOS 的图标在打包阶段放进 .app（TODO）。
 [target.'cfg(target_os = "windows")'.build-dependencies]
 embed-resource.workspace = true

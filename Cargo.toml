@@ -47,8 +47,17 @@ gpui-kit = { version = "=1.0.0", default-features = false, features = [
     "tree-sitter-typescript",
     "tree-sitter-yaml",
 ] }
+# macOS 上置顶与摆放窗口（小窗）用的 AppKit 调用；与 gpui 的 macOS 后端用同一版本，所需特性它也都开了。
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "NSResponder",
+    "NSScreen",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry"] }
 percent-encoding = "2"
-# 取 gpui 窗口的 HWND，给托盘用；与 gpui 用同一版本。
+# 取 gpui 窗口的原生句柄（Windows 的 HWND、macOS 的 NSView）；与 gpui 用同一版本。
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

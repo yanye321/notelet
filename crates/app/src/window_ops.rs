@@ -1,10 +1,8 @@
 //! gpui 没有提供的几个窗口操作：置顶、按屏幕坐标摆放窗口。用于小窗模式。
 //!
-//! 调用方通常在 App 的更新里，而 SetWindowPos 会当场把 WM_SIZE 等消息送进 gpui 的窗口过程，gpui 借不到 App，
-//! 这些消息就丢了（同一线程上 SWP_ASYNCWINDOWPOS 也是同步的）。所以真正的调用放进前台任务里，
-//! 等这次更新结束后再执行。
-//!
-//! TODO(macOS)：用 NSWindow 的 level 与 setFrame 实现；在那之前置顶不生效，窗口大小用 gpui 的 resize。
+//! 调用方通常在 App 的更新里，而 SetWindowPos（Windows）与 setFrame（macOS）会当场回调 gpui 的窗口事件，
+//! gpui 借不到 App，这些事件就丢了（Windows 同一线程上 SWP_ASYNCWINDOWPOS 也是同步的）。所以真正的调用
+//! 放进前台任务里，等这次更新结束后再执行。
 
 use gpui_kit::{App, Bounds, Pixels, Window};
 
@@ -26,6 +24,13 @@ pub fn place(
             return;
         }
     }
+    #[cfg(target_os = "macos")]
+    if let Some(ns_window) = macos_ops::ns_window(window) {
+        cx.foreground_executor()
+            .spawn(async move { macos_ops::place(&ns_window, bounds, maximize, topmost) })
+            .detach();
+        return;
+    }
     let _ = cx;
     let _ = (maximize, topmost);
     window.resize(bounds.size);
@@ -39,8 +44,74 @@ pub fn set_topmost(window: &Window, topmost: bool, cx: &mut App) {
             .spawn(async move { windows_ops::set_topmost(hwnd, topmost) })
             .detach();
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    if let Some(ns_window) = macos_ops::ns_window(window) {
+        cx.foreground_executor()
+            .spawn(async move { macos_ops::set_topmost(&ns_window, topmost) })
+            .detach();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = (window, topmost, cx);
+}
+
+#[cfg(target_os = "macos")]
+mod macos_ops {
+    use gpui_kit::{Bounds, Pixels, Window};
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSFloatingWindowLevel, NSNormalWindowLevel, NSView, NSWindow};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    /// gpui 窗口的 NSWindow。
+    pub(super) fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+        // gpui 的 `Window` 自己也有一个 `window_handle`，这里要的是 raw-window-handle 的那个。
+        match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+            RawWindowHandle::AppKit(handle) => {
+                // SAFETY：这是 gpui 自己窗口的内容视图，窗口存活期间有效；调用方都在主线程上。
+                let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+                view.window()
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn place(window: &NSWindow, bounds: Bounds<Pixels>, maximize: bool, topmost: bool) {
+        // 缩放（gpui 的「最大化」）或最小化着的窗口先还原，否则摆放的结果会被还原动作覆盖。
+        if window.isMiniaturized() {
+            window.deminiaturize(None);
+        }
+        if window.isZoomed() {
+            window.zoom(None);
+        }
+        if let Some(screen) = window.screen() {
+            // gpui 的窗口坐标以所在屏幕的左上角为原点、y 向下；AppKit 以左下角为原点、y 向上。
+            // 换算与 gpui macOS 后端的 `bounds()` 互逆。
+            let screen = screen.frame();
+            let width = f64::from(f32::from(bounds.size.width));
+            let height = f64::from(f32::from(bounds.size.height));
+            let x = screen.origin.x + f64::from(f32::from(bounds.origin.x));
+            let y = screen.origin.y + screen.size.height
+                - f64::from(f32::from(bounds.origin.y))
+                - height;
+            window.setFrame_display(
+                NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)),
+                true,
+            );
+        }
+        set_topmost(window, topmost);
+        if maximize {
+            window.zoom(None);
+        }
+    }
+
+    /// 置顶用浮动层级：盖在普通窗口之上，和系统的便笺、画中画一样。
+    pub(super) fn set_topmost(window: &NSWindow, topmost: bool) {
+        window.setLevel(if topmost {
+            NSFloatingWindowLevel
+        } else {
+            NSNormalWindowLevel
+        });
+    }
 }
 
 #[cfg(target_os = "windows")]
