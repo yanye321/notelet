@@ -23,3 +23,6 @@ Thumbs.db
 .opencode
 .kiro
 .omp
+
+# 本地参考资料：只在本机用
+/docs/nomo-benchmark.md
