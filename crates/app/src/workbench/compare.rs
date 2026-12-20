@@ -9,7 +9,7 @@ use gpui_kit::{
     Window, div, px,
 };
 use notelet_core::diff::unified_patch;
-use uuid::Uuid;
+use notelet_core::session::TabId;
 
 use super::Workbench;
 
@@ -25,7 +25,7 @@ impl Workbench {
     /// 以 `original` 为原版、当前标签为新版做对比。
     pub(super) fn compare_with(
         &mut self,
-        original: Uuid,
+        original: TabId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

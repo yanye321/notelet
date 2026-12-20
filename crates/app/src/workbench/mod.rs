@@ -33,6 +33,7 @@ use notelet_core::fileio::{ReadTextError, read_text_file, write_text_file};
 use notelet_core::i18n;
 use notelet_core::instance;
 use notelet_core::large;
+use notelet_core::session::TabId;
 use notelet_core::session::{CaretState, PreviewMode, Session, Tab, TabKind, TabLabel};
 use notelet_core::settings::{Settings, Theme as ThemeSetting};
 use notelet_core::store::DataDir;
@@ -44,7 +45,6 @@ use notelet_shell::{
     Edit, EditMenuLabels, EditorOptions, MarkdownPreview, MenuGroup, MenuItem, TextEditor,
     TextEditorEvent,
 };
-use uuid::Uuid;
 
 actions!(
     notelet,
@@ -103,7 +103,7 @@ pub struct SetTheme {
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = notelet, no_json)]
 pub struct ReopenClosed {
-    pub id: Uuid,
+    pub id: TabId,
 }
 
 /// 执行一个文本处理算子，`id` 对应 [`TextOp::id`]。
@@ -133,12 +133,12 @@ pub struct Workbench {
     persist: bool,
     settings: Settings,
     session: Session,
-    editors: HashMap<Uuid, Entity<TextEditor>>,
-    editor_subscriptions: HashMap<Uuid, Subscription>,
+    editors: HashMap<TabId, Entity<TextEditor>>,
+    editor_subscriptions: HashMap<TabId, Subscription>,
     /// 以大文件模式打开的标签。
-    large: HashSet<Uuid>,
+    large: HashSet<TabId>,
     /// 正文改过、还没写盘的标签。
-    dirty: HashSet<Uuid>,
+    dirty: HashSet<TabId>,
     ops: Vec<Box<dyn TextOp>>,
     status: SharedString,
     /// 防抖中的自动保存。
@@ -167,7 +167,7 @@ pub struct Workbench {
     /// 主视图所在的窗口。拿不到 `Window` 的回调（如预览事件）要改编辑器时经它更新。
     window_handle: gpui_kit::AnyWindowHandle,
     /// 活动标签的 Markdown 预览，只在分屏或预览时存在。
-    preview: Option<(Uuid, Entity<MarkdownPreview>)>,
+    preview: Option<(TabId, Entity<MarkdownPreview>)>,
     preview_subscription: Option<Subscription>,
     /// 防抖中的预览刷新。
     preview_task: Option<Task<()>>,
@@ -244,11 +244,11 @@ impl Workbench {
         self.editors.get(&self.session.active?)
     }
 
-    fn tab(&self, id: Uuid) -> Option<&Tab> {
+    fn tab(&self, id: TabId) -> Option<&Tab> {
         self.session.tabs.iter().find(|tab| tab.id == id)
     }
 
-    fn tab_mut(&mut self, id: Uuid) -> Option<&mut Tab> {
+    fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
         self.session.tabs.iter_mut().find(|tab| tab.id == id)
     }
 
@@ -275,7 +275,7 @@ impl Workbench {
     }
 
     /// 读取标签正文：优先读草稿（包括文件标签未保存的修改），没有草稿的文件标签读文件本身。
-    fn load_text(&mut self, id: Uuid, cx: &mut Context<Self>) -> String {
+    fn load_text(&mut self, id: TabId, cx: &mut Context<Self>) -> String {
         let Some(tab) = self.tab(id).cloned() else {
             return String::new();
         };
@@ -306,7 +306,7 @@ impl Workbench {
     /// 确保标签有编辑器；`text` 为 `None` 时从磁盘读取正文。
     fn ensure_editor(
         &mut self,
-        id: Uuid,
+        id: TabId,
         text: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -397,13 +397,13 @@ impl Workbench {
         }
     }
 
-    fn drop_editor(&mut self, id: Uuid) {
+    fn drop_editor(&mut self, id: TabId) {
         self.editors.remove(&id);
         self.editor_subscriptions.remove(&id);
         self.large.remove(&id);
     }
 
-    fn on_text_changed(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    fn on_text_changed(&mut self, id: TabId, cx: &mut Context<Self>) {
         self.dirty.insert(id);
         self.schedule_preview_update(id, cx);
         if let Some(TabKind::File { dirty, .. }) = self.tab_mut(id).map(|tab| &mut tab.kind) {
@@ -448,7 +448,7 @@ impl Workbench {
     }
 
     /// 取出待写盘的草稿正文。关闭了草稿持久化时不写正文，只写会话元数据。
-    fn take_dirty_texts(&mut self, cx: &App) -> Vec<(Uuid, String)> {
+    fn take_dirty_texts(&mut self, cx: &App) -> Vec<(TabId, String)> {
         let mut texts = Vec::new();
         if !self.settings.persist_drafts {
             self.dirty.clear();
@@ -537,7 +537,7 @@ impl Workbench {
 
     // ----- 标签 -----
 
-    fn activate(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+    fn activate(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
         if self.tab(id).is_none() {
             return;
         }
@@ -578,7 +578,7 @@ impl Workbench {
         self.activate(id, window, cx);
     }
 
-    fn close(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+    fn close(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
         // 先把这个标签未写盘的正文交给写盘任务，它会留在「最近关闭」里。
         self.flush(cx);
         self.drop_editor(id);
@@ -646,7 +646,7 @@ impl Workbench {
     }
 
     /// 把「最近关闭」里的标签放回标签栏末尾；编号被占用时重新编号。
-    fn reopen(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+    fn reopen(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self
             .session
             .recently_closed
@@ -826,7 +826,7 @@ impl Workbench {
         }
     }
 
-    fn prompt_save_as(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+    fn prompt_save_as(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
         let (directory, suggested) = match self.tab(id) {
             Some(tab) => match tab.file_path() {
                 Some(path) => (
@@ -855,7 +855,7 @@ impl Workbench {
     }
 
     /// 写入文件。草稿另存后变成文件标签；文件写入成功后删除对应的草稿，文件本身就是正文。
-    fn save_to(&mut self, id: Uuid, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_to(&mut self, id: TabId, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.editors.get(&id).cloned() else {
             return;
         };
@@ -1321,7 +1321,7 @@ fn offset_of(text: &str, location: TextLocation) -> usize {
 }
 
 /// 写入草稿正文与会话。失败只记日志：下一次变化会再写一次。
-fn write_all(data: &DataDir, texts: &[(Uuid, String)], session: &Session) {
+fn write_all(data: &DataDir, texts: &[(TabId, String)], session: &Session) {
     for (id, text) in texts {
         if let Err(error) = data.write_draft(*id, text) {
             log::warn!("writing draft {id}: {error}");

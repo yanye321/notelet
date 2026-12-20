@@ -24,10 +24,10 @@ use gpui_kit::{
 };
 use notelet_core::editing;
 use notelet_core::fileio::LineEnding;
+use notelet_core::session::TabId;
 use notelet_core::session::{PreviewMode, Tab, TabKind};
 use notelet_core::settings::Theme as ThemeSetting;
 use notelet_shell::CursorInfo;
-use uuid::Uuid;
 
 use super::menus::fill_popup;
 use super::{CommandPalette, CompareTabs, GoToLine, RunTextOp, Workbench};
@@ -189,7 +189,7 @@ impl Workbench {
 
         let on_click_entity = entity.clone();
         let menu_entity = entity;
-        let ids: Vec<Uuid> = self.session.tabs.iter().map(|tab| tab.id).collect();
+        let ids: Vec<TabId> = self.session.tabs.iter().map(|tab| tab.id).collect();
         let labels = TabMenuLabels::new(self);
         let active_id = self.session.active;
         let file_tabs: Vec<bool> = self
@@ -221,7 +221,13 @@ impl Workbench {
                 let is_last = index + 1 == ids.len();
                 let is_file = file_tabs.get(index).copied().unwrap_or(false);
                 let entity = menu_entity.clone();
-                let item = |label: &SharedString, run: fn(&mut Workbench, Uuid, &mut Window, &mut Context<Workbench>)| {
+                let item = |label: &SharedString,
+                            run: fn(
+                    &mut Workbench,
+                    TabId,
+                    &mut Window,
+                    &mut Context<Workbench>,
+                )| {
                     let entity = entity.clone();
                     PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
                         entity.update(cx, |this, cx| run(this, id, window, cx));
@@ -253,7 +259,7 @@ impl Workbench {
     }
 
     /// 把标签拖到第 `to` 个标签上：往右拖落在它之后，往左拖落在它之前。
-    pub(super) fn move_tab(&mut self, id: Uuid, to: usize, cx: &mut Context<Self>) {
+    pub(super) fn move_tab(&mut self, id: TabId, to: usize, cx: &mut Context<Self>) {
         if !self.session.move_tab(id, to) {
             return;
         }
@@ -479,7 +485,7 @@ impl Workbench {
             })
     }
 
-    pub(super) fn set_line_ending(&mut self, id: Uuid, value: LineEnding, cx: &mut Context<Self>) {
+    pub(super) fn set_line_ending(&mut self, id: TabId, value: LineEnding, cx: &mut Context<Self>) {
         let Some(tab) = self.tab_mut(id) else {
             return;
         };
@@ -524,8 +530,8 @@ impl Workbench {
     // ----- 标签操作 -----
 
     /// 关闭除 `id` 以外的所有标签。
-    pub(super) fn close_others(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
-        let others: Vec<Uuid> = self
+    pub(super) fn close_others(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        let others: Vec<TabId> = self
             .session
             .tabs
             .iter()
@@ -539,11 +545,16 @@ impl Workbench {
     }
 
     /// 关闭 `id` 右侧的所有标签。
-    pub(super) fn close_to_right(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_to_right(
+        &mut self,
+        id: TabId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(index) = self.session.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
-        let right: Vec<Uuid> = self.session.tabs[index + 1..]
+        let right: Vec<TabId> = self.session.tabs[index + 1..]
             .iter()
             .map(|tab| tab.id)
             .collect();
@@ -558,14 +569,14 @@ impl Workbench {
         }
     }
 
-    pub(super) fn copy_path(&mut self, id: Uuid, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn copy_path(&mut self, id: TabId, _: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.tab(id).and_then(|tab| tab.file_path()) else {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
     }
 
-    pub(super) fn reveal(&mut self, id: Uuid, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reveal(&mut self, id: TabId, _: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.tab(id).and_then(|tab| tab.file_path()) else {
             return;
         };
@@ -573,7 +584,7 @@ impl Workbench {
     }
 
     /// 弹出重命名对话框。名字留空即恢复默认名（文件名或「未命名 N」）。
-    pub(super) fn prompt_rename(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn prompt_rename(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tab(id) else {
             return;
         };
@@ -700,7 +711,7 @@ impl Workbench {
         input.update(cx, |input, cx| input.focus(window, cx));
     }
 
-    pub(super) fn rename(&mut self, id: Uuid, name: String, cx: &mut Context<Self>) {
+    pub(super) fn rename(&mut self, id: TabId, name: String, cx: &mut Context<Self>) {
         let name = name.trim().to_string();
         let default = self.tab(id).map(|tab| {
             let mut tab = tab.clone();
@@ -726,7 +737,7 @@ impl Workbench {
 /// 拖动中的标签，同时是跟着鼠标的预览。
 #[derive(Clone)]
 pub(super) struct DraggedTab {
-    id: Uuid,
+    id: TabId,
     title: SharedString,
 }
 

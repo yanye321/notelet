@@ -4496,7 +4496,6 @@ dependencies = [
  "notelet-shell",
  "sys-locale",
  "tempfile",
- "uuid",
 ]
 
 [[package]]

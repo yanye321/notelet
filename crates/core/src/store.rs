@@ -18,10 +18,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use uuid::Uuid;
 
 use crate::fileio::{atomic_write, read_optional};
-use crate::session::{Session, Tab};
+use crate::session::{Session, Tab, TabId};
 use crate::settings::Settings;
 
 /// 存取数据目录时的错误。
@@ -99,7 +98,7 @@ impl DataDir {
         self.drafts_dir().join(tab.draft_file_name())
     }
 
-    fn draft_path_for(&self, id: Uuid) -> PathBuf {
+    fn draft_path_for(&self, id: TabId) -> PathBuf {
         self.drafts_dir().join(format!("{id}.txt"))
     }
 
@@ -127,10 +126,7 @@ impl DataDir {
         let mut session = match read_optional(&path)? {
             None => Session::new_empty(),
             Some(bytes) => match serde_json::from_slice::<Session>(&bytes) {
-                Ok(mut session) => {
-                    session.migrate();
-                    session
-                }
+                Ok(session) => session,
                 Err(_) => {
                     let backup = path.with_extension(format!(
                         "broken-{}.json",
@@ -154,13 +150,13 @@ impl DataDir {
             .recently_closed
             .retain(|closed| on_disk.contains(&closed.tab.id));
 
-        let known: HashSet<Uuid> = session
+        let known: HashSet<TabId> = session
             .tabs
             .iter()
             .map(|tab| tab.id)
             .chain(session.recently_closed.iter().map(|closed| closed.tab.id))
             .collect();
-        let mut orphans: Vec<Uuid> = on_disk.difference(&known).copied().collect();
+        let mut orphans: Vec<TabId> = on_disk.difference(&known).copied().collect();
         orphans.sort();
         // 孤儿草稿的编号由 `ensure_valid` 补上。
         for id in &orphans {
@@ -178,8 +174,8 @@ impl DataDir {
         })
     }
 
-    /// `drafts/` 下所有以 UUID 命名的 `.txt` 文件。
-    fn draft_ids(&self) -> Result<HashSet<Uuid>, StoreError> {
+    /// `drafts/` 下所有以 [`TabId`] 命名的 `.txt` 文件，其它文件不管。
+    fn draft_ids(&self) -> Result<HashSet<TabId>, StoreError> {
         let entries = match fs::read_dir(self.drafts_dir()) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashSet::new()),
@@ -195,7 +191,7 @@ impl DataDir {
             let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
                 continue;
             };
-            if let Ok(id) = Uuid::parse_str(stem) {
+            if let Some(id) = TabId::parse(stem) {
                 ids.insert(id);
             }
         }
@@ -217,13 +213,13 @@ impl DataDir {
     }
 
     /// 写入一个标签的草稿正文。
-    pub fn write_draft(&self, id: Uuid, text: &str) -> Result<(), StoreError> {
+    pub fn write_draft(&self, id: TabId, text: &str) -> Result<(), StoreError> {
         atomic_write(&self.draft_path_for(id), text.as_bytes())?;
         Ok(())
     }
 
     /// 删除一个标签的草稿正文；文件不存在不算错误。
-    pub fn delete_draft(&self, id: Uuid) -> Result<(), StoreError> {
+    pub fn delete_draft(&self, id: TabId) -> Result<(), StoreError> {
         match fs::remove_file(self.draft_path_for(id)) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -269,7 +265,7 @@ mod tests {
     use chrono::{TimeDelta, Utc};
 
     use super::{DataDir, StoreError};
-    use crate::session::{Session, TabKind};
+    use crate::session::{Session, TabId, TabKind};
     use crate::settings::{Settings, Theme};
 
     fn temp_dir() -> (tempfile::TempDir, DataDir) {
@@ -317,7 +313,7 @@ mod tests {
         data.write_draft(kept, "kept").expect("draft");
         data.save_session(&session).expect("save");
 
-        let orphan = uuid::Uuid::new_v4();
+        let orphan = TabId::generate();
         data.write_draft(orphan, "orphan").expect("orphan");
 
         let loaded = data.load_session().expect("load");
@@ -338,22 +334,28 @@ mod tests {
     }
 
     #[test]
-    fn version_1_sessions_are_migrated_on_load() {
+    fn drafts_are_named_by_time_and_other_files_are_ignored() {
         let (_guard, data) = temp_dir();
-        let id = uuid::Uuid::new_v4();
+        let id = TabId::generate();
         data.write_draft(id, "select 1;").expect("draft");
-        let json = format!(r#"{{"version":1,"tabs":[{{"id":"{id}","title":"select 1;"}}]}}"#);
-        std::fs::create_dir_all(data.root()).expect("root");
-        std::fs::write(data.session_path(), json).expect("session");
+        let name = data.drafts_dir().join(format!("{id}.txt"));
+        assert!(name.exists());
+        let stem = id.to_string();
+        let today = chrono::Local::now().format("%Y%m%d").to_string();
+        assert!(stem.starts_with(&today), "{stem}");
 
-        let session = data.load_session().expect("load").session;
-        assert_eq!(session.version, crate::session::SESSION_VERSION);
-        assert_eq!(
-            session.tabs[0].label(),
-            crate::session::TabLabel::Untitled(1)
-        );
+        // 不是 TabId 命名的文件（如旧的 UUID 草稿、手工放进去的文件）不当成孤儿草稿。
+        std::fs::write(
+            data.drafts_dir()
+                .join("00000000-0000-0000-0000-000000000001.txt"),
+            "old",
+        )
+        .expect("write");
+        let loaded = data.load_session().expect("load");
+        assert_eq!(loaded.recovered_orphans, 1);
+        assert_eq!(loaded.session.tabs.len(), 1);
+        assert_eq!(loaded.session.tabs[0].id, id);
     }
-
     #[test]
     fn file_tabs_survive_without_a_draft() {
         let (_guard, data) = temp_dir();
@@ -373,7 +375,7 @@ mod tests {
     #[test]
     fn broken_session_is_backed_up_and_rebuilt_from_drafts() {
         let (_guard, data) = temp_dir();
-        let id = uuid::Uuid::new_v4();
+        let id = TabId::generate();
         data.write_draft(id, "survivor").expect("draft");
         std::fs::write(data.session_path(), b"{ not json").expect("write");
 

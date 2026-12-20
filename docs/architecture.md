@@ -58,13 +58,13 @@ notelet/
 struct Session {
     version: u32,                 // 格式版本，迁移用
     tabs: Vec<Tab>,
-    active: Option<Uuid>,         // 活动标签的 id，不用下标，重排与关闭时不会错位
+    active: Option<TabId>,        // 活动标签的 id，不用下标，重排与关闭时不会错位
     recently_closed: Vec<ClosedTab>,
     window: WindowState,
 }
 
 struct Tab {
-    id: Uuid,                     // 正文存在 drafts/<id>.txt，见 Tab::draft_file_name
+    id: TabId,                    // 创建时间加随机串，如 20261220-153012-a1b2c3；正文存在 drafts/<id>.txt
     title: String,                // 用户起的名字；为空时显示文件名或「未命名 N」
     number: u32,                  // 草稿编号：打开的草稿里没用过的最小正整数
     kind: TabKind,

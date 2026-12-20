@@ -1,21 +1,19 @@
 //! 标签 / 草稿 / 会话模型。草稿是第一等公民：内容、光标与滚动位置都要能原样恢复。
 //!
 //! `session.json` 只存元数据；正文由编辑器控件持有，落盘为 `drafts/<id>.txt`，见 [`Tab::draft_file_name`]。
-//! 格式变更必须向后兼容：新增字段加 `#[serde(default)]`，需要迁移时递增 [`SESSION_VERSION`]。
+//! v0.1 发布前格式变了直接改，不做迁移：旧文件读不进来时备份并从草稿重建，见 `DataDir::load_session`。
 
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::fileio::LineEnding;
 
 /// 会话文件格式版本。
 ///
-/// - 1：草稿标题取正文首行。
-/// - 2：标题只存用户起的名字，默认显示「未命名 N」；从 1 迁移时清空自动生成的标题。
-pub const SESSION_VERSION: u32 = 2;
+/// 3：标签 id 改为带时间前缀的 [`TabId`]。
+pub const SESSION_VERSION: u32 = 3;
 
 fn default_language() -> String {
     "plain".to_string()
@@ -66,8 +64,83 @@ impl CaretState {
     }
 }
 
+/// 标签 id，同时是草稿的文件名（不含 `.txt`）：创建时的本地时间加 6 位十六进制随机数，
+/// 如 `20261220-153012-a1b2c3`。按字典序排列就是按创建时间排列，在文件管理器里也好找。
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TabId([u8; TabId::LEN]);
+
+impl TabId {
+    const LEN: usize = 22;
+
+    /// 按当前时间生成一个新 id。
+    pub fn generate() -> Self {
+        let mut random = [0u8; 3];
+        if getrandom::fill(&mut random).is_err() {
+            // 系统随机源不可用时退回用纳秒数，同一秒内仍基本不会重复。
+            let nanos = chrono::Utc::now().timestamp_subsec_nanos();
+            random.copy_from_slice(&nanos.to_le_bytes()[..3]);
+        }
+        Self::from_parts(chrono::Local::now().naive_local(), random)
+    }
+
+    fn from_parts(time: chrono::NaiveDateTime, random: [u8; 3]) -> Self {
+        let text = format!(
+            "{}-{:02x}{:02x}{:02x}",
+            time.format("%Y%m%d-%H%M%S"),
+            random[0],
+            random[1],
+            random[2]
+        );
+        let mut bytes = [b'0'; Self::LEN];
+        bytes.copy_from_slice(&text.as_bytes()[..Self::LEN]);
+        Self(bytes)
+    }
+
+    /// 解析 `20261220-153012-a1b2c3` 形式的 id；格式不对时为 `None`。
+    pub fn parse(text: &str) -> Option<Self> {
+        let bytes: [u8; Self::LEN] = text.as_bytes().try_into().ok()?;
+        let valid = bytes.iter().enumerate().all(|(i, b)| match i {
+            8 | 15 => *b == b'-',
+            16.. => b.is_ascii_digit() || (b'a'..=b'f').contains(b),
+            _ => b.is_ascii_digit(),
+        });
+        valid.then_some(Self(bytes))
+    }
+
+    pub fn as_str(&self) -> &str {
+        // 只会由 `from_parts` 或 `parse` 构造，全是 ASCII。
+        std::str::from_utf8(&self.0).unwrap_or_default()
+    }
+}
+
+impl std::fmt::Display for TabId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::fmt::Debug for TabId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "TabId({})", self.as_str())
+    }
+}
+
+impl Serialize for TabId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for TabId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text)
+            .ok_or_else(|| serde::de::Error::custom(format!("invalid tab id: {text}")))
+    }
+}
+
 /// Markdown 标签的显示方式。其它语言的标签总是只显示编辑器。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PreviewMode {
     #[default]
@@ -94,28 +167,6 @@ impl PreviewMode {
     }
 }
 
-/// 兼容早期的 `"preview": false` 布尔字段：`true` 读作分屏。
-impl<'de> Deserialize<'de> for PreviewMode {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Raw {
-            Bool(bool),
-            Mode(String),
-        }
-
-        Ok(match Raw::deserialize(deserializer)? {
-            Raw::Bool(true) => Self::Split,
-            Raw::Bool(false) => Self::Edit,
-            Raw::Mode(mode) => match mode.as_str() {
-                "split" => Self::Split,
-                "preview" => Self::Preview,
-                _ => Self::Edit,
-            },
-        })
-    }
-}
-
 /// 滚动位置。纵向存首个可见行而不是像素，改字号后仍能对上。
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -129,7 +180,7 @@ pub struct Scroll {
 /// 一个标签：草稿或文件，连同它的视图状态。正文不在这里，见 [`Tab::draft_file_name`]。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tab {
-    pub id: Uuid,
+    pub id: TabId,
     /// 用户起的名字；为空时显示文件名或「未命名 N」，见 [`Tab::label`]。
     #[serde(default)]
     pub title: String,
@@ -162,7 +213,7 @@ impl Tab {
     pub fn new_draft() -> Self {
         let now = now();
         Self {
-            id: Uuid::new_v4(),
+            id: TabId::generate(),
             title: String::new(),
             number: 0,
             kind: TabKind::Draft,
@@ -282,7 +333,7 @@ pub struct Session {
     pub tabs: Vec<Tab>,
     /// 活动标签的 id。用 id 而不是下标，重排与关闭标签时不会错位。
     #[serde(default)]
-    pub active: Option<Uuid>,
+    pub active: Option<TabId>,
     #[serde(default)]
     pub recently_closed: Vec<ClosedTab>,
     #[serde(default)]
@@ -324,7 +375,7 @@ impl Session {
     }
 
     /// 追加一个草稿标签并激活，返回它的 id。
-    pub fn push_draft(&mut self) -> Uuid {
+    pub fn push_draft(&mut self) -> TabId {
         let tab = Tab {
             number: self.next_number(),
             ..Tab::new_draft()
@@ -337,7 +388,7 @@ impl Session {
 
     /// 关闭标签，把它移入「最近关闭」。关闭活动标签时激活同一位置的下一个标签，
     /// 没有下一个时激活上一个；关掉最后一个标签时自动新建草稿。标签不存在时返回 `false`。
-    pub fn close_tab(&mut self, id: Uuid, closed_at: DateTime<Utc>) -> bool {
+    pub fn close_tab(&mut self, id: TabId, closed_at: DateTime<Utc>) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return false;
         };
@@ -356,7 +407,7 @@ impl Session {
 
     /// 把标签 `id` 移到第 `to` 个位置（按移动前的下标），用于拖动排序。
     /// 往右拖时落在目标之后，往左拖时落在目标之前。位置没变时返回 `false`。
-    pub fn move_tab(&mut self, id: Uuid, to: usize) -> bool {
+    pub fn move_tab(&mut self, id: TabId, to: usize) -> bool {
         let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
             return false;
         };
@@ -373,12 +424,12 @@ impl Session {
     /// 清理关闭超过 `days` 天的「最近关闭」，返回其 id，调用方据此删除草稿文件。`days` 为 0 时永久保留。
     ///
     /// 只看「最近关闭」：打开着的标签不论多久没动都不清理；同一个 id 万一也在打开的标签里，只移出列表，不返回。
-    pub fn purge_closed(&mut self, now: DateTime<Utc>, days: u32) -> Vec<Uuid> {
+    pub fn purge_closed(&mut self, now: DateTime<Utc>, days: u32) -> Vec<TabId> {
         if days == 0 {
             return Vec::new();
         }
         let cutoff = now - TimeDelta::days(i64::from(days));
-        let open: std::collections::HashSet<Uuid> = self.tabs.iter().map(|tab| tab.id).collect();
+        let open: std::collections::HashSet<TabId> = self.tabs.iter().map(|tab| tab.id).collect();
         let mut purged = Vec::new();
         self.recently_closed.retain(|closed| {
             let keep = closed.closed_at > cutoff;
@@ -435,20 +486,6 @@ impl Session {
         self.assign_numbers();
     }
 
-    /// 把旧版本的会话升级到 [`SESSION_VERSION`]。反序列化后、[`Session::ensure_valid`] 之前调用。
-    pub(crate) fn migrate(&mut self) {
-        if self.version < 2 {
-            // 版本 1 的标题都是自动生成的（首行或文件名），不是用户起的名字。
-            for tab in &mut self.tabs {
-                tab.title.clear();
-            }
-            for closed in &mut self.recently_closed {
-                closed.tab.title.clear();
-            }
-        }
-        self.version = SESSION_VERSION;
-    }
-
     /// 序列化为 JSON 文本。
     pub fn to_json(&self) -> serde_json::Result<String> {
         serde_json::to_string(self)
@@ -457,7 +494,6 @@ impl Session {
     /// 从 JSON 文本恢复；缺失字段取默认值，并保证会话可用（见 [`Session::ensure_valid`]）。
     pub fn from_json(json: &str) -> serde_json::Result<Self> {
         let mut session: Self = serde_json::from_str(json)?;
-        session.migrate();
         session.ensure_valid();
         Ok(session)
     }
@@ -467,10 +503,10 @@ impl Session {
 mod tests {
     use chrono::{TimeDelta, Utc};
 
-    use super::{CaretState, SESSION_VERSION, Scroll, Session, Tab, TabKind, TabLabel};
+    use super::{CaretState, SESSION_VERSION, Scroll, Session, Tab, TabId, TabKind, TabLabel};
     use crate::fileio::LineEnding;
 
-    fn active_id(session: &Session) -> uuid::Uuid {
+    fn active_id(session: &Session) -> TabId {
         session.active_tab().expect("active tab").id
     }
 
@@ -539,7 +575,7 @@ mod tests {
     #[test]
     fn close_unknown_tab_is_noop() {
         let mut session = Session::new_empty();
-        assert!(!session.close_tab(uuid::Uuid::new_v4(), Utc::now()));
+        assert!(!session.close_tab(TabId::generate(), Utc::now()));
         assert_eq!(session.tabs.len(), 1);
         assert!(session.recently_closed.is_empty());
     }
@@ -618,15 +654,12 @@ mod tests {
         assert_eq!(restored.active, Some(restored.tabs[0].id));
 
         // 只有 `id` 是必填字段。
-        let tab: Tab = serde_json::from_str(r#"{"id":"00000000-0000-0000-0000-000000000001"}"#)
-            .expect("deserialize tab");
+        let tab: Tab =
+            serde_json::from_str(r#"{"id":"20261220-153012-000001"}"#).expect("deserialize tab");
         assert!(matches!(tab.kind, TabKind::Draft));
         assert_eq!(tab.language, "plain");
         assert!(tab.carets.is_empty());
-        assert_eq!(
-            tab.draft_file_name(),
-            "00000000-0000-0000-0000-000000000001.txt"
-        );
+        assert_eq!(tab.draft_file_name(), "20261220-153012-000001.txt");
     }
 
     #[test]
@@ -674,31 +707,6 @@ mod tests {
     }
 
     #[test]
-    fn version_1_titles_are_cleared_and_numbered() {
-        let json = r#"{
-            "version": 1,
-            "tabs": [
-                {"id": "00000000-0000-0000-0000-000000000001", "title": "select 1;"},
-                {"id": "00000000-0000-0000-0000-000000000002", "title": "a.sql",
-                 "kind": {"type": "file", "path": "a.sql"}},
-                {"id": "00000000-0000-0000-0000-000000000003", "title": "notes"}
-            ]
-        }"#;
-
-        let session = Session::from_json(json).expect("deserialize");
-        assert_eq!(session.version, SESSION_VERSION);
-        let labels: Vec<_> = session.tabs.iter().map(Tab::label).collect();
-        assert_eq!(
-            labels,
-            vec![
-                TabLabel::Untitled(1),
-                TabLabel::File("a.sql".into()),
-                TabLabel::Untitled(2),
-            ]
-        );
-    }
-
-    #[test]
     fn current_version_keeps_custom_titles() {
         let mut session = Session::new_empty();
         session.tabs[0].title = "查询".into();
@@ -709,19 +717,8 @@ mod tests {
     }
 
     #[test]
-    fn preview_mode_reads_the_old_boolean_and_cycles() {
+    fn preview_mode_cycles_and_serializes_in_snake_case() {
         use super::PreviewMode;
-
-        let tab = |json: &str| -> Tab {
-            serde_json::from_str(&format!(
-                r#"{{"id":"00000000-0000-0000-0000-000000000001","preview":{json}}}"#
-            ))
-            .expect("deserialize tab")
-        };
-        assert_eq!(tab("false").preview, PreviewMode::Edit);
-        assert_eq!(tab("true").preview, PreviewMode::Split);
-        assert_eq!(tab(r#""preview""#).preview, PreviewMode::Preview);
-        assert_eq!(tab(r#""unknown""#).preview, PreviewMode::Edit);
 
         assert_eq!(PreviewMode::Edit.next(), PreviewMode::Split);
         assert_eq!(PreviewMode::Preview.next(), PreviewMode::Edit);
@@ -750,10 +747,38 @@ mod tests {
     fn dangling_active_falls_back_to_first_tab() {
         let mut session = Session::new_empty();
         session.push_draft();
-        session.active = Some(uuid::Uuid::new_v4());
+        session.active = Some(TabId::generate());
         let json = session.to_json().expect("serialize");
 
         let restored = Session::from_json(&json).expect("deserialize");
         assert_eq!(restored.active, Some(restored.tabs[0].id));
+    }
+    #[test]
+    fn tab_ids_start_with_the_creation_time_and_round_trip() {
+        use super::TabId;
+
+        let time = chrono::NaiveDate::from_ymd_opt(2026, 12, 20)
+            .and_then(|d| d.and_hms_opt(15, 30, 12))
+            .expect("time");
+        let id = TabId::from_parts(time, [0xa1, 0xb2, 0x0c]);
+        assert_eq!(id.as_str(), "20261220-153012-a1b20c");
+        assert_eq!(TabId::parse(id.as_str()), Some(id));
+
+        let json = serde_json::to_string(&id).expect("serialize");
+        assert_eq!(json, "\"20261220-153012-a1b20c\"");
+        assert_eq!(
+            serde_json::from_str::<TabId>(&json).expect("deserialize"),
+            id
+        );
+
+        for bad in [
+            "",
+            "20261220-153012-A1B20C",
+            "20261220_153012-a1b20c",
+            "x0261220-153012-a1b20c",
+        ] {
+            assert_eq!(TabId::parse(bad), None, "{bad}");
+        }
+        assert!(serde_json::from_str::<TabId>("\"00000000-0000-0000-0000-000000000001\"").is_err());
     }
 }

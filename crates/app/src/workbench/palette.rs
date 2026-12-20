@@ -12,12 +12,12 @@ use gpui_kit::{
     Action, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Window, px,
 };
 use notelet_core::i18n;
+use notelet_core::session::TabId;
 use notelet_core::textops::OpCategory;
 use notelet_shell::actions::{
     CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
     SelectNextOccurrence, ToggleLineComment,
 };
-use uuid::Uuid;
 
 use super::{
     About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CyclePreview,
@@ -29,7 +29,7 @@ use super::{
 /// 面板条目对应的动作。
 enum Target {
     Action(Box<dyn Action>),
-    CompareWith(Uuid),
+    CompareWith(TabId),
 }
 
 fn action(key: &'static str, action: impl Action) -> (&'static str, Target) {

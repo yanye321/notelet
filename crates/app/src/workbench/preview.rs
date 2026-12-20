@@ -14,8 +14,8 @@ use gpui_kit::{
     px,
 };
 use notelet_core::session::PreviewMode;
+use notelet_core::session::TabId;
 use notelet_shell::{Edit, MarkdownPreview, MarkdownPreviewEvent, TextEditor};
-use uuid::Uuid;
 
 use super::{ChangeLanguage, CyclePreview, SetLanguage, SetPreview, Workbench};
 
@@ -43,7 +43,7 @@ pub(super) const LANGUAGES: [&str; 15] = [
 
 impl Workbench {
     /// 标签能否预览：Markdown，且不在大文件模式。
-    pub(super) fn can_preview(&self, id: Uuid) -> bool {
+    pub(super) fn can_preview(&self, id: TabId) -> bool {
         !self.large.contains(&id) && self.tab(id).is_some_and(|tab| tab.language == "markdown")
     }
 
@@ -123,7 +123,7 @@ impl Workbench {
     }
 
     /// 分屏时的编辑器与预览，以及每个顶层块在编辑器里的起始行。不在分屏时为 `None`。
-    fn split_pair(&self, id: Uuid, cx: &Context<Self>) -> Option<SplitPair> {
+    fn split_pair(&self, id: TabId, cx: &Context<Self>) -> Option<SplitPair> {
         if self.preview_mode() != PreviewMode::Split {
             return None;
         }
@@ -150,7 +150,7 @@ impl Workbench {
         })
     }
     /// 编辑器滚动后，分屏的预览跟着滚：顶部是同一块，块内滚过的比例也一样。
-    pub(super) fn sync_preview_scroll(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    pub(super) fn sync_preview_scroll(&mut self, id: TabId, cx: &mut Context<Self>) {
         let Some(SplitPair {
             editor,
             preview,
@@ -168,7 +168,7 @@ impl Workbench {
     }
 
     /// 预览滚动后，编辑器跟着滚，换算方式与 [`Self::sync_preview_scroll`] 相反。
-    pub(super) fn sync_editor_scroll(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    pub(super) fn sync_editor_scroll(&mut self, id: TabId, cx: &mut Context<Self>) {
         let Some(SplitPair {
             editor,
             preview,
@@ -185,7 +185,7 @@ impl Workbench {
     /// 在预览里点了任务框：改写原文里的 `[ ]` / `[x]`，光标不动，预览立即刷新。
     pub(super) fn toggle_task(
         &mut self,
-        id: Uuid,
+        id: TabId,
         marker: std::ops::Range<usize>,
         checked: bool,
         cx: &mut Context<Self>,
@@ -233,7 +233,7 @@ impl Workbench {
     }
 
     /// 编辑后防抖刷新预览。
-    pub(super) fn schedule_preview_update(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    pub(super) fn schedule_preview_update(&mut self, id: TabId, cx: &mut Context<Self>) {
         if !self
             .preview
             .as_ref()
