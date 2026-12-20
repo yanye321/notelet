@@ -25,6 +25,7 @@ gpui_kit::assets::icon_assets!(
         PinOff,
         Redo2,
         Replace,
+        RotateCcw,
         Save,
         Search,
         Sun,
@@ -51,5 +52,62 @@ impl AssetSource for AppAssets {
         paths.sort();
         paths.dedup();
         Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::AssetSource as _;
+    use gpui_kit::assets::{IconName as Lucide, IconNamed as _};
+    use gpui_kit::component::IconName;
+
+    use super::AppAssets;
+
+    /// 界面用到的图标都要能加载到；没打包的图标画出来是空白，按钮像是不存在。
+    #[test]
+    fn icons_used_by_the_ui_are_embedded() {
+        let component = [
+            IconName::ChevronDown,
+            IconName::Close,
+            IconName::Folder,
+            IconName::Plus,
+            IconName::Settings,
+        ]
+        .map(|icon| icon.path());
+        let lucide = [
+            Lucide::BookOpen,
+            Lucide::Braces,
+            Lucide::Columns2,
+            Lucide::Ellipsis,
+            Lucide::FileDiff,
+            Lucide::FolderOpen,
+            Lucide::Info,
+            Lucide::Keyboard,
+            Lucide::Maximize2,
+            Lucide::Menu,
+            Lucide::Moon,
+            Lucide::Pencil,
+            Lucide::PictureInPicture2,
+            Lucide::Pilcrow,
+            Lucide::Pin,
+            Lucide::PinOff,
+            Lucide::Redo2,
+            Lucide::Replace,
+            Lucide::RotateCcw,
+            Lucide::Save,
+            Lucide::Search,
+            Lucide::Sun,
+            Lucide::SunMoon,
+            Lucide::TextWrap,
+            Lucide::Undo2,
+        ]
+        .map(|icon| icon.path());
+
+        let missing: Vec<_> = component
+            .iter()
+            .chain(&lucide)
+            .filter(|path| !matches!(AppAssets.load(path), Ok(Some(_))))
+            .collect();
+        assert!(missing.is_empty(), "没打包的图标：{missing:?}");
     }
 }

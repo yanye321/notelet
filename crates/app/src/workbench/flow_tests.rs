@@ -134,8 +134,13 @@ fn renamed_tabs_keep_their_name_and_empty_name_restores_default(cx: &mut TestApp
 #[gpui_kit::test]
 fn close_others_and_close_to_the_right(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
-    for _ in 0..3 {
-        cx.update(|window, cx| view.update(cx, |view, cx| view.new_draft(None, window, cx)));
+    // 带内容：清空了的未命名草稿关闭时直接丢弃，不进「最近关闭」。
+    for i in 0..3 {
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.new_draft(Some(format!("tab {i}")), window, cx)
+            })
+        });
     }
     let ids: Vec<_> = view.read_with(cx, |view, _| {
         view.session.tabs.iter().map(|tab| tab.id).collect()
@@ -608,15 +613,112 @@ fn recording_a_shortcut_swallows_the_keys_and_saves_it(cx: &mut TestAppContext) 
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| view.settings.shortcuts.is_empty()));
+}
 
-    // 快捷键页能画出来（含「已修改」标识）。
+#[gpui_kit::test]
+fn the_shortcuts_page_draws_every_command(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    install_default_keys(cx);
     change_shortcuts(&view, cx, |shortcuts| {
         shortcuts.insert("save".into(), "ctrl-alt-s".into());
     });
+    // 页序：外观、编辑器、草稿与存储、快捷键、关于。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.test_settings_page = 3;
+            view.on_open_settings(&super::OpenSettings, window, cx);
+            view.toggle_shortcut_recording("new_tab", window, cx);
+        })
+    });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+
+    for id in ["new_tab", "save", "undo"] {
+        let selector: &'static str = Box::leak(format!("shortcut-{id}").into_boxed_str());
+        assert!(cx.debug_bounds(selector).is_some(), "{id} 没画出来");
+    }
 }
 
+#[gpui_kit::test]
+fn a_new_tab_expands_over_several_frames_unless_motion_is_reduced(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    let width = |id: notelet_core::session::TabId, cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let selector: &'static str = Box::leak(format!("tab-enter-{id}").into_boxed_str());
+        cx.debug_bounds(selector)
+            .map(|bounds| f32::from(bounds.size.width))
+    };
+    let new_tab = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.update(cx, |view, cx| view.new_draft(None, window, cx)));
+        view.read_with(cx, |view, _| view.session.active.expect("active"))
+    };
+
+    let id = new_tab(cx);
+    let start = width(id, cx).expect("tab drawn");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(80));
+    let middle = width(id, cx).expect("tab drawn");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    let end = width(id, cx).expect("tab drawn");
+    assert!(start < middle && middle < end, "{start} → {middle} → {end}");
+
+    // 减少动效：一出现就是完整宽度。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.reduce_motion = true)
+        })
+    });
+    let id = new_tab(cx);
+    assert_eq!(width(id, cx), Some(end));
+}
+#[gpui_kit::test]
+fn closing_a_cleared_untitled_draft_leaves_nothing_behind(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let new_tab = |text: &str, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.update(cx, |view, cx| view.new_draft(None, window, cx)));
+        type_text(&view, text, cx);
+        cx.update(|window, cx| view.update(cx, |view, cx| view.flush_now(window, cx)));
+        view.read_with(cx, |view, _| {
+            view.session.active_tab().cloned().expect("tab")
+        })
+    };
+    let close = |tab: &notelet_core::session::Tab, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.update(cx, |view, cx| view.close(tab.id, window, cx)));
+        cx.run_until_parked();
+    };
+    let closed = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.session
+                .recently_closed
+                .iter()
+                .map(|closed| closed.tab.id)
+                .collect::<Vec<_>>()
+        })
+    };
+
+    // 写过、又清空（只剩空白）的未命名草稿：不进「最近关闭」，草稿文件删掉。
+    let cleared = new_tab("临时内容", cx);
+    assert!(fixture.data.draft_path(&cleared).exists());
+    type_text(&view, " \n\t", cx);
+    close(&cleared, cx);
+    assert!(closed(cx).is_empty());
+    assert!(!fixture.data.draft_path(&cleared).exists());
+
+    // 有内容的、起过名字的空草稿都照常留着。
+    let kept = new_tab("keep", cx);
+    close(&kept, cx);
+    let named = new_tab("", cx);
+    cx.update(|_, cx| {
+        view.update(cx, |view, _| {
+            view.tab_mut(named.id).expect("tab").title = "notes".into()
+        })
+    });
+    close(&named, cx);
+    assert_eq!(closed(cx), [kept.id, named.id]);
+    assert!(fixture.data.draft_path(&kept).exists());
+}
 #[gpui_kit::test]
 fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
     use notelet_core::session::PreviewMode;
@@ -743,6 +845,14 @@ fn open_tabs(view: &Entity<Workbench>, n: usize, cx: &mut VisualTestContext) {
             })
         });
     }
+    settle_motion(cx);
+}
+
+/// 等标签的出现动画放完再按位置点标签，展开中的标签宽度还不对。
+fn settle_motion(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 }
 

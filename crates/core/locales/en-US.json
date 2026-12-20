@@ -231,6 +231,7 @@
     "shortcuts_change": "Click to change",
     "shortcuts_reset": "Reset to default: {keys}",
     "shortcuts_reset_all": "Reset all",
+    "shortcuts_reset_one": "Reset",
     "shortcuts_none": "None",
     "shortcuts_conflict": "Conflicts with “{command}”",
     "page_about": "About",

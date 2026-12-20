@@ -231,6 +231,7 @@
     "shortcuts_change": "点击修改",
     "shortcuts_reset": "恢复默认：{keys}",
     "shortcuts_reset_all": "全部恢复默认",
+    "shortcuts_reset_one": "恢复默认",
     "shortcuts_none": "无",
     "shortcuts_conflict": "与「{command}」冲突",
     "page_about": "关于",

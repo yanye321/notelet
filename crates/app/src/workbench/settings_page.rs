@@ -88,10 +88,12 @@ impl Workbench {
 
         let was_open = self.settings_open;
         self.stop_shortcut_recording(cx);
+        if was_open {
+            self.note_tab_switch();
+        }
         self.settings_tab = false;
         self.settings_open = false;
         if was_open {
-            self.note_tab_switch();
             self.focus_content(window, cx);
         }
         cx.notify();
@@ -152,19 +154,21 @@ impl Workbench {
             );
 
         let pages = self.setting_pages(window, cx);
+        let view = SettingsView::new("settings")
+            .searchable(false)
+            .sidebar_width(px(200.))
+            .pages(pages);
+        #[cfg(test)]
+        let view = view.default_selected_index(gpui_kit::component::setting::SelectIndex {
+            page_ix: self.test_settings_page,
+            group_ix: None,
+        });
         v_flex()
             .size_full()
             .track_focus(&self.settings_focus)
             .on_key_down(cx.listener(Self::on_settings_key_down))
             .child(header)
-            .child(
-                div().flex_1().min_h_0().child(
-                    SettingsView::new("settings")
-                        .searchable(false)
-                        .sidebar_width(px(200.))
-                        .pages(pages),
-                ),
-            )
+            .child(div().flex_1().min_h_0().child(view))
     }
 
     fn setting_pages(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<SettingPage> {
@@ -646,6 +650,7 @@ impl Workbench {
                         .child(
                             div()
                                 .id(("shortcut-keys", index))
+                                .debug_selector(move || format!("shortcut-{id}"))
                                 .min_w(px(140.))
                                 .h(px(28.))
                                 .px_2()
@@ -670,26 +675,30 @@ impl Workbench {
                                 })
                                 .child(keys),
                         )
-                        .child(if row.modified {
-                            Button::new(("shortcut-reset", index))
-                                .icon(Icon::new(gpui_kit::assets::IconName::RotateCcw))
-                                .ghost()
-                                .xsmall()
-                                .tooltip(reset_hint)
-                                .on_click(move |_, window, cx| {
-                                    reset
-                                        .update(cx, |this, cx| {
-                                            this.stop_shortcut_recording(cx);
-                                            this.change_settings(window, cx, |s| {
-                                                s.shortcuts.remove(id);
-                                            });
-                                        })
-                                        .ok();
-                                })
-                                .into_any_element()
-                        } else {
-                            div().size(px(22.)).flex_none().into_any_element()
-                        })
+                        // 固定宽度的一栏，改没改过各行的快捷键都对齐。
+                        .child(div().w(px(96.)).flex_none().flex().justify_end().child(
+                            if row.modified {
+                                Button::new(("shortcut-reset", index))
+                                    .icon(Icon::new(gpui_kit::assets::IconName::RotateCcw))
+                                    .label(row.reset_label.clone())
+                                    .ghost()
+                                    .xsmall()
+                                    .tooltip(reset_hint)
+                                    .on_click(move |_, window, cx| {
+                                        reset
+                                            .update(cx, |this, cx| {
+                                                this.stop_shortcut_recording(cx);
+                                                this.change_settings(window, cx, |s| {
+                                                    s.shortcuts.remove(id);
+                                                });
+                                            })
+                                            .ok();
+                                    })
+                                    .into_any_element()
+                            } else {
+                                div().into_any_element()
+                            },
+                        ))
                 }))
         });
 
@@ -735,6 +744,7 @@ impl Workbench {
                     modified_label: self.t("settings.shortcuts_modified").into(),
                     recording_hint: self.t("settings.shortcuts_recording").into(),
                     change_hint: self.t("settings.shortcuts_change").into(),
+                    reset_label: self.t("settings.shortcuts_reset_one").into(),
                     reset_hint: notelet_core::i18n::t_args(
                         self.locale,
                         "settings.shortcuts_reset",
@@ -842,6 +852,7 @@ pub(super) struct ShortcutRow {
     modified_label: SharedString,
     recording_hint: SharedString,
     change_hint: SharedString,
+    reset_label: SharedString,
     reset_hint: SharedString,
 }
 

@@ -1,4 +1,4 @@
-//! 标签的过渡动画：新标签淡入并轻微上浮，切换标签时活动背景淡入，悬停背景淡入淡出。
+//! 标签的过渡动画：新标签从零宽展开并淡入，切换标签时新旧活动背景交叉淡入淡出，悬停背景淡入淡出。
 //!
 //! 动画只在过渡期间请求帧，结束后不再出帧，空闲 CPU 不受影响。设置里打开「减少动效」时全部关闭。
 
@@ -6,19 +6,24 @@ use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, Context, ElementId, Hsla, IntoElement,
-    ParentElement as _, SharedString, Styled as _, div, ease_out_quint, px,
+    Animation, AnimationExt as _, AnyElement, Context, ElementId, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use notelet_core::session::TabId;
 
 use super::{Workbench, style};
 
 /// 新标签出现、切换活动标签、悬停的过渡时长。
-const ENTER: Duration = Duration::from_millis(180);
-const SWITCH: Duration = Duration::from_millis(150);
-const HOVER: Duration = Duration::from_millis(120);
+const ENTER: Duration = Duration::from_millis(240);
+const SWITCH: Duration = Duration::from_millis(200);
+const HOVER: Duration = Duration::from_millis(150);
 /// 新标签上浮的距离。
-const ENTER_RISE: f32 = 5.;
+const ENTER_RISE: f32 = 6.;
+
+/// 三次缓出：前段快、收尾慢。五次缓出在头几十毫秒就走完了大半，肉眼几乎看不出过渡。
+fn ease_out(t: f32) -> f32 {
+    1. - (1. - t).powi(3)
+}
 /// 创建后多久内算「新标签」，只有新标签有出现动画，启动时恢复的标签没有。
 const NEW_TAB_WINDOW: chrono::TimeDelta = chrono::TimeDelta::seconds(1);
 
@@ -47,6 +52,8 @@ pub(super) struct TabMotionState {
     unhover: Option<TabKey>,
     unhover_epoch: usize,
     active_epoch: usize,
+    /// 切换前的活动标签，它的活动背景淡出。
+    previous_active: Option<TabKey>,
 }
 
 impl TabMotionState {
@@ -96,19 +103,22 @@ impl TabMotion {
             ElementId::Name(SharedString::from(format!("tab-{kind}-{}-{epoch}", bg.id)))
         };
 
-        if bg.active {
-            let layer = layer()
+        let active_layer = || {
+            layer()
                 .bg(bg.surface)
                 .child(super::chrome::tab_flare(true, bg.surface, bg.chrome))
-                .child(super::chrome::tab_flare(false, bg.surface, bg.chrome));
-            // 启动后的第一个活动标签直接显示，不做淡入。
-            if self.reduce || self.state.active_epoch == 0 {
-                return layer.into_any_element();
+                .child(super::chrome::tab_flare(false, bg.surface, bg.chrome))
+        };
+        // 启动后的第一个活动标签直接显示，不做淡入。
+        let switching = !self.reduce && self.state.active_epoch > 0;
+        if bg.active {
+            if !switching {
+                return active_layer().into_any_element();
             }
-            return layer
+            return active_layer()
                 .with_animation(
                     key("active", self.state.active_epoch),
-                    Animation::new(SWITCH).with_easing(ease_out_quint()),
+                    Animation::new(SWITCH).with_easing(ease_out),
                     |layer, progress| layer.opacity(progress),
                 )
                 .into_any_element();
@@ -125,8 +135,17 @@ impl TabMotion {
                 .bg(bg.hover)
                 .with_animation(
                     key("hover", self.state.hover_epoch),
-                    Animation::new(HOVER).with_easing(ease_out_quint()),
+                    Animation::new(HOVER).with_easing(ease_out),
                     |layer, progress| layer.opacity(progress),
+                )
+                .into_any_element();
+        }
+        if switching && self.state.previous_active == Some(bg.id) {
+            return active_layer()
+                .with_animation(
+                    key("leave", self.state.active_epoch),
+                    Animation::new(SWITCH).with_easing(ease_out),
+                    |layer, progress| layer.opacity(1. - progress),
                 )
                 .into_any_element();
         }
@@ -135,7 +154,7 @@ impl TabMotion {
                 .bg(bg.hover)
                 .with_animation(
                     key("unhover", self.state.unhover_epoch),
-                    Animation::new(HOVER).with_easing(ease_out_quint()),
+                    Animation::new(HOVER).with_easing(ease_out),
                     |layer, progress| layer.opacity(1. - progress),
                 )
                 .into_any_element();
@@ -143,26 +162,41 @@ impl TabMotion {
         layer().into_any_element()
     }
 
-    /// 包住一个标签；刚创建的标签淡入并从下方轻微上浮。
+    /// 这个标签还在播出现动画：宽度在变，标签条要一直把它滚到可见处。
+    pub(super) fn is_entering(&self, created_at: chrono::DateTime<chrono::Utc>) -> bool {
+        !self.reduce && chrono::Utc::now() - created_at < NEW_TAB_WINDOW
+    }
+
+    /// 包住一个标签；刚创建的标签从零宽展开（右边的标签跟着让位）、淡入并从下方轻微上浮。
     pub(super) fn enter(
         &self,
         id: TabId,
         created_at: chrono::DateTime<chrono::Utc>,
         tab: impl IntoElement,
     ) -> AnyElement {
-        let wrapper = div().flex_none().relative().child(tab);
-        let is_new = chrono::Utc::now() - created_at < NEW_TAB_WINDOW;
-        if self.reduce || !is_new {
+        let wrapper = div()
+            .flex_none()
+            .relative()
+            .debug_selector(|| format!("tab-enter-{id}"))
+            .child(tab);
+        if !self.is_entering(created_at) {
             return wrapper.into_any_element();
         }
         wrapper
             .with_animation(
                 ElementId::Name(SharedString::from(format!("tab-enter-{id}"))),
-                Animation::new(ENTER).with_easing(ease_out_quint()),
+                // 宽度按时间匀速放开：上限是最大标签宽度，大多数标签比它窄，缓出的话一开头就到了实际宽度。
+                Animation::new(ENTER),
                 |wrapper, progress| {
+                    let eased = ease_out(progress);
+                    let wrapper = wrapper.opacity(eased).top(px((1. - eased) * ENTER_RISE));
+                    // 展开期间裁掉超出的部分；结束后不裁，活动标签两侧的外翻圆角要画在外面。
+                    if progress >= 1. {
+                        return wrapper;
+                    }
                     wrapper
-                        .opacity(progress)
-                        .top(px((1. - progress) * ENTER_RISE))
+                        .overflow_hidden()
+                        .max_w(px(style::TAB_MAX_WIDTH * progress))
                 },
             )
             .into_any_element()
@@ -183,8 +217,13 @@ impl Workbench {
         }
     }
 
-    /// 活动标签变了：活动背景重新淡入。
+    /// 活动标签要变了：新的活动背景淡入，原来的淡出。要在改变活动标签之前调用。
     pub(super) fn note_tab_switch(&mut self) {
+        self.tab_motion.previous_active = if self.settings_open {
+            Some(TabKey::Settings)
+        } else {
+            self.session.active.map(TabKey::Tab)
+        };
         self.tab_motion.active_epoch += 1;
     }
 }

@@ -389,12 +389,22 @@ impl Session {
     /// 关闭标签，把它移入「最近关闭」。关闭活动标签时激活同一位置的下一个标签，
     /// 没有下一个时激活上一个；关掉最后一个标签时自动新建草稿。标签不存在时返回 `false`。
     pub fn close_tab(&mut self, id: TabId, closed_at: DateTime<Utc>) -> bool {
-        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
+        let Some(tab) = self.remove_tab(id) else {
             return false;
         };
-
-        let tab = self.tabs.remove(index);
         self.recently_closed.push(ClosedTab { tab, closed_at });
+        true
+    }
+
+    /// 关闭标签，但不放进「最近关闭」：清空了的未命名草稿没有留下的必要。草稿文件由调用方删除。
+    pub fn discard_tab(&mut self, id: TabId) -> bool {
+        self.remove_tab(id).is_some()
+    }
+
+    /// 移除标签并选出新的活动标签；移除的是最后一个标签时补一个空草稿。
+    fn remove_tab(&mut self, id: TabId) -> Option<Tab> {
+        let index = self.tabs.iter().position(|tab| tab.id == id)?;
+        let tab = self.tabs.remove(index);
 
         if self.tabs.is_empty() {
             self.push_draft();
@@ -402,7 +412,7 @@ impl Session {
             let next = index.min(self.tabs.len() - 1);
             self.active = Some(self.tabs[next].id);
         }
-        true
+        Some(tab)
     }
 
     /// 把标签 `id` 移到第 `to` 个位置（按移动前的下标），用于拖动排序。
@@ -510,6 +520,22 @@ mod tests {
         session.active_tab().expect("active tab").id
     }
 
+    #[test]
+    fn discarding_a_tab_skips_recently_closed() {
+        let mut session = Session::new_empty();
+        let first = session.active.expect("active");
+        let second = session.push_draft();
+
+        assert!(session.discard_tab(second));
+        assert!(session.recently_closed.is_empty());
+        assert_eq!(session.active, Some(first));
+
+        // 丢掉最后一个标签时补一个新草稿。
+        assert!(session.discard_tab(first));
+        assert_eq!(session.tabs.len(), 1);
+        assert_ne!(session.active, Some(first));
+        assert!(!session.discard_tab(first));
+    }
     #[test]
     fn new_session_has_one_draft() {
         let session = Session::new_empty();

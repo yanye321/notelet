@@ -174,6 +174,12 @@ impl Workbench {
             .and_then(|id| self.session.tabs.iter().position(|tab| tab.id == id));
 
         let motion = self.tab_motion();
+        // 新标签展开时宽度逐帧变大，切换时那一次滚动是按零宽算的，展开期间每帧重新滚到它。
+        if let Some(index) = active_index
+            && motion.is_entering(self.session.tabs[index].created_at)
+        {
+            self.tab_scroll.scroll_to_item(index);
+        }
         let tabs: Vec<AnyElement> = self
             .session
             .tabs

@@ -166,6 +166,9 @@ pub struct Workbench {
     alt_ignored_until: Option<std::time::Instant>,
     /// 正在显示设置页；显示时代替编辑器。
     settings_open: bool,
+    /// 测试里打开设置页时先显示第几页。
+    #[cfg(test)]
+    test_settings_page: usize,
     /// 设置页正在录制这个命令的新快捷键。
     shortcut_recording: Option<&'static str>,
     /// 录制时拦截按键，在快捷键生效之前拿到它；不录制时不存在。
@@ -230,6 +233,8 @@ impl Workbench {
             alt_ignored_until: None,
             settings_open: false,
             settings_tab: false,
+            #[cfg(test)]
+            test_settings_page: 0,
             shortcut_recording: None,
             shortcut_recorder: None,
             settings_focus: cx.focus_handle(),
@@ -643,15 +648,74 @@ impl Workbench {
     }
 
     fn close(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        let discard = self.is_blank_draft(id, cx);
+        if discard {
+            self.dirty.remove(&id);
+        }
         // 先把这个标签未写盘的正文交给写盘任务，它会留在「最近关闭」里。
         self.flush(cx);
         self.drop_editor(id);
-        self.session.close_tab(id, Utc::now());
+        if discard {
+            self.session.discard_tab(id);
+            self.delete_draft_after_writes(id, cx);
+        } else {
+            self.session.close_tab(id, Utc::now());
+        }
         self.purge_closed(cx);
         self.refresh_menus(cx);
         if let Some(active) = self.session.active {
             self.activate(active, window, cx);
         }
+    }
+
+    /// 没起过名字、内容为空（只有空白也算）的草稿。关闭它时不进「最近关闭」，草稿文件直接删掉。
+    fn is_blank_draft(&self, id: TabId, cx: &App) -> bool {
+        /// 超过这个长度不可能是被清空的草稿，不用把正文复制出来看。
+        const BLANK_SCAN_LIMIT: usize = 64 * 1024;
+
+        let Some(tab) = self.tab(id) else {
+            return false;
+        };
+        if !matches!(tab.kind, TabKind::Draft) || !tab.title.trim().is_empty() {
+            return false;
+        }
+
+        // 没加载过的标签（启动后没点开过）去读草稿文件。
+        let text = match self.editors.get(&id) {
+            Some(editor) => {
+                let editor = editor.read(cx);
+                if editor.len(cx) > BLANK_SCAN_LIMIT {
+                    return false;
+                }
+                editor.text(cx)
+            }
+            None => match self.data.read_draft(tab) {
+                Ok(text) => text.unwrap_or_default(),
+                Err(error) => {
+                    log::warn!("reading draft {id}: {error}");
+                    return false;
+                }
+            },
+        };
+        text.trim().is_empty()
+    }
+
+    /// 排在已有的写盘之后删除草稿文件，免得先删掉、又被还没写完的旧内容写回来。
+    fn delete_draft_after_writes(&mut self, id: TabId, cx: &mut Context<Self>) {
+        if !self.persist {
+            return;
+        }
+
+        let data = self.data.clone();
+        let previous = self.write_task.take();
+        self.write_task = Some(cx.background_spawn(async move {
+            if let Some(previous) = previous {
+                previous.await;
+            }
+            if let Err(error) = data.delete_draft(id) {
+                log::warn!("deleting blank draft {id}: {error}");
+            }
+        }));
     }
 
     /// 按保留天数清理「最近关闭」并删除过期的草稿文件。启动、关闭标签、改保留天数时调用，不靠定时器。
