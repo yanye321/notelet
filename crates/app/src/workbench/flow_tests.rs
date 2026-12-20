@@ -734,6 +734,16 @@ fn double_clicking_a_tab_renames_or_closes_it(cx: &mut TestAppContext) {
     double_click(0, cx);
     assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
     assert_eq!(view.read_with(cx, |view, _| view.session.tabs.len()), 3);
+    // 焦点在重命名框里，没有被标签激活后的编辑器抢走。
+    // 快速双击时第二次松开鼠标会在对话框画出来之前落到标签上、再激活一次标签。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.activate_index(0, window, cx)));
+    let editor_focused = cx.update(|window, cx| {
+        let editor = view.read(cx).active_editor().cloned().expect("editor");
+        gpui_kit::Focusable::focus_handle(editor.read(cx), cx).contains_focused(window, cx)
+    });
+    assert!(!editor_focused, "焦点被编辑器抢走");
+    let root_focused = cx.update(|window, cx| view.read(cx).root_focus.is_focused(window));
+    assert!(!root_focused, "焦点被主视图抢走");
     cx.update(|window, cx| window.close_dialog(cx));
     cx.run_until_parked();
 
@@ -744,4 +754,23 @@ fn double_clicking_a_tab_renames_or_closes_it(cx: &mut TestAppContext) {
     });
     double_click(0, cx);
     assert_eq!(view.read_with(cx, |view, _| view.session.tabs.len()), 2);
+}
+
+#[gpui_kit::test]
+fn draft_tabs_have_a_path_for_copy_and_reveal(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    type_text(&view, "text", cx);
+    let tab = view.read_with(cx, |view, _| {
+        view.session.active_tab().cloned().expect("tab")
+    });
+    let path = view.read_with(cx, |view, _| view.tab_path(&tab));
+    assert_eq!(path, Some(fixture.data.draft_path(&tab)));
+
+    // 不保存草稿时没有文件，右键菜单里不显示这两项。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.persist_drafts = false)
+        })
+    });
+    assert_eq!(view.read_with(cx, |view, _| view.tab_path(&tab)), None);
 }

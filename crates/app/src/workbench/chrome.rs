@@ -17,10 +17,10 @@ use gpui_kit::component::{
     h_flex,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, ClipboardItem, Context, InteractiveElement as _, IntoElement,
-    KeyDownEvent, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    Action, AnyElement, AppContext as _, ClipboardItem, Context, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, ModifiersChangedEvent,
+    MouseButton, MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use notelet_core::editing;
 use notelet_core::fileio::LineEnding;
@@ -30,7 +30,8 @@ use notelet_core::settings::{TabDoubleClick, Theme as ThemeSetting};
 use notelet_shell::CursorInfo;
 
 use super::menus::fill_popup;
-use super::{CommandPalette, CompareTabs, GoToLine, RunTextOp, Workbench};
+use super::{CommandPalette, CompareTabs, GoToLine, OpenFile, RunTextOp, SaveFile, Workbench};
+use notelet_shell::actions::{Redo, Replace, Search, Undo};
 
 /// 工具栏与状态栏的高度。
 const TOOLBAR_HEIGHT: f32 = 32.;
@@ -185,6 +186,8 @@ impl Workbench {
                         if event.button != MouseButton::Left || event.click_count != 2 {
                             return;
                         }
+                        // 不再交给标签：它在点击后会激活标签、把焦点给编辑器，抢走重命名框的焦点。
+                        cx.stop_propagation();
                         double_entity.update(cx, |this, cx| match this.settings.tab_double_click {
                             TabDoubleClick::Rename => this.prompt_rename(id, window, cx),
                             TabDoubleClick::Close => this.close(id, window, cx),
@@ -203,11 +206,11 @@ impl Workbench {
         let ids: Vec<TabId> = self.session.tabs.iter().map(|tab| tab.id).collect();
         let labels = TabMenuLabels::new(self);
         let active_id = self.session.active;
-        let file_tabs: Vec<bool> = self
+        let path_tabs: Vec<bool> = self
             .session
             .tabs
             .iter()
-            .map(|tab| tab.file_path().is_some())
+            .map(|tab| self.tab_path(tab).is_some())
             .collect();
 
         TabBar::new("tabs")
@@ -230,7 +233,7 @@ impl Workbench {
                     return menu;
                 };
                 let is_last = index + 1 == ids.len();
-                let is_file = file_tabs.get(index).copied().unwrap_or(false);
+                let has_path = path_tabs.get(index).copied().unwrap_or(false);
                 let entity = menu_entity.clone();
                 let item = |label: &SharedString,
                             run: fn(
@@ -259,7 +262,7 @@ impl Workbench {
                         .separator()
                         .item(item(&labels.compare, Workbench::compare_with));
                 }
-                if is_file {
+                if has_path {
                     menu = menu
                         .separator()
                         .item(item(&labels.copy_path, Workbench::copy_path))
@@ -342,6 +345,47 @@ impl Workbench {
                 .small()
                 .tooltip(SharedString::from(self.t(key)))
         };
+        // 发命令的按钮：先把焦点还给编辑器，再按快捷键同样的路径派发；提示里带上快捷键。
+        let command = |id: &'static str, icon: Lucide, key: &str, action: Box<dyn Action>| {
+            let mut tooltip = self.t(key);
+            if let Some(shortcut) = super::settings_page::shortcut_text(action.as_ref(), cx) {
+                tooltip.push_str(&format!(" ({shortcut})"));
+            }
+            let entity = entity.clone();
+            Button::new(id)
+                .icon(Icon::new(icon))
+                .ghost()
+                .small()
+                .tooltip(SharedString::from(tooltip))
+                .on_click(move |_, window, cx| {
+                    entity.update(cx, |this, cx| this.focus_content(window, cx));
+                    window.dispatch_action(action.boxed_clone(), cx);
+                })
+        };
+        let separator = || div().w(px(1.)).h(px(16.)).mx_1().bg(cx.theme().border);
+        let basics = [
+            command(
+                "tb-open",
+                Lucide::FolderOpen,
+                "command.open_file",
+                Box::new(OpenFile),
+            )
+            .into_any_element(),
+            command("tb-save", Lucide::Save, "command.save", Box::new(SaveFile)).into_any_element(),
+            separator().into_any_element(),
+            command("tb-undo", Lucide::Undo2, "command.undo", Box::new(Undo)).into_any_element(),
+            command("tb-redo", Lucide::Redo2, "command.redo", Box::new(Redo)).into_any_element(),
+            separator().into_any_element(),
+            command("tb-find", Lucide::Search, "command.find", Box::new(Search)).into_any_element(),
+            command(
+                "tb-replace",
+                Lucide::Replace,
+                "command.replace",
+                Box::new(Replace),
+            )
+            .into_any_element(),
+            separator().into_any_element(),
+        ];
 
         let format_entity = entity.clone();
         let compare_entity = entity.clone();
@@ -354,6 +398,7 @@ impl Workbench {
             .gap_1()
             .border_b_1()
             .border_color(cx.theme().border)
+            .children(basics)
             .child(
                 button("tb-json-format", Lucide::Braces, "op.json_format").on_click(
                     move |_, window, cx| {
@@ -580,18 +625,34 @@ impl Workbench {
         }
     }
 
+    /// 标签对应的磁盘文件：文件标签是它打开的文件，草稿是 `drafts/` 下的草稿文件；草稿不落盘时为 `None`。
+    pub(super) fn tab_path(&self, tab: &Tab) -> Option<std::path::PathBuf> {
+        if let Some(path) = tab.file_path() {
+            return Some(path.to_path_buf());
+        }
+        (self.persist && self.settings.persist_drafts).then(|| self.data.draft_path(tab))
+    }
+
     pub(super) fn copy_path(&mut self, id: TabId, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.tab(id).and_then(|tab| tab.file_path()) else {
+        let Some(path) = self.tab(id).and_then(|tab| self.tab_path(tab)) else {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
     }
 
-    pub(super) fn reveal(&mut self, id: TabId, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.tab(id).and_then(|tab| tab.file_path()) else {
+    /// 打开文件所在目录并选中文件。草稿先写盘；没写过盘的空草稿没有文件，只打开草稿目录。
+    pub(super) fn reveal(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.tab(id).and_then(|tab| self.tab_path(tab)) else {
             return;
         };
-        cx.reveal_path(path);
+        if self.tab(id).is_some_and(|tab| tab.file_path().is_none()) {
+            self.flush_now(window, cx);
+        }
+        if path.exists() {
+            cx.reveal_path(&path);
+        } else if let Some(dir) = path.parent() {
+            cx.open_with_system(dir);
+        }
     }
 
     /// 弹出重命名对话框。名字留空即恢复默认名（文件名或「未命名 N」）。
@@ -659,6 +720,7 @@ impl Workbench {
                         ),
                 )
         });
+        self.dialog_focus = Some(input.read(cx).focus_handle(cx));
         input.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
@@ -719,6 +781,7 @@ impl Workbench {
                 .title(title.clone())
                 .child(Input::new(&dialog_input))
         });
+        self.dialog_focus = Some(input.read(cx).focus_handle(cx));
         input.update(cx, |input, cx| input.focus(window, cx));
     }
 

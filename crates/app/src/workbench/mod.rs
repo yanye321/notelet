@@ -179,6 +179,8 @@ pub struct Workbench {
     tab_scroll: gpui_kit::ScrollHandle,
     /// 「关闭到托盘」打开时的托盘图标。
     tray: Option<crate::tray::Tray>,
+    /// 最近打开的对话框（重命名、转到行）里输入框的焦点；它有焦点时 [`Self::focus_content`] 不抢。
+    dialog_focus: Option<FocusHandle>,
 }
 
 impl Workbench {
@@ -217,6 +219,7 @@ impl Workbench {
             }),
             tab_scroll: gpui_kit::ScrollHandle::new(),
             tray: None,
+            dialog_focus: None,
         };
         this.sync_tray(window, cx);
 

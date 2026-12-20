@@ -8,7 +8,7 @@ gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
         BookOpen, Braces, Columns2, Ellipsis, FileDiff, FolderOpen, Info, Keyboard, Menu, Moon,
-        Pencil, Pilcrow, Sun, SunMoon, TextWrap
+        Pencil, Pilcrow, Redo2, Replace, Save, Search, Sun, SunMoon, TextWrap, Undo2
     ]
 );
 

@@ -261,6 +261,15 @@ impl Workbench {
     /// 把焦点交给当前显示的内容：设置页、对比视图、只显示的预览，否则给编辑器。
     /// 焦点落在没显示的元素上时，快捷键与菜单命令都会失效。
     pub fn focus_content(&self, window: &mut Window, cx: &mut Context<Self>) {
+        // 对话框（重命名、转到行）的输入框有焦点时不抢。快速双击标签时，第二次松开鼠标会在对话框
+        // 画出来之前落到标签上，激活标签又想把焦点给编辑器。
+        if self
+            .dialog_focus
+            .as_ref()
+            .is_some_and(|focus| focus.is_focused(window))
+        {
+            return;
+        }
         if self.settings_open {
             self.settings_focus.focus(window, cx);
             return;

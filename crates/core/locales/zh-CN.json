@@ -68,7 +68,7 @@
     "close_other_tabs": "关闭其他标签",
     "close_tabs_to_right": "关闭右侧标签",
     "copy_path": "复制文件路径",
-    "reveal": "在资源管理器中显示",
+    "reveal": "打开文件所在目录",
     "next_tab": "下一个标签",
     "previous_tab": "上一个标签",
     "preview_edit": "编辑",
