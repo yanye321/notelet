@@ -9,6 +9,8 @@ use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::Window;
 
 /// 托盘发给应用的命令。
+// macOS 的托盘还没实现，这些命令与文案在那里不会被构造或读取。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
     Show,
@@ -17,6 +19,7 @@ pub enum TrayCommand {
 }
 
 /// 托盘图标的提示与右键菜单文案。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub struct TrayLabels {
     pub tooltip: String,

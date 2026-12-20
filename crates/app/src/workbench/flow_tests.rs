@@ -65,6 +65,16 @@ fn install_default_keys(cx: &mut VisualTestContext) {
     });
 }
 
+/// 加上平台主修饰键的按键，与 `keymap` 的默认快捷键一致：macOS 上是 ⌘，Windows 上是 Ctrl。
+fn primary(key: &str) -> String {
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    format!("{modifier}-{key}")
+}
+
 fn change_shortcuts(
     view: &Entity<Workbench>,
     cx: &mut VisualTestContext,
@@ -492,6 +502,8 @@ fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext
     let palette = text(&super::CommandPalette, cx).expect("palette");
     #[cfg(not(target_os = "macos"))]
     assert_eq!(palette, "Ctrl+Shift+P / F1");
+    #[cfg(target_os = "macos")]
+    assert_eq!(palette, "Shift+Cmd+P / F1");
     let undo = text(&notelet_shell::actions::Undo, cx).expect("undo");
     assert!(undo.ends_with('Z'), "{undo}");
 }
@@ -517,18 +529,18 @@ fn custom_shortcuts_replace_the_defaults_and_reset(cx: &mut TestAppContext) {
         shortcuts.insert("close_tab".into(), String::new());
     });
     let before = tabs(cx);
-    cx.simulate_keystrokes("ctrl-t");
+    cx.simulate_keystrokes(&primary("t"));
     assert_eq!(tabs(cx), before, "默认快捷键不再生效");
     cx.simulate_keystrokes("ctrl-alt-n");
     assert_eq!(tabs(cx), before + 1);
-    cx.simulate_keystrokes("ctrl-w");
+    cx.simulate_keystrokes(&primary("w"));
     assert_eq!(tabs(cx), before + 1, "关闭标签已解绑");
     assert_eq!(text(&Search, cx).as_deref(), Some("Ctrl+Alt+F"));
     assert_eq!(text(&super::CloseTab, cx), None);
 
     change_shortcuts(&view, cx, |shortcuts| shortcuts.clear());
     assert_eq!(text(&Search, cx), Some(find_default));
-    cx.simulate_keystrokes("ctrl-t");
+    cx.simulate_keystrokes(&primary("t"));
     assert_eq!(tabs(cx), before + 2);
 }
 
@@ -548,6 +560,8 @@ fn invalid_shortcut_settings_fall_back_to_the_defaults(cx: &mut TestAppContext) 
     let new_tab = cx.update(|_, cx| super::settings_page::shortcut_text(&super::NewTab, cx));
     #[cfg(not(target_os = "macos"))]
     assert_eq!(new_tab.as_deref(), Some("Ctrl+T"));
+    #[cfg(target_os = "macos")]
+    assert_eq!(new_tab.as_deref(), Some("Cmd+T"));
 }
 
 #[gpui_kit::test]
@@ -568,14 +582,14 @@ fn recording_a_shortcut_swallows_the_keys_and_saves_it(cx: &mut TestAppContext) 
         view.read_with(cx, |view, _| view.shortcut_recording),
         Some("new_tab")
     );
-    // Ctrl+W 本来会关标签，录制时只被录下来；它和「关闭标签」冲突，快捷键页要标出来。
-    cx.simulate_keystrokes("ctrl-w");
+    // 主修饰键 + W 本来会关标签，录制时只被录下来；它和「关闭标签」冲突，快捷键页要标出来。
+    cx.simulate_keystrokes(&primary("w"));
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
         assert_eq!(view.shortcut_recording, None);
         assert_eq!(
             view.settings.shortcuts.get("new_tab").map(String::as_str),
-            Some("ctrl-w")
+            Some(primary("w").as_str())
         );
         assert_eq!(view.session.tabs.len(), tabs);
         assert!(view.settings_open);
@@ -610,7 +624,7 @@ fn recording_a_shortcut_swallows_the_keys_and_saves_it(cx: &mut TestAppContext) 
             view.toggle_shortcut_recording("new_tab", window, cx)
         })
     });
-    cx.simulate_keystrokes("ctrl-t");
+    cx.simulate_keystrokes(&primary("t"));
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| view.settings.shortcuts.is_empty()));
 }
