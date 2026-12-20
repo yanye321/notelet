@@ -58,6 +58,26 @@ fn type_text(view: &Entity<Workbench>, text: &str, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+fn install_default_keys(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        let invalid = crate::keymap::install(&notelet_core::settings::Settings::default(), cx);
+        assert!(invalid.is_empty());
+    });
+}
+
+fn change_shortcuts(
+    view: &Entity<Workbench>,
+    cx: &mut VisualTestContext,
+    change: impl FnOnce(&mut std::collections::BTreeMap<String, String>),
+) {
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| change(&mut s.shortcuts))
+        })
+    });
+    cx.run_until_parked();
+}
+
 fn active_text(view: &Entity<Workbench>, cx: &mut VisualTestContext) -> String {
     view.read_with(cx, |view, cx| {
         view.active_editor().expect("editor").read(cx).text(cx)
@@ -459,7 +479,7 @@ fn drafts_are_saved_with_the_chosen_line_ending(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext) {
     let (_fixture, _view, cx) = open(cx);
-    cx.update(|_, cx| cx.bind_keys(crate::key_bindings()));
+    install_default_keys(cx);
     let text = |action: &dyn gpui_kit::Action, cx: &mut VisualTestContext| {
         cx.update(|_, cx| super::settings_page::shortcut_text(action, cx))
     };
@@ -469,6 +489,132 @@ fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext
     assert_eq!(palette, "Ctrl+Shift+P / F1");
     let undo = text(&notelet_shell::actions::Undo, cx).expect("undo");
     assert!(undo.ends_with('Z'), "{undo}");
+}
+
+#[gpui_kit::test]
+fn custom_shortcuts_replace_the_defaults_and_reset(cx: &mut TestAppContext) {
+    use notelet_shell::actions::Search;
+
+    let (_fixture, view, cx) = open(cx);
+    install_default_keys(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_editor(window, cx)));
+    let tabs = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.session.tabs.len());
+    let text = |action: &dyn gpui_kit::Action, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| super::settings_page::shortcut_text(action, cx))
+    };
+    let find_default = text(&Search, cx).expect("find");
+
+    change_shortcuts(&view, cx, |shortcuts| {
+        shortcuts.insert("new_tab".into(), "ctrl-alt-n".into());
+        // gpui-kit 自带的命令：原来的绑定要去掉。
+        shortcuts.insert("find".into(), "ctrl-alt-f".into());
+        // 空字符串表示不绑定。
+        shortcuts.insert("close_tab".into(), String::new());
+    });
+    let before = tabs(cx);
+    cx.simulate_keystrokes("ctrl-t");
+    assert_eq!(tabs(cx), before, "默认快捷键不再生效");
+    cx.simulate_keystrokes("ctrl-alt-n");
+    assert_eq!(tabs(cx), before + 1);
+    cx.simulate_keystrokes("ctrl-w");
+    assert_eq!(tabs(cx), before + 1, "关闭标签已解绑");
+    assert_eq!(text(&Search, cx).as_deref(), Some("Ctrl+Alt+F"));
+    assert_eq!(text(&super::CloseTab, cx), None);
+
+    change_shortcuts(&view, cx, |shortcuts| shortcuts.clear());
+    assert_eq!(text(&Search, cx), Some(find_default));
+    cx.simulate_keystrokes("ctrl-t");
+    assert_eq!(tabs(cx), before + 2);
+}
+
+#[gpui_kit::test]
+fn invalid_shortcut_settings_fall_back_to_the_defaults(cx: &mut TestAppContext) {
+    let (_fixture, _view, cx) = open(cx);
+    let settings = notelet_core::settings::Settings {
+        shortcuts: [
+            ("new_tab".to_string(), "ctrl-foo-k".to_string()),
+            ("no_such_command".to_string(), "ctrl-q".to_string()),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let invalid = cx.update(|_, cx| crate::keymap::install(&settings, cx));
+    assert_eq!(invalid, ["no_such_command", "new_tab"]);
+    let new_tab = cx.update(|_, cx| super::settings_page::shortcut_text(&super::NewTab, cx));
+    #[cfg(not(target_os = "macos"))]
+    assert_eq!(new_tab.as_deref(), Some("Ctrl+T"));
+}
+
+#[gpui_kit::test]
+fn recording_a_shortcut_swallows_the_keys_and_saves_it(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    install_default_keys(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_open_settings(&super::OpenSettings, window, cx);
+            view.toggle_shortcut_recording("new_tab", window, cx);
+        })
+    });
+    let tabs = view.read_with(cx, |view, _| view.session.tabs.len());
+
+    // 不带修饰键的字母不收，继续录。
+    cx.simulate_keystrokes("a");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.shortcut_recording),
+        Some("new_tab")
+    );
+    // Ctrl+W 本来会关标签，录制时只被录下来；它和「关闭标签」冲突，快捷键页要标出来。
+    cx.simulate_keystrokes("ctrl-w");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.shortcut_recording, None);
+        assert_eq!(
+            view.settings.shortcuts.get("new_tab").map(String::as_str),
+            Some("ctrl-w")
+        );
+        assert_eq!(view.session.tabs.len(), tabs);
+        assert!(view.settings_open);
+    });
+    let conflict = view.update_in(cx, |view, _, cx| {
+        let rows = view.shortcut_rows(cx);
+        rows.iter()
+            .find(|row| row.id == "new_tab")
+            .and_then(|row| row.conflict.clone())
+    });
+    assert!(conflict.is_some_and(|text| {
+        text.contains(&view.read_with(cx, |view, _| view.t("command.close_tab")))
+    }));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    // Esc 只取消录制，不关设置页。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.toggle_shortcut_recording("close_tab", window, cx)
+        })
+    });
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.shortcut_recording, None);
+        assert!(view.settings_open);
+        assert!(!view.settings.shortcuts.contains_key("close_tab"));
+    });
+
+    // 录成默认的快捷键等于恢复默认。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.toggle_shortcut_recording("new_tab", window, cx)
+        })
+    });
+    cx.simulate_keystrokes("ctrl-t");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.settings.shortcuts.is_empty()));
+
+    // 快捷键页能画出来（含「已修改」标识）。
+    change_shortcuts(&view, cx, |shortcuts| {
+        shortcuts.insert("save".into(), "ctrl-alt-s".into());
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -522,7 +668,7 @@ fn alt_shortcuts_do_not_toggle_the_menu_bar(cx: &mut TestAppContext) {
     use gpui_kit::Modifiers;
 
     let (_fixture, view, cx) = open(cx);
-    cx.update(|_, cx| cx.bind_keys(crate::key_bindings()));
+    install_default_keys(cx);
     type_text(&view, "a\nb", cx);
     cx.update(|window, cx| view.update(cx, |view, cx| view.focus_editor(window, cx)));
 

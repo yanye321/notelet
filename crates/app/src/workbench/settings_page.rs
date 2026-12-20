@@ -11,21 +11,17 @@ use gpui_kit::component::setting::{
     Settings as SettingsView,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyWindowHandle, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
+    Keystroke, Modifiers, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, px,
 };
 use notelet_core::settings::{CloseAction, Settings, TabDoubleClick, Theme as ThemeSetting};
-use notelet_shell::actions::{
-    CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, Redo, Replace, Search,
-    SelectAllOccurrences, SelectNextOccurrence, ToggleLineComment, Undo,
-};
 use notelet_shell::binding_label;
 
-use super::{
-    CloseTab, CommandPalette, NewTab, NextTab, OpenFile, OpenSettings, PreviousTab,
-    ReopenClosedTab, SaveFile, SaveFileAs, Workbench,
-};
+use super::Workbench;
+use crate::keymap;
 
 /// 写回一项设置：在主视图上执行，拿得到窗口（软换行等要逐个更新编辑器）。
 type Apply<T> = fn(&mut Workbench, T, &mut Window, &mut Context<Workbench>);
@@ -91,6 +87,7 @@ impl Workbench {
         }
 
         let was_open = self.settings_open;
+        self.stop_shortcut_recording(cx);
         self.settings_tab = false;
         self.settings_open = false;
         if was_open {
@@ -517,32 +514,7 @@ impl Workbench {
                     ),
             );
 
-        let shortcuts = self.shortcut_rows();
-        let keys = SettingPage::new(t("settings.page_shortcuts"))
-            .icon(Icon::new(gpui_kit::assets::IconName::Keyboard))
-            .resettable(false)
-            .group(
-                SettingGroup::new().item(SettingItem::render(move |_, _, cx| {
-                    let muted = cx.theme().muted_foreground;
-                    v_flex()
-                        .w_full()
-                        .gap_2()
-                        .children(shortcuts.iter().map(|(label, action)| {
-                            // 直接查键位表：编辑器的快捷键绑在编辑器的键位上下文里，设置页打开时
-                            // 编辑器不在界面上，按焦点去查会查不到。后注册的绑定优先。
-                            let kbd = shortcut_text(action.as_ref(), cx).map(Kbd::label);
-                            h_flex()
-                                .w_full()
-                                .justify_between()
-                                .child(label.clone())
-                                .child(match kbd {
-                                    Some(kbd) => kbd.into_any_element(),
-                                    None => div().text_color(muted).child("—").into_any_element(),
-                                })
-                        }))
-                })),
-            );
-
+        let keys = self.shortcuts_page(cx);
         let version = notelet_core::i18n::t_args(
             self.locale,
             "about.version",
@@ -575,50 +547,306 @@ impl Workbench {
         vec![appearance, editor, storage, keys, about]
     }
 
-    /// 快捷键页列出的命令。快捷键本身从键位表里查，不在这里重复写。
-    fn shortcut_rows(&self) -> std::rc::Rc<Vec<(SharedString, Box<dyn Action>)>> {
-        let row = |key: &str, action: Box<dyn Action>| (SharedString::from(self.t(key)), action);
-        std::rc::Rc::new(vec![
-            row("command.new_tab", Box::new(NewTab)),
-            row("command.close_tab", Box::new(CloseTab)),
-            row("command.reopen_tab", Box::new(ReopenClosedTab)),
-            row("command.next_tab", Box::new(NextTab)),
-            row("command.previous_tab", Box::new(PreviousTab)),
-            row("command.open_file", Box::new(OpenFile)),
-            row("command.save", Box::new(SaveFile)),
-            row("command.save_as", Box::new(SaveFileAs)),
-            row("command.palette", Box::new(CommandPalette)),
-            row("command.cycle_preview", Box::new(super::CyclePreview)),
-            row("command.toggle_mini", Box::new(super::ToggleMini)),
-            row("command.settings", Box::new(OpenSettings)),
-            row("command.undo", Box::new(Undo)),
-            row("command.redo", Box::new(Redo)),
-            row("command.find", Box::new(Search)),
-            row("command.replace", Box::new(Replace)),
-            row("command.go_to_line", Box::new(super::GoToLine)),
-            row("command.toggle_comment", Box::new(ToggleLineComment)),
-            row("command.move_line_up", Box::new(MoveLineUp)),
-            row("command.move_line_down", Box::new(MoveLineDown)),
-            row("command.copy_line_up", Box::new(CopyLineUp)),
-            row("command.copy_line_down", Box::new(CopyLineDown)),
-            row("command.delete_line", Box::new(DeleteLine)),
-            row(
-                "command.select_next_occurrence",
-                Box::new(SelectNextOccurrence),
-            ),
-            row(
-                "command.select_all_occurrences",
-                Box::new(SelectAllOccurrences),
-            ),
-        ])
+    /// 快捷键页：每个命令一行，点击快捷键录制新的；改过的标「已修改」，可以单独或全部恢复默认。
+    fn shortcuts_page(&self, cx: &mut Context<Self>) -> SettingPage {
+        let rows = std::rc::Rc::new(self.shortcut_rows(cx));
+        let any_modified = rows.iter().any(|row| row.modified);
+        let weak = cx.entity().downgrade();
+        let hint = SharedString::from(self.t("settings.shortcuts_hint"));
+        let reset_all = SharedString::from(self.t("settings.shortcuts_reset_all"));
+
+        let header = {
+            let weak = weak.clone();
+            SettingItem::render(move |_, _, cx| {
+                let weak = weak.clone();
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(hint.clone()),
+                    )
+                    .when(any_modified, |row| {
+                        row.child(
+                            Button::new("shortcuts-reset-all")
+                                .small()
+                                .label(reset_all.clone())
+                                .on_click(move |_, window, cx| {
+                                    weak.update(cx, |this, cx| {
+                                        this.stop_shortcut_recording(cx);
+                                        this.change_settings(window, cx, |s| s.shortcuts.clear());
+                                    })
+                                    .ok();
+                                }),
+                        )
+                    })
+            })
+        };
+
+        let list = SettingItem::render(move |_, _, cx| {
+            let theme = cx.theme();
+            let (muted, border, primary, warning, hover) = (
+                theme.muted_foreground,
+                theme.border,
+                theme.primary,
+                theme.warning,
+                theme.muted,
+            );
+            v_flex()
+                .w_full()
+                .gap_1()
+                .children(rows.iter().enumerate().map(|(index, row)| {
+                    let id = row.id;
+                    let record = weak.clone();
+                    let reset = weak.clone();
+                    let keys = if row.recording {
+                        div()
+                            .text_sm()
+                            .text_color(primary)
+                            .child(row.recording_hint.clone())
+                            .into_any_element()
+                    } else {
+                        match &row.keys {
+                            Some(keys) => Kbd::label(keys.clone()).into_any_element(),
+                            None => div().text_color(muted).child("—").into_any_element(),
+                        }
+                    };
+                    let change_hint = row.change_hint.clone();
+                    let reset_hint = row.reset_hint.clone();
+
+                    h_flex()
+                        .w_full()
+                        .min_h(px(32.))
+                        .gap_2()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(h_flex().gap_2().child(row.label.clone()).when(
+                                    row.modified,
+                                    |label| {
+                                        label.child(
+                                            div()
+                                                .px_1p5()
+                                                .rounded(px(4.))
+                                                .bg(primary.opacity(0.12))
+                                                .text_xs()
+                                                .text_color(primary)
+                                                .child(row.modified_label.clone()),
+                                        )
+                                    },
+                                ))
+                                .children(row.conflict.clone().map(|conflict| {
+                                    div().text_xs().text_color(warning).child(conflict)
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id(("shortcut-keys", index))
+                                .min_w(px(140.))
+                                .h(px(28.))
+                                .px_2()
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(if row.recording { primary } else { border })
+                                .cursor_pointer()
+                                .hover(move |style| style.bg(hover))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(change_hint.clone())
+                                        .build(window, cx)
+                                })
+                                .on_click(move |_, window, cx| {
+                                    record
+                                        .update(cx, |this, cx| {
+                                            this.toggle_shortcut_recording(id, window, cx)
+                                        })
+                                        .ok();
+                                })
+                                .child(keys),
+                        )
+                        .child(if row.modified {
+                            Button::new(("shortcut-reset", index))
+                                .icon(Icon::new(gpui_kit::assets::IconName::RotateCcw))
+                                .ghost()
+                                .xsmall()
+                                .tooltip(reset_hint)
+                                .on_click(move |_, window, cx| {
+                                    reset
+                                        .update(cx, |this, cx| {
+                                            this.stop_shortcut_recording(cx);
+                                            this.change_settings(window, cx, |s| {
+                                                s.shortcuts.remove(id);
+                                            });
+                                        })
+                                        .ok();
+                                })
+                                .into_any_element()
+                        } else {
+                            div().size(px(22.)).flex_none().into_any_element()
+                        })
+                }))
+        });
+
+        SettingPage::new(SharedString::from(self.t("settings.page_shortcuts")))
+            .icon(Icon::new(gpui_kit::assets::IconName::Keyboard))
+            .resettable(false)
+            .group(SettingGroup::new().item(header).item(list))
+    }
+
+    /// 快捷键页每行要显示的内容，渲染前先算好。
+    pub(super) fn shortcut_rows(&self, cx: &mut Context<Self>) -> Vec<ShortcutRow> {
+        let current: Vec<Vec<String>> = keymap::COMMANDS
+            .iter()
+            .map(|command| shortcut_labels(command.action().as_ref(), cx))
+            .collect();
+        let none = self.t("settings.shortcuts_none");
+
+        keymap::COMMANDS
+            .iter()
+            .enumerate()
+            .map(|(index, command)| {
+                let conflict = current[index].iter().find_map(|label| {
+                    let other = current
+                        .iter()
+                        .enumerate()
+                        .find(|(other, labels)| *other != index && labels.contains(label))?;
+                    let name = self.t(keymap::COMMANDS[other.0].label_key);
+                    Some(SharedString::from(notelet_core::i18n::t_args(
+                        self.locale,
+                        "settings.shortcuts_conflict",
+                        &[("command", name)],
+                    )))
+                });
+                let default = keymap::default_text(command, cx).unwrap_or_else(|| none.clone());
+                ShortcutRow {
+                    id: command.id,
+                    label: self.t(command.label_key).into(),
+                    keys: (!current[index].is_empty())
+                        .then(|| SharedString::from(current[index].join(" / "))),
+                    modified: self.settings.shortcuts.contains_key(command.id),
+                    recording: self.shortcut_recording == Some(command.id),
+                    conflict,
+                    modified_label: self.t("settings.shortcuts_modified").into(),
+                    recording_hint: self.t("settings.shortcuts_recording").into(),
+                    change_hint: self.t("settings.shortcuts_change").into(),
+                    reset_hint: notelet_core::i18n::t_args(
+                        self.locale,
+                        "settings.shortcuts_reset",
+                        &[("keys", default)],
+                    )
+                    .into(),
+                }
+            })
+            .collect()
+    }
+
+    /// 开始或取消录制某个命令的快捷键。录制时拦下所有按键，不让它们触发已有的快捷键。
+    pub(super) fn toggle_shortcut_recording(
+        &mut self,
+        id: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shortcut_recording == Some(id) {
+            self.stop_shortcut_recording(cx);
+            return;
+        }
+
+        self.shortcut_recording = Some(id);
+        let weak = cx.entity().downgrade();
+        self.shortcut_recorder = Some(cx.intercept_keystrokes(move |event, window, cx| {
+            let handled = weak
+                .update(cx, |this, cx| {
+                    this.on_recorded_keystroke(&event.keystroke, window, cx)
+                })
+                .unwrap_or(false);
+            if handled {
+                cx.stop_propagation();
+            }
+        }));
+        // 焦点放在设置页上，按键不会落进别的输入框。
+        self.settings_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn stop_shortcut_recording(&mut self, cx: &mut Context<Self>) {
+        let recording = self.shortcut_recording.take();
+        let recorder = self.shortcut_recorder.take();
+        if recording.is_some() || recorder.is_some() {
+            cx.notify();
+        }
+    }
+
+    /// 录制中收到一个按键。返回是否拦下它。
+    fn on_recorded_keystroke(
+        &mut self,
+        keystroke: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(id) = self.shortcut_recording else {
+            return false;
+        };
+        if !self.settings_open {
+            self.stop_shortcut_recording(cx);
+            return false;
+        }
+        // 单独按下的修饰键也拦下，免得单按 Alt 展开菜单栏。
+        if keystroke.is_modifier_key() {
+            return true;
+        }
+        if keystroke.key == "escape" && keystroke.modifiers == Modifiers::none() {
+            self.stop_shortcut_recording(cx);
+            return true;
+        }
+        if !keymap::acceptable(keystroke) {
+            let message = self.t("status.shortcut_needs_modifier");
+            self.set_status(message, cx);
+            return true;
+        }
+
+        let keys = keymap::keystroke_setting(keystroke, cx);
+        self.stop_shortcut_recording(cx);
+        let Some(command) = keymap::command(id) else {
+            return true;
+        };
+        // 录成和默认一样的，就当恢复默认，不在设置里留一条。
+        let same_as_default = keymap::is_default(command, &keys, cx);
+        self.change_settings(window, cx, move |s| {
+            if same_as_default {
+                s.shortcuts.remove(id);
+            } else {
+                s.shortcuts.insert(id.to_string(), keys);
+            }
+        });
+        true
     }
 }
 
-/// 命令的快捷键文字，如 `Ctrl+Shift+P / F1`；没有绑定时为 `None`。
-///
-/// 直接查键位表，不按焦点查：编辑器的快捷键绑在编辑器的键位上下文里，设置页打开时编辑器不在界面上，
-/// 按焦点去查会查不到。多个绑定按注册顺序列出，去掉重复的。
-pub(super) fn shortcut_text(action: &dyn Action, cx: &App) -> Option<String> {
+/// 快捷键页一行的内容。
+pub(super) struct ShortcutRow {
+    pub(super) id: &'static str,
+    label: SharedString,
+    /// 现在的快捷键文字；没有绑定时为 `None`。
+    keys: Option<SharedString>,
+    modified: bool,
+    recording: bool,
+    /// 和别的命令用了同一个快捷键时的提示。
+    pub(super) conflict: Option<SharedString>,
+    modified_label: SharedString,
+    recording_hint: SharedString,
+    change_hint: SharedString,
+    reset_hint: SharedString,
+}
+
+/// 命令现在的每个快捷键的文字，按注册顺序，去掉重复的。
+fn shortcut_labels(action: &dyn Action, cx: &App) -> Vec<String> {
     let mut labels: Vec<String> = Vec::new();
     for binding in cx.key_bindings().borrow().bindings_for_action(action) {
         let label = binding_label(binding);
@@ -626,5 +854,13 @@ pub(super) fn shortcut_text(action: &dyn Action, cx: &App) -> Option<String> {
             labels.push(label);
         }
     }
+    labels
+}
+/// 命令的快捷键文字，如 `Ctrl+Shift+P / F1`；没有绑定时为 `None`。
+///
+/// 直接查键位表，不按焦点查：编辑器的快捷键绑在编辑器的键位上下文里，设置页打开时编辑器不在界面上，
+/// 按焦点去查会查不到。多个绑定按注册顺序列出，去掉重复的。
+pub(super) fn shortcut_text(action: &dyn Action, cx: &App) -> Option<String> {
+    let labels = shortcut_labels(action, cx);
     (!labels.is_empty()).then(|| labels.join(" / "))
 }

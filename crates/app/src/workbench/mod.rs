@@ -166,6 +166,10 @@ pub struct Workbench {
     alt_ignored_until: Option<std::time::Instant>,
     /// 正在显示设置页；显示时代替编辑器。
     settings_open: bool,
+    /// 设置页正在录制这个命令的新快捷键。
+    shortcut_recording: Option<&'static str>,
+    /// 录制时拦截按键，在快捷键生效之前拿到它；不录制时不存在。
+    shortcut_recorder: Option<Subscription>,
     /// 标签条上有设置标签。切到别的标签后它还留着，点它回到设置页；关掉它才消失。不进会话。
     settings_tab: bool,
     /// 设置页的焦点，聚焦后 `Esc` 才能关闭设置页。
@@ -226,6 +230,8 @@ impl Workbench {
             alt_ignored_until: None,
             settings_open: false,
             settings_tab: false,
+            shortcut_recording: None,
+            shortcut_recorder: None,
             settings_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
             font_names: None,
@@ -601,6 +607,7 @@ impl Workbench {
             self.note_tab_switch();
         }
         self.settings_open = false;
+        self.stop_shortcut_recording(cx);
         self.session.active = Some(id);
         if let Some(index) = self.session.tabs.iter().position(|tab| tab.id == id) {
             self.tab_scroll.scroll_to_item(index);
@@ -1245,6 +1252,20 @@ impl Workbench {
         }
         if self.settings.close_action != before.close_action {
             self.sync_tray(window, cx);
+        }
+        if self.settings.shortcuts != before.shortcuts {
+            let invalid = crate::keymap::install(&self.settings, cx);
+            // 菜单和工具栏提示里的快捷键文字跟着变。
+            self.refresh_menus(cx);
+            if !invalid.is_empty() {
+                let message = i18n::t_args(
+                    self.locale,
+                    "status.shortcut_invalid",
+                    &[("commands", invalid.join(", "))],
+                );
+                self.set_status(message, cx);
+            }
+            cx.notify();
         }
     }
 

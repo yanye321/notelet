@@ -1,5 +1,7 @@
 //! 设置模型。所有字段都有默认值，旧版本设置文件缺少字段时直接取默认值。
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// 主题。
@@ -69,6 +71,9 @@ pub struct Settings {
     pub tab_double_click: TabDoubleClick,
     /// 关闭标签切换、悬停等过渡动画。
     pub reduce_motion: bool,
+    /// 改过的快捷键：命令 id → 按键（gpui 写法，如 `ctrl-shift-n`；多个按键的序列用空格隔开）。
+    /// 空字符串表示不绑定。没列出的命令用默认快捷键。
+    pub shortcuts: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -92,6 +97,7 @@ impl Default for Settings {
             close_action: CloseAction::Ask,
             tab_double_click: TabDoubleClick::Rename,
             reduce_motion: false,
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -146,11 +152,13 @@ mod tests {
             theme: Theme::Dark,
             font_size: 13.5,
             persist_drafts: false,
+            shortcuts: [("new_tab".to_string(), "ctrl-n".to_string())].into(),
             ..Settings::default()
         };
 
         let json = settings.to_json().expect("serialize");
         assert_eq!(Settings::from_json(&json).expect("deserialize"), settings);
         assert!(json.contains("\"theme\":\"dark\""));
+        assert!(json.contains("\"shortcuts\":{\"new_tab\":\"ctrl-n\"}"));
     }
 }

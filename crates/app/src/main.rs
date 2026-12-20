@@ -11,6 +11,7 @@ extern crate gpui_kit as gpui;
 
 mod assets;
 mod bench;
+mod keymap;
 mod tray;
 mod window_ops;
 mod workbench;
@@ -22,9 +23,9 @@ use chrono::Utc;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, TitleBar};
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, IntoElement, KeyBinding, ParentElement as _, Render,
-    SharedString, Size, Styled as _, TaskExt as _, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, div, point, px,
+    App, AppContext as _, Bounds, Context, IntoElement, ParentElement as _, Render, SharedString,
+    Size, Styled as _, TaskExt as _, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
+    point, px,
 };
 use notelet_core::i18n;
 use notelet_core::instance;
@@ -34,11 +35,7 @@ use notelet_core::store::{DataDir, StoreError};
 
 use assets::AppAssets;
 use bench::Bench;
-use workbench::{
-    CloseTab, CommandPalette, CyclePreview, GoToLine, NewTab, NextTab, OpenFile, OpenSettings,
-    PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, Startup, ToggleMini, Workbench,
-    apply_settings,
-};
+use workbench::{OpenSettings, Startup, ToggleMini, Workbench, apply_settings};
 
 /// 数据目录，按优先级：环境变量 `NOTELET_DATA_DIR`；便携模式（程序目录下有 `portable`
 /// 文件或 `data` 目录）；平台默认位置；都拿不到时用临时目录。
@@ -73,56 +70,6 @@ fn install_crash_log(path: PathBuf) {
             eprintln!("writing {}: {error}", path.display());
         }
     }));
-}
-
-/// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
-#[cfg(target_os = "macos")]
-macro_rules! primary {
-    ($key:literal) => {
-        concat!("cmd-", $key)
-    };
-}
-#[cfg(not(target_os = "macos"))]
-macro_rules! primary {
-    ($key:literal) => {
-        concat!("ctrl-", $key)
-    };
-}
-
-/// 全局快捷键。
-fn key_bindings() -> Vec<KeyBinding> {
-    use notelet_shell::EDITOR_KEY_CONTEXT as EDITOR;
-    use notelet_shell::actions::{
-        CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
-        SelectNextOccurrence, ToggleLineComment,
-    };
-
-    vec![
-        KeyBinding::new(primary!("t"), NewTab, None),
-        KeyBinding::new(primary!("w"), CloseTab, None),
-        KeyBinding::new(primary!("shift-t"), ReopenClosedTab, None),
-        KeyBinding::new("ctrl-tab", NextTab, None),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
-        KeyBinding::new(primary!("o"), OpenFile, None),
-        KeyBinding::new(primary!("s"), SaveFile, None),
-        KeyBinding::new(primary!("shift-s"), SaveFileAs, None),
-        KeyBinding::new(primary!(","), OpenSettings, None),
-        KeyBinding::new(primary!("shift-p"), CommandPalette, None),
-        KeyBinding::new(primary!("shift-v"), CyclePreview, None),
-        KeyBinding::new("f1", CommandPalette, None),
-        // 与 VS Code 默认键位一致；macOS 上 VS Code 的「转到行」也是 Ctrl+G。
-        KeyBinding::new("ctrl-g", GoToLine, None),
-        KeyBinding::new(primary!("shift-m"), ToggleMini, None),
-        KeyBinding::new(primary!("/"), ToggleLineComment, Some(EDITOR)),
-        KeyBinding::new("alt-up", MoveLineUp, Some(EDITOR)),
-        KeyBinding::new("alt-down", MoveLineDown, Some(EDITOR)),
-        // gpui-kit 把这两个键绑成「在上方 / 下方添加光标」；VS Code 用 Ctrl+Alt+↑/↓ 加光标，编辑器也支持。
-        KeyBinding::new("shift-alt-up", CopyLineUp, Some(EDITOR)),
-        KeyBinding::new("shift-alt-down", CopyLineDown, Some(EDITOR)),
-        KeyBinding::new(primary!("shift-k"), DeleteLine, Some(EDITOR)),
-        KeyBinding::new(primary!("d"), SelectNextOccurrence, Some(EDITOR)),
-        KeyBinding::new(primary!("shift-l"), SelectAllOccurrences, Some(EDITOR)),
-    ]
 }
 
 /// 恢复上次的窗口大小与位置；没有记录位置时居中。
@@ -299,7 +246,16 @@ fn main() {
             // gpui-component 内置文案（剪切、复制、粘贴等）的语言代码用 `en` 而不是 `en-US`。
             gpui_kit::component::set_locale(if locale == "zh-CN" { "zh-CN" } else { "en" });
             apply_settings(&settings, None, cx);
-            cx.bind_keys(key_bindings());
+            let invalid_shortcuts = keymap::install(&settings, cx);
+            let status = status.or_else(|| {
+                (!invalid_shortcuts.is_empty()).then(|| {
+                    i18n::t_args(
+                        locale,
+                        "status.shortcut_invalid",
+                        &[("commands", invalid_shortcuts.join(", "))],
+                    )
+                })
+            });
 
             // 关掉最后一个窗口即退出。TODO(macOS)：macOS 习惯关窗不退出，M4 处理。
             cx.on_window_closed(|cx, _| {
