@@ -76,13 +76,15 @@ mod windows_tray {
     use futures::channel::mpsc::UnboundedSender;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
     use windows::Win32::UI::Shell::{
         NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-        GetCursorPos, IDI_APPLICATION, IsIconic, IsWindowVisible, LoadIconW, MF_SEPARATOR,
-        MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE,
+        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
+        DestroyWindow, GetCursorPos, HICON, IDI_APPLICATION, IMAGE_ICON, IsIconic, IsWindowVisible,
+        LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MF_SEPARATOR, MF_STRING, PostMessageW,
+        RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_RESTORE,
         SW_SHOW, SetForegroundWindow, ShowWindowAsync, TPM_RETURNCMD, TPM_RIGHTBUTTON,
         TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
         WS_OVERLAPPED,
@@ -94,6 +96,8 @@ mod windows_tray {
     /// 托盘图标的回调消息。
     const WM_TRAY: u32 = WM_APP + 1;
     const TRAY_ID: u32 = 1;
+    /// 托盘图标在 exe 资源里的 ID，与 `build.rs` 写入的一致。
+    const TRAY_ICON_RESOURCE: u16 = 2;
     const MENU_SHOW: usize = 1;
     const MENU_NEW_TAB: usize = 2;
     const MENU_QUIT: usize = 3;
@@ -102,6 +106,8 @@ mod windows_tray {
         hwnd: HWND,
         labels: TrayLabels,
         sender: UnboundedSender<TrayCommand>,
+        /// 从资源加载的托盘图标；加载失败时为 `None`，退回系统默认图标。
+        icon: Option<HICON>,
         /// 资源管理器重启后广播的消息，收到时重新添加图标。
         taskbar_created: u32,
     }
@@ -145,11 +151,13 @@ mod windows_tray {
                     None,
                 )?;
                 let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
+                let icon = load_tray_icon();
                 STATE.with_borrow_mut(|state| {
                     *state = Some(State {
                         hwnd,
                         labels,
                         sender,
+                        icon,
                         taskbar_created,
                     });
                 });
@@ -174,6 +182,34 @@ mod windows_tray {
                 };
                 let _ = Shell_NotifyIconW(NIM_DELETE, &data);
                 let _ = DestroyWindow(state.hwnd);
+                if let Some(icon) = state.icon {
+                    let _ = DestroyIcon(icon);
+                }
+            }
+        }
+    }
+
+    /// 按系统 DPI 取小图标尺寸，从 exe 资源加载托盘图标；ICO 里有 16–48 各档，系统挑最接近的一帧。
+    fn load_tray_icon() -> Option<HICON> {
+        // SAFETY：从本进程模块加载图标资源，返回的句柄由 `State` 持有，drop 时销毁。
+        unsafe {
+            let dpi = GetDpiForSystem();
+            let width = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+            let height = GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+            let instance = GetModuleHandleW(None).ok()?;
+            match LoadImageW(
+                Some(instance.into()),
+                PCWSTR(TRAY_ICON_RESOURCE as usize as *const u16),
+                IMAGE_ICON,
+                width,
+                height,
+                LR_DEFAULTCOLOR,
+            ) {
+                Ok(handle) => Some(HICON(handle.0)),
+                Err(error) => {
+                    log::warn!("loading tray icon resource: {error}");
+                    None
+                }
             }
         }
     }
@@ -192,11 +228,11 @@ mod windows_tray {
                 uCallbackMessage: WM_TRAY,
                 ..Default::default()
             };
-            // TODO：logo 定稿后换成应用图标，现在用系统默认的应用图标。
-            // SAFETY：加载系统自带的共享图标。
-            if let Ok(icon) = unsafe { LoadIconW(None, IDI_APPLICATION) } {
-                data.hIcon = icon;
-            }
+            // SAFETY：资源图标由 `State` 持有；加载失败时退回系统自带的共享图标。
+            data.hIcon = match state.icon {
+                Some(icon) => icon,
+                None => unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default(),
+            };
             let tip: Vec<u16> = state.labels.tooltip.encode_utf16().collect();
             let len = tip.len().min(data.szTip.len() - 1);
             data.szTip[..len].copy_from_slice(&tip[..len]);

@@ -60,9 +60,12 @@ uuid = { version = "1", features = ["v4", "serde"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# 构建期把图标编进 Windows exe 的资源（调用 Windows SDK 的 rc.exe）。
+embed-resource = "3"
 
 [workspace.lints.rust]
 unexpected_cfgs = "deny"

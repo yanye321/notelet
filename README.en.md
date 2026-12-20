@@ -1,6 +1,6 @@
 # Notelet
 
-**A scratchpad for developers and operators.** Paste, process, glance, close. No workspace, no file tree.
+**A snippet stash for developers and operators.** A place for text you look at and tweak every day: paste, process, glance, close. No workspace, no file tree.
 
 [简体中文](./README.md) | English
 
@@ -15,7 +15,11 @@
 
 ## Why
 
-Comparing an edited config against the original, pulling together a few log snippets, pretty-printing a JSON response, drafting a prompt for an AI chat — these take seconds. They should not require opening a "project", let alone an editor that parks hundreds of megabytes in memory.
+Config snippets, SQL statements, URLs and script fragments, temporary AI chat content: you come back to this kind of text and edit it again over the next few days, but it is not important enough for your knowledge base. It should not require opening a "project", let alone an editor that parks hundreds of megabytes in memory.
+
+**What goes in**: config snippets (JSON, YAML, etc.), SQL command-line statements, URL / script fragments, temporary AI chat content.
+
+**Lifecycle**: once a snippet is stable, move it to your knowledge base; once it is obsolete, delete it. Notelet only covers the stash in between.
 
 Notelet's goal fits in one sentence: **opens without waiting, closes without regret, and stays out of the way when left open.**
 
@@ -29,7 +33,7 @@ Notelet's goal fits in one sentence: **opens without waiting, closes without reg
 | --- | --- |
 | Multi-tab drafts | A tab is a draft, not a file; fully restored after restart |
 | Text toolbox | JSON formatting, text diff, URL / Base64, timestamps, dedupe and sort... The selection is kept after each step so operations can be chained |
-| Editing core | Highlighting for common languages, multi-cursor, column selection, regex find and replace; VS Code key bindings |
+| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, INI, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection, regex find and replace; VS Code key bindings |
 | Markdown preview | Split or toggle preview, rendered natively, no WebView |
 | Lightweight | A single native program: no WebView, no bundled runtime |
 
