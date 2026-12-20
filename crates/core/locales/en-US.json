@@ -150,6 +150,14 @@
   "tray": {
     "show": "Show Notelet"
   },
+  "close": {
+    "title": "Close Notelet",
+    "message": "Quit Notelet or hide it to the tray? Your drafts are saved either way.",
+    "remember": "Remember my choice and don't ask again (change it in Settings)",
+    "ask": "Ask Every Time",
+    "tray": "Hide to Tray",
+    "quit": "Quit"
+  },
   "dialog": {
     "ok": "OK",
     "cancel": "Cancel"
@@ -225,8 +233,8 @@
     "persist_drafts": "Save Drafts",
     "persist_drafts_hint": "When off, drafts stay in memory and are discarded on exit; useful for sensitive content",
     "autosave_ms": "Autosave Delay (ms)",
-    "close_to_tray": "Close to Tray",
-    "close_to_tray_hint": "Keeps an icon in the notification area; closing the window hides it there instead of quitting, and clicking the icon brings it back. Quit from the tray menu or File → Quit",
+    "close_action": "When Closing the Window",
+    "close_action_hint": "With Hide to Tray an icon stays in the notification area; click it to bring the window back. Quit from the tray menu or File → Quit",
     "tab_double_click": "Double-Click a Tab",
     "closed_draft_days": "Keep Closed Drafts (days)",
     "closed_draft_days_hint": "Closed tabs stay in Recently Closed for this many days and can be reopened any time; after that their draft files are deleted. 0 keeps them forever. Open tabs are never affected",

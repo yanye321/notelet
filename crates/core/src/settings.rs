@@ -13,6 +13,18 @@ pub enum Theme {
     Dark,
 }
 
+/// 关闭窗口时的动作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseAction {
+    /// 弹窗询问，可勾选「记住选择」改成下面两种之一。
+    #[default]
+    Ask,
+    /// 隐藏到托盘，从托盘菜单或「文件 → 退出」退出。
+    Tray,
+    Quit,
+}
+
 /// 双击标签的动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,8 +63,8 @@ pub struct Settings {
     pub show_menu_bar: bool,
     /// 底部状态栏。
     pub show_status_bar: bool,
-    /// 关闭窗口时隐藏到托盘而不退出，从托盘菜单退出。打开后托盘图标常驻。
-    pub close_to_tray: bool,
+    /// 关闭窗口时做什么：每次询问、隐藏到托盘或直接退出。
+    pub close_action: CloseAction,
     /// 双击标签做什么。
     pub tab_double_click: TabDoubleClick,
 }
@@ -75,7 +87,7 @@ impl Default for Settings {
             show_toolbar: false,
             show_menu_bar: false,
             show_status_bar: true,
-            close_to_tray: false,
+            close_action: CloseAction::Ask,
             tab_double_click: TabDoubleClick::Rename,
         }
     }

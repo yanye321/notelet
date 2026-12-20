@@ -5,6 +5,7 @@
 //! 外框见 [`chrome`]，菜单见 [`menus`]，命令面板见 [`palette`]，两标签对比见 [`compare`]。
 
 mod chrome;
+mod closing;
 mod compare;
 #[cfg(test)]
 mod flow_tests;
@@ -35,7 +36,7 @@ use notelet_core::instance;
 use notelet_core::large;
 use notelet_core::session::TabId;
 use notelet_core::session::{CaretState, PreviewMode, Session, Tab, TabKind, TabLabel};
-use notelet_core::settings::{Settings, Theme as ThemeSetting};
+use notelet_core::settings::{CloseAction, Settings, Theme as ThemeSetting};
 use notelet_core::store::DataDir;
 use notelet_core::textops::{
     OpCategory, OpInput, OpOutput, OpParams, OpScope, ReportItem, SystemEnv, TextLocation, TextOp,
@@ -181,6 +182,8 @@ pub struct Workbench {
     tray: Option<crate::tray::Tray>,
     /// 最近打开的对话框（重命名、转到行）里输入框的焦点；它有焦点时 [`Self::focus_content`] 不抢。
     dialog_focus: Option<FocusHandle>,
+    /// 关闭询问框里「记住选择」的勾选状态。
+    close_remember: bool,
 }
 
 impl Workbench {
@@ -220,6 +223,7 @@ impl Workbench {
             tab_scroll: gpui_kit::ScrollHandle::new(),
             tray: None,
             dialog_focus: None,
+            close_remember: false,
         };
         this.sync_tray(window, cx);
 
@@ -778,12 +782,17 @@ impl Workbench {
         .detach();
     }
 
-    /// 按设置显示或移除托盘图标，并处理托盘发来的命令。
+    /// 「关闭窗口时」设为隐藏到托盘时托盘图标常驻；设为直接退出时移除。设为询问时只在选了托盘后才建。
     fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.settings.close_to_tray {
-            self.tray = None;
-            return;
+        match self.settings.close_action {
+            CloseAction::Tray => self.ensure_tray(window, cx),
+            CloseAction::Quit => self.tray = None,
+            CloseAction::Ask => {}
         }
+    }
+
+    /// 托盘图标不在时建一个，并处理托盘发来的命令。
+    fn ensure_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tray.is_some() {
             return;
         }
@@ -799,13 +808,13 @@ impl Workbench {
         // 托盘图标移除时发送端随之释放，这个任务也就结束了。
         cx.spawn_in(window, async move |this, cx| {
             while let Some(command) = commands.next().await {
-                let result = this.update_in(cx, |this, window, cx| {
-                    crate::tray::show_window(window);
-                    match command {
-                        crate::tray::TrayCommand::Show => {}
-                        crate::tray::TrayCommand::NewTab => this.new_draft(None, window, cx),
-                        crate::tray::TrayCommand::Quit => this.on_quit(&Quit, window, cx),
+                let result = this.update_in(cx, |this, window, cx| match command {
+                    crate::tray::TrayCommand::Show => crate::tray::show_window(window),
+                    crate::tray::TrayCommand::NewTab => {
+                        crate::tray::show_window(window);
+                        this.new_draft(None, window, cx);
                     }
+                    crate::tray::TrayCommand::Quit => this.on_quit(&Quit, window, cx),
                 });
                 if result.is_err() {
                     return;
@@ -815,15 +824,6 @@ impl Workbench {
         .detach();
     }
 
-    /// 用户关闭窗口时调用，返回是否真的关闭。先把草稿写盘；「关闭到托盘」打开时隐藏窗口、不退出。
-    pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.flush_now(window, cx);
-        if self.settings.close_to_tray && self.tray.is_some() {
-            crate::tray::hide_window(window);
-            return false;
-        }
-        true
-    }
     /// 处理再次启动的进程发来的请求：把窗口带到前台，打开它带来的文件。
     pub fn listen_for_instances(
         &mut self,
@@ -1184,7 +1184,7 @@ impl Workbench {
         if self.settings.closed_draft_days != before.closed_draft_days {
             self.purge_closed(cx);
         }
-        if self.settings.close_to_tray != before.close_to_tray {
+        if self.settings.close_action != before.close_action {
             self.sync_tray(window, cx);
         }
     }

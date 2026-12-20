@@ -15,7 +15,7 @@ use gpui_kit::{
     Action, AnyWindowHandle, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
-use notelet_core::settings::{Settings, TabDoubleClick, Theme as ThemeSetting};
+use notelet_core::settings::{CloseAction, Settings, TabDoubleClick, Theme as ThemeSetting};
 use notelet_shell::actions::{
     CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, Redo, Replace, Search,
     SelectAllOccurrences, SelectNextOccurrence, ToggleLineComment, Undo,
@@ -245,6 +245,37 @@ impl Workbench {
             )
             .default_value(SharedString::from("rename")),
         );
+        let close_value: SharedString = match s.close_action {
+            CloseAction::Ask => "ask",
+            CloseAction::Tray => "tray",
+            CloseAction::Quit => "quit",
+        }
+        .into();
+        let close_action = SettingItem::new(
+            t("settings.close_action"),
+            SettingField::dropdown(
+                vec![
+                    ("ask".into(), t("close.ask")),
+                    ("tray".into(), t("close.tray")),
+                    ("quit".into(), t("close.quit")),
+                ],
+                move |_| close_value.clone(),
+                setter(
+                    entity.clone(),
+                    handle,
+                    |this, value: SharedString, window, cx| {
+                        let action = match value.as_ref() {
+                            "tray" => CloseAction::Tray,
+                            "quit" => CloseAction::Quit,
+                            _ => CloseAction::Ask,
+                        };
+                        this.change_settings(window, cx, |s| s.close_action = action);
+                    },
+                ),
+            )
+            .default_value(SharedString::from("ask")),
+        )
+        .description(t("settings.close_action_hint"));
         let fonts = self.font_names.clone().unwrap_or_default();
         let font_options = |current: &str, default_label: SharedString| {
             let mut options: Vec<(SharedString, SharedString)> = vec![("".into(), default_label)];
@@ -361,19 +392,9 @@ impl Workbench {
                             this.change_settings(window, cx, |s| s.show_status_bar = value);
                         },
                     ))
-                    // TODO(macOS)：托盘（菜单栏图标）还没实现，macOS 上不显示这一项。
                     .item(tab_double_click)
-                    .items(cfg!(target_os = "windows").then(|| {
-                        switch(
-                            "settings.close_to_tray",
-                            s.close_to_tray,
-                            defaults.close_to_tray,
-                            |this, value, window, cx| {
-                                this.change_settings(window, cx, |s| s.close_to_tray = value);
-                            },
-                        )
-                        .description(t("settings.close_to_tray_hint"))
-                    })),
+                    // TODO(macOS)：托盘（菜单栏图标）还没实现，macOS 上关闭窗口总是退出，不显示这一项。
+                    .items(cfg!(target_os = "windows").then_some(close_action)),
             );
 
         let editor = SettingPage::new(t("settings.page_editor"))

@@ -774,3 +774,52 @@ fn draft_tabs_have_a_path_for_copy_and_reveal(cx: &mut TestAppContext) {
     });
     assert_eq!(view.read_with(cx, |view, _| view.tab_path(&tab)), None);
 }
+
+#[gpui_kit::test]
+fn closing_the_window_asks_and_can_remember_the_choice(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    use notelet_core::settings::CloseAction;
+
+    let (fixture, view, cx) = open(cx);
+    type_text(&view, "keep me", cx);
+    let closes = cx.update(|window, cx| view.update(cx, |view, cx| view.should_close(window, cx)));
+    cx.run_until_parked();
+    if !cfg!(target_os = "windows") {
+        assert!(closes);
+        return;
+    }
+
+    // 默认询问：不关窗口，弹出询问框；草稿已经写盘。
+    assert!(!closes);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    let tab = view.read_with(cx, |view, _| view.session.tabs[0].clone());
+    assert_eq!(
+        fixture.data.read_draft(&tab).expect("read").as_deref(),
+        Some("keep me")
+    );
+
+    // 勾选「记住选择」后选托盘：写进设置，以后直接隐藏到托盘。
+    view.update(cx, |view, _| view.close_remember = true);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.finish_close(CloseAction::Tray, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        view.read_with(cx, |view, _| view.settings.close_action),
+        CloseAction::Tray
+    );
+    assert_eq!(
+        fixture.data.load_settings().expect("settings").close_action,
+        CloseAction::Tray
+    );
+
+    let closes = cx.update(|window, cx| view.update(cx, |view, cx| view.should_close(window, cx)));
+    assert!(!closes);
+    assert!(
+        !cx.update(|window, cx| window.has_active_dialog(cx)),
+        "不再询问"
+    );
+}
