@@ -393,6 +393,17 @@ impl Workbench {
                         },
                     ))
                     .item(tab_double_click)
+                    .item(
+                        switch(
+                            "settings.reduce_motion",
+                            s.reduce_motion,
+                            defaults.reduce_motion,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.reduce_motion = value);
+                            },
+                        )
+                        .description(t("settings.reduce_motion_hint")),
+                    )
                     // TODO(macOS)：托盘（菜单栏图标）还没实现，macOS 上关闭窗口总是退出，不显示这一项。
                     .items(cfg!(target_os = "windows").then_some(close_action)),
             );

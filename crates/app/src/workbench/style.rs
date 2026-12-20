@@ -1,6 +1,6 @@
 //! 界面的尺寸与配色。
 //!
-//! 外框（标题栏、状态栏）用浅灰的「底板」色，编辑区、工具栏和活动标签用白色的「纸面」色，活动标签
+//! 外框（标题栏）用浅灰的「底板」色，编辑区、工具栏和活动标签用白色的「纸面」色，活动标签
 //! 与下方的纸面连成一片（类似浏览器），靠底板与纸面的色差区分层次，少用分隔线。
 //! 配色在 gpui-kit 主题切换亮 / 暗之后覆盖到主题上，组件（编辑器、按钮、下拉框）跟着用同一套颜色。
 
@@ -16,9 +16,14 @@ pub(super) const TAB_MIN_WIDTH: f32 = 96.;
 pub(super) const TAB_MAX_WIDTH: f32 = 200.;
 /// 活动标签两侧向外翻的小圆角，让标签和纸面平滑相接。
 pub(super) const TAB_FLARE: f32 = 6.;
-/// 工具栏、状态栏高度。
+/// 工具栏高度。
 pub(super) const TOOLBAR_HEIGHT: f32 = 40.;
-pub(super) const STATUS_BAR_HEIGHT: f32 = 28.;
+/// 浮在编辑区角落的状态信息：离边缘的距离、高度、圆角。
+pub(super) const FLOAT_INSET: f32 = 12.;
+pub(super) const FLOAT_HEIGHT: f32 = 28.;
+pub(super) const FLOAT_RADIUS: f32 = 8.;
+/// 编辑器右侧滚动条大约占的宽度，右下角的浮层让开它。
+pub(super) const SCROLLBAR_ALLOWANCE: f32 = 12.;
 /// 工具栏按钮的尺寸与图标大小。
 pub(super) const TOOL_BUTTON_WIDTH: f32 = 32.;
 pub(super) const TOOL_BUTTON_HEIGHT: f32 = 28.;
@@ -60,8 +65,6 @@ pub(super) fn apply_palette(cx: &mut App) {
         theme.background = palette.surface;
         theme.title_bar = palette.chrome;
         theme.title_bar_border = palette.chrome;
-        theme.status_bar = palette.chrome;
-        theme.status_bar_border = palette.border;
         theme.tab_bar = palette.chrome;
         theme.tab_active = palette.surface;
         theme.border = palette.border;

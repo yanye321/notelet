@@ -10,6 +10,7 @@ mod compare;
 #[cfg(test)]
 mod flow_tests;
 mod menus;
+mod motion;
 mod palette;
 mod preview;
 mod settings_page;
@@ -185,6 +186,10 @@ pub struct Workbench {
     dialog_focus: Option<FocusHandle>,
     /// 关闭询问框里「记住选择」的勾选状态。
     close_remember: bool,
+    /// 到时清掉左下角消息的任务。
+    status_task: Option<Task<()>>,
+    /// 标签悬停与切换动画的状态。
+    tab_motion: motion::TabMotionState,
 }
 
 impl Workbench {
@@ -225,7 +230,11 @@ impl Workbench {
             tray: None,
             dialog_focus: None,
             close_remember: false,
+            status_task: None,
+            tab_motion: motion::TabMotionState::default(),
         };
+        let status = this.status.clone();
+        this.set_status(status, cx);
         this.sync_tray(window, cx);
 
         this.refresh_menus(cx);
@@ -247,8 +256,19 @@ impl Workbench {
         i18n::t_args(self.locale, key, &[("path", path.display().to_string())])
     }
 
+    /// 在左下角显示一条消息，[`STATUS_DURATION`] 后自动消失。
     fn set_status(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.status = text.into();
+        self.status_task = (!self.status.is_empty()).then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(STATUS_DURATION).await;
+                this.update(cx, |this, cx| {
+                    this.status = SharedString::default();
+                    cx.notify();
+                })
+                .ok();
+            })
+        });
         cx.notify();
     }
 
@@ -557,6 +577,9 @@ impl Workbench {
         self.capture_view_state(cx);
         self.compare = None;
         self.settings_open = false;
+        if self.session.active != Some(id) {
+            self.note_tab_switch();
+        }
         self.session.active = Some(id);
         if let Some(index) = self.session.tabs.iter().position(|tab| tab.id == id) {
             self.tab_scroll.scroll_to_item(index);
@@ -564,11 +587,12 @@ impl Workbench {
         self.ensure_editor(id, None, window, cx);
         self.sync_preview(cx);
         self.focus_content(window, cx);
-        self.status = if self.large.contains(&id) {
+        let status: SharedString = if self.large.contains(&id) {
             self.t("status.large_file").into()
         } else {
             SharedString::default()
         };
+        self.set_status(status, cx);
         self.schedule_save(cx);
         cx.notify();
     }
@@ -1293,10 +1317,7 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title_bar = self.render_title_bar(window, cx);
         let toolbar = self.settings.show_toolbar.then(|| self.render_toolbar(cx));
-        let status_bar = self
-            .settings
-            .show_status_bar
-            .then(|| self.render_status_bar(cx));
+        let status = self.render_status_overlay(cx);
         let body = if self.settings_open {
             div()
                 .size_full()
@@ -1353,8 +1374,14 @@ impl Render for Workbench {
             .on_drop(cx.listener(Self::on_drop_paths))
             .child(title_bar)
             .children(toolbar)
-            .child(div().flex_1().min_h_0().child(body))
-            .children(status_bar)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(body)
+                    .children(status),
+            )
     }
 }
 /// 把从 1 开始的行列（列按字符计）换算成 `text` 里的字节偏移；越界时停在行尾或文末。
@@ -1388,6 +1415,9 @@ fn write_all(data: &DataDir, texts: &[(TabId, String)], session: &Session) {
         log::warn!("writing session: {error}");
     }
 }
+
+/// 左下角消息显示多久。
+const STATUS_DURATION: Duration = Duration::from_secs(5);
 
 /// 光标闪烁：每 500 ms 切换一次，停止操作 10 秒后停闪、保持常亮，空闲时不再定时出帧。
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);

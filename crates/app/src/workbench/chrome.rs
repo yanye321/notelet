@@ -21,7 +21,7 @@ use gpui_kit::{
     Action, AnyElement, AppContext as _, ClipboardItem, Context, Focusable as _,
     InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, ModifiersChangedEvent,
     MouseButton, MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    Styled as _, Window, div, px, relative,
 };
 use notelet_core::editing;
 use notelet_core::fileio::LineEnding;
@@ -31,6 +31,7 @@ use notelet_core::settings::{TabDoubleClick, Theme as ThemeSetting};
 use notelet_shell::CursorInfo;
 
 use super::menus::fill_popup;
+use super::motion::TabBackground;
 use super::style;
 use super::{CommandPalette, CompareTabs, GoToLine, OpenFile, RunTextOp, SaveFile, Workbench};
 use notelet_shell::actions::{Redo, Replace, Search, Undo};
@@ -169,6 +170,7 @@ impl Workbench {
             .active
             .and_then(|id| self.session.tabs.iter().position(|tab| tab.id == id));
 
+        let motion = self.tab_motion();
         let tabs: Vec<AnyElement> = self
             .session
             .tabs
@@ -254,7 +256,8 @@ impl Workbench {
                     id,
                     title: title.clone(),
                 };
-                div()
+                let hover_entity = entity.clone();
+                let tab_element = div()
                     .id(("tab", index))
                     .group(group.clone())
                     .relative()
@@ -269,13 +272,19 @@ impl Workbench {
                     .pr(px(7.))
                     .rounded_t(px(style::TAB_RADIUS))
                     .text_size(px(13.))
-                    .when(active, |tab| tab.bg(surface).text_color(foreground))
+                    .when(active, |tab| tab.text_color(foreground))
                     .when(!active, |tab| {
                         tab.text_color(muted)
-                            .hover(move |style| style.bg(hover).text_color(foreground))
+                            .hover(move |style| style.text_color(foreground))
                     })
-                    .children(active.then(|| tab_flare(true, surface, chrome)))
-                    .children(active.then(|| tab_flare(false, surface, chrome)))
+                    // 背景单独一层，切换与悬停时淡入淡出；文字画在它上面。
+                    .child(motion.background(TabBackground {
+                        id,
+                        active,
+                        surface,
+                        chrome,
+                        hover,
+                    }))
                     .children(separator.then(|| {
                         div()
                             .absolute()
@@ -319,8 +328,11 @@ impl Workbench {
                     .on_drop(move |dragged: &DraggedTab, _, cx| {
                         drop_entity.update(cx, |this, cx| this.move_tab(dragged.id, index, cx));
                     })
-                    .context_menu(move |popup, _, _| menu.build(popup, &menu_entity))
-                    .into_any_element()
+                    .on_hover(move |hovered, _, cx| {
+                        hover_entity.update(cx, |this, cx| this.set_tab_hover(id, *hovered, cx));
+                    })
+                    .context_menu(move |popup, _, _| menu.build(popup, &menu_entity));
+                motion.enter(id, tab.created_at, tab_element)
             })
             .collect();
 
@@ -584,18 +596,60 @@ impl Workbench {
 
     // ----- 状态栏 -----
 
-    pub(super) fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let tab = self.session.active_tab().cloned();
-        let cursor = self.active_editor().map(|editor| editor.read(cx).cursor());
+    /// 状态信息浮在编辑区右下角：行列号（点开转到行）、Markdown 预览切换、语言、换行符、编码。
+    /// 消息（如「已保存」）浮在左下角，几秒后自动消失。设置页与对比视图里不显示右下角的控件。
+    pub(super) fn render_status_overlay(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut overlays = Vec::new();
+        let theme = cx.theme();
+        let (border, popover, muted) = (theme.border, theme.popover, theme.muted_foreground);
+        let pill = move || {
+            h_flex()
+                .absolute()
+                .bottom(px(style::FLOAT_INSET))
+                .h(px(style::FLOAT_HEIGHT))
+                .px_1()
+                .gap_0p5()
+                .rounded(px(style::FLOAT_RADIUS))
+                .border_1()
+                .border_color(border)
+                .bg(popover)
+                .shadow_sm()
+                .text_xs()
+                .text_color(muted)
+                .occlude()
+        };
 
-        let mut right: Vec<AnyElement> = Vec::new();
-        let text = |text: SharedString| div().flex_shrink_0().child(text).into_any_element();
-        if let Some(cursor) = cursor
-            && self.compare.is_none()
-            && !self.settings_open
+        if !self.status.is_empty() {
+            overlays.push(
+                pill()
+                    .left(px(style::FLOAT_INSET))
+                    .max_w(relative(0.6))
+                    .px_2()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(self.status.clone()),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        if !self.settings.show_status_bar || self.settings_open || self.compare.is_some() {
+            return overlays;
+        }
+        let Some(tab) = self.session.active_tab().cloned() else {
+            return overlays;
+        };
+
+        let mut items: Vec<AnyElement> = Vec::new();
+        if let Some(cursor) = self.active_editor().map(|editor| editor.read(cx).cursor())
+            && self.preview_mode() != PreviewMode::Preview
         {
             let entity = cx.entity();
-            right.push(
+            items.push(
                 Button::new("status-cursor")
                     .ghost()
                     .xsmall()
@@ -607,40 +661,27 @@ impl Workbench {
                     .into_any_element(),
             );
         }
-        if let Some(tab) = tab {
-            if let Some(switch) = self.render_preview_switch(cx) {
-                right.push(switch);
-            }
-            let language = if self.large.contains(&tab.id) {
-                "plain"
-            } else {
-                tab.language.as_str()
-            };
-            let label = self.t(&format!("language.{language}")).into();
-            right.push(self.render_language_button(label, cx).into_any_element());
-            right.push(self.render_line_ending_button(&tab, cx).into_any_element());
-            right.push(text("UTF-8".into()));
+        if let Some(switch) = self.render_preview_switch(cx) {
+            items.push(switch);
         }
+        let language = if self.large.contains(&tab.id) {
+            "plain"
+        } else {
+            tab.language.as_str()
+        };
+        let label = self.t(&format!("language.{language}")).into();
+        items.push(self.render_language_button(label, cx).into_any_element());
+        items.push(self.render_line_ending_button(&tab, cx).into_any_element());
+        items.push(div().px_1().child("UTF-8").into_any_element());
 
-        let theme = cx.theme();
-        h_flex()
-            .h(px(style::STATUS_BAR_HEIGHT))
-            .px_3()
-            .gap_3()
-            .text_xs()
-            .text_color(theme.muted_foreground)
-            .bg(theme.status_bar)
-            .border_t_1()
-            .border_color(theme.status_bar_border)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_x_hidden()
-                    .whitespace_nowrap()
-                    .child(self.status.clone()),
-            )
-            .children(right)
+        overlays.push(
+            pill()
+                // 让开编辑器右侧的滚动条。
+                .right(px(style::FLOAT_INSET + style::SCROLLBAR_ALLOWANCE))
+                .children(items)
+                .into_any_element(),
+        );
+        overlays
     }
     /// 状态栏里的换行符，点开选 LF / CRLF，保存时生效。
     fn render_line_ending_button(
@@ -968,7 +1009,11 @@ impl gpui_kit::Render for DraggedTab {
 }
 
 /// 活动标签底部一侧向外翻的圆角：外层是纸面色，里面一块圆角的底板色盖住，露出一道凹弧。
-fn tab_flare(left: bool, surface: gpui_kit::Hsla, chrome: gpui_kit::Hsla) -> impl IntoElement {
+pub(super) fn tab_flare(
+    left: bool,
+    surface: gpui_kit::Hsla,
+    chrome: gpui_kit::Hsla,
+) -> impl IntoElement {
     let size = px(style::TAB_FLARE);
     let corner = div().size_full().bg(chrome);
     let corner = if left {

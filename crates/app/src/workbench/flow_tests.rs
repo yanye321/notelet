@@ -823,3 +823,15 @@ fn closing_the_window_asks_and_can_remember_the_choice(cx: &mut TestAppContext) 
         "不再询问"
     );
 }
+
+#[gpui_kit::test]
+fn status_messages_disappear_after_a_while(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    view.update(cx, |view, cx| view.set_status("hello", cx));
+    assert_eq!(view.read_with(cx, |view, _| view.status.clone()), "hello");
+
+    cx.executor()
+        .advance_clock(super::STATUS_DURATION + std::time::Duration::from_millis(10));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.status.is_empty()));
+}

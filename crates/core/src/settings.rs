@@ -67,6 +67,8 @@ pub struct Settings {
     pub close_action: CloseAction,
     /// 双击标签做什么。
     pub tab_double_click: TabDoubleClick,
+    /// 关闭标签切换、悬停等过渡动画。
+    pub reduce_motion: bool,
 }
 
 impl Default for Settings {
@@ -89,6 +91,7 @@ impl Default for Settings {
             show_status_bar: true,
             close_action: CloseAction::Ask,
             tab_double_click: TabDoubleClick::Rename,
+            reduce_motion: false,
         }
     }
 }
