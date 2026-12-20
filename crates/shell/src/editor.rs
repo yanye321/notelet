@@ -704,7 +704,8 @@ fn cursor_info(state: &Entity<EditorState>, cx: &App) -> CursorInfo {
 }
 
 /// 菜单项后面显示的快捷键。Windows 的原生菜单把制表符之后的文字右对齐显示为快捷键。
-/// TODO(macOS)：NSMenu 用 keyEquivalent 显示快捷键，`NativeMenu` 尚不支持，暂不显示。
+/// TODO(macOS)：NSMenu 用 keyEquivalent 显示快捷键，gpui-kit 的 `NativeMenu` 没有这个接口，要改上游；
+/// 在那之前右键菜单里不显示（系统菜单栏里有）。
 fn menu_label(label: &str, action: &dyn Action, window: &Window) -> SharedString {
     if cfg!(target_os = "macos") {
         return label.to_string().into();
@@ -716,15 +717,33 @@ fn menu_label(label: &str, action: &dyn Action, window: &Window) -> SharedString
     format!("{label}\t{}", binding_label(&binding)).into()
 }
 
-/// 把一个快捷键写成 `Ctrl+Shift+P` 的形式，多段按键用空格隔开。
+/// 把一个快捷键写成 `Ctrl+Shift+P`（macOS 上 `⇧⌘P`）的形式，多段按键用空格隔开。
 pub fn binding_label(binding: &gpui_kit::KeyBinding) -> String {
     let keys: Vec<String> = binding.keystrokes().iter().map(keystroke_text).collect();
     keys.join(" ")
 }
 
-/// 把一个按键写成 `Ctrl+Shift+P` 的形式。
+/// 把一个按键写成 `Ctrl+Shift+P` 的形式；macOS 上按系统习惯写成 `⇧⌘P`：修饰键用符号、按 ⌃⌥⇧⌘ 排、不加分隔。
 fn keystroke_text(keystroke: &gpui_kit::KeybindingKeystroke) -> String {
     let modifiers = keystroke.modifiers();
+    let key = keystroke.key();
+
+    if cfg!(target_os = "macos") {
+        let mut text = String::new();
+        for (on, symbol) in [
+            (modifiers.control, '⌃'),
+            (modifiers.alt, '⌥'),
+            (modifiers.shift, '⇧'),
+            (modifiers.platform, '⌘'),
+        ] {
+            if on {
+                text.push(symbol);
+            }
+        }
+        text.push_str(&macos_key_text(key));
+        return text;
+    }
+
     let mut parts = Vec::new();
     if modifiers.control {
         parts.push("Ctrl".to_string());
@@ -736,24 +755,39 @@ fn keystroke_text(keystroke: &gpui_kit::KeybindingKeystroke) -> String {
         parts.push("Shift".to_string());
     }
     if modifiers.platform {
-        // TODO(macOS)：按 macOS 习惯用 ⌃⌥⇧⌘ 符号显示。
-        parts.push(
-            if cfg!(target_os = "macos") {
-                "Cmd"
-            } else {
-                "Win"
-            }
-            .to_string(),
-        );
+        parts.push("Win".to_string());
     }
-    let key = keystroke.key();
+    parts.push(capitalized(key));
+    parts.join("+")
+}
+
+/// macOS 菜单里的按键写法：方向键、回车等用符号，其余首字母大写。
+fn macos_key_text(key: &str) -> String {
+    let symbol = match key {
+        "up" => "↑",
+        "down" => "↓",
+        "left" => "←",
+        "right" => "→",
+        "enter" => "↩",
+        "tab" => "⇥",
+        "escape" => "⎋",
+        "backspace" => "⌫",
+        "delete" => "⌦",
+        "home" => "↖",
+        "end" => "↘",
+        "pageup" => "⇞",
+        "pagedown" => "⇟",
+        _ => return capitalized(key),
+    };
+    symbol.to_string()
+}
+
+fn capitalized(key: &str) -> String {
     let mut chars = key.chars();
-    let key = match chars.next() {
+    match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
-    };
-    parts.push(key);
-    parts.join("+")
+    }
 }
 
 impl Render for TextEditor {
@@ -829,6 +863,25 @@ mod tests {
         CopyLineDown, DeleteLine, EDITOR_KEY_CONTEXT, Edit, EditorOptions, MoveLineUp,
         SelectNextOccurrence, TextEditor, ToggleLineComment,
     };
+
+    #[test]
+    fn shortcuts_are_written_the_platform_way() {
+        let label = |keys: &'static str| {
+            super::binding_label(&gpui_kit::KeyBinding::new(keys, MoveLineUp, None))
+        };
+
+        if cfg!(target_os = "macos") {
+            assert_eq!(label("cmd-shift-p"), "⇧⌘P");
+            assert_eq!(label("ctrl-alt-up"), "⌃⌥↑");
+            assert_eq!(label("cmd-k cmd-s"), "⌘K ⌘S");
+            assert_eq!(label("f1"), "F1");
+        } else {
+            assert_eq!(label("ctrl-shift-p"), "Ctrl+Shift+P");
+            assert_eq!(label("ctrl-alt-up"), "Ctrl+Alt+Up");
+            assert_eq!(label("ctrl-k ctrl-s"), "Ctrl+K Ctrl+S");
+            assert_eq!(label("f1"), "F1");
+        }
+    }
 
     fn edit(range: std::ops::Range<usize>, text: &str) -> Edit {
         Edit {

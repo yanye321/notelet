@@ -529,7 +529,7 @@ fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext
     #[cfg(not(target_os = "macos"))]
     assert_eq!(palette, "Ctrl+Shift+P / F1");
     #[cfg(target_os = "macos")]
-    assert_eq!(palette, "Shift+Cmd+P / F1");
+    assert_eq!(palette, "⇧⌘P / F1");
     let undo = text(&notelet_shell::actions::Undo, cx).expect("undo");
     assert!(undo.ends_with('Z'), "{undo}");
 }
@@ -561,7 +561,12 @@ fn custom_shortcuts_replace_the_defaults_and_reset(cx: &mut TestAppContext) {
     assert_eq!(tabs(cx), before + 1);
     cx.simulate_keystrokes(&primary("w"));
     assert_eq!(tabs(cx), before + 1, "关闭标签已解绑");
-    assert_eq!(text(&Search, cx).as_deref(), Some("Ctrl+Alt+F"));
+    let custom_find = if cfg!(target_os = "macos") {
+        "⌃⌥F"
+    } else {
+        "Ctrl+Alt+F"
+    };
+    assert_eq!(text(&Search, cx).as_deref(), Some(custom_find));
     assert_eq!(text(&super::CloseTab, cx), None);
 
     change_shortcuts(&view, cx, |shortcuts| shortcuts.clear());
@@ -587,7 +592,7 @@ fn invalid_shortcut_settings_fall_back_to_the_defaults(cx: &mut TestAppContext) 
     #[cfg(not(target_os = "macos"))]
     assert_eq!(new_tab.as_deref(), Some("Ctrl+T"));
     #[cfg(target_os = "macos")]
-    assert_eq!(new_tab.as_deref(), Some("Cmd+T"));
+    assert_eq!(new_tab.as_deref(), Some("⌘T"));
 }
 
 #[gpui_kit::test]

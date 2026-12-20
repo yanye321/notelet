@@ -15,7 +15,7 @@
 1. 推到 GitHub，GitHub Actions 在 Windows 与 macOS 上跑 fmt、clippy、test，两端都必须通过。
 2. release 分包调 `opt-level`，重测包体与冷启动。
 3. Windows 便携 zip：程序、空的 `portable` 文件、README 与许可证；由 CI 在打 tag 时构建并附到 GitHub Release。安装包（Inno Setup 等）v0.1 不做。
-4. macOS 适配：代码里的 `TODO(macOS)`（快捷键符号；红绿灯、系统菜单栏、关窗保留在程序坞、小窗置顶已完成，不做菜单栏图标），补测 M0 验证门，`.app` 签名公证后打 `.dmg`。
+4. macOS 适配：代码里的 `TODO(macOS)`（右键菜单显示快捷键要改上游 `NativeMenu`；红绿灯、系统菜单栏、关窗保留在程序坞、小窗置顶、⌃⌥⇧⌘ 符号已完成，不做菜单栏图标），补测 M0 验证门，`.app` 签名公证后打 `.dmg`。
 5. 发布 v0.1。
 
 ## 2.1 M0 任务清单（已完成）
