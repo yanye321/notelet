@@ -7,8 +7,30 @@ use gpui_kit::{AssetSource, Result, SharedString};
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
-        BookOpen, Braces, Columns2, Ellipsis, FileDiff, FolderOpen, Info, Keyboard, Menu, Moon,
-        Pencil, Pilcrow, Redo2, Replace, Save, Search, Sun, SunMoon, TextWrap, Undo2
+        BookOpen,
+        Braces,
+        Columns2,
+        Ellipsis,
+        FileDiff,
+        FolderOpen,
+        Info,
+        Keyboard,
+        Menu,
+        Moon,
+        Maximize2,
+        Pencil,
+        PictureInPicture2,
+        Pilcrow,
+        Pin,
+        PinOff,
+        Redo2,
+        Replace,
+        Save,
+        Search,
+        Sun,
+        SunMoon,
+        TextWrap,
+        Undo2
     ]
 );
 

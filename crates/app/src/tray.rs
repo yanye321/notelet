@@ -74,8 +74,6 @@ mod windows_tray {
     use std::cell::RefCell;
 
     use futures::channel::mpsc::UnboundedSender;
-    use gpui_kit::Window;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
@@ -288,14 +286,7 @@ mod windows_tray {
         unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
     }
 
-    /// gpui 窗口的 HWND。
-    pub(super) fn hwnd(window: &Window) -> Option<HWND> {
-        // gpui 的 `Window` 自己也有一个 `window_handle`，这里要的是 raw-window-handle 的那个。
-        match HasWindowHandle::window_handle(window).ok()?.as_raw() {
-            RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
-            _ => None,
-        }
-    }
+    pub(super) use crate::window_ops::windows_ops::hwnd;
 
     // 用异步版本：同步的 ShowWindow 会当场把 WM_SIZE 等消息送进 gpui 的窗口过程，而调用方正在 App 的更新里，
     // gpui 借不到 App，这些消息就丢了。

@@ -10,6 +10,7 @@ mod compare;
 #[cfg(test)]
 mod flow_tests;
 mod menus;
+mod mini;
 mod motion;
 mod palette;
 mod preview;
@@ -78,6 +79,8 @@ actions!(
         CyclePreview,
         ChangeLanguage,
         GoToLine,
+        ToggleMini,
+        ToggleMiniPin,
     ]
 );
 
@@ -190,6 +193,8 @@ pub struct Workbench {
     status_task: Option<Task<()>>,
     /// 标签悬停与切换动画的状态。
     tab_motion: motion::TabMotionState,
+    /// 小窗模式时的状态。
+    mini: Option<mini::MiniState>,
 }
 
 impl Workbench {
@@ -232,6 +237,7 @@ impl Workbench {
             close_remember: false,
             status_task: None,
             tab_motion: motion::TabMotionState::default(),
+            mini: None,
         };
         let status = this.status.clone();
         this.set_status(status, cx);
@@ -557,7 +563,10 @@ impl Workbench {
     }
 
     fn capture_window_state(&mut self, window: &Window) {
-        let bounds = window.window_bounds();
+        // 小窗时记下进入小窗前的位置，下次启动是正常窗口。
+        let bounds = self
+            .mini
+            .map_or_else(|| window.window_bounds(), |mini| mini.restore);
         let rect = bounds.get_bounds();
         let state = &mut self.session.window;
         state.maximized = matches!(bounds, gpui_kit::WindowBounds::Maximized(_));
@@ -1315,8 +1324,14 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title_bar = self.render_title_bar(window, cx);
-        let toolbar = self.settings.show_toolbar.then(|| self.render_toolbar(cx));
+        // 小窗只留一条小标题栏和正文。
+        let mini = self.mini.is_some();
+        let title_bar = if mini {
+            self.render_mini_title_bar(cx).into_any_element()
+        } else {
+            self.render_title_bar(window, cx).into_any_element()
+        };
+        let toolbar = (self.settings.show_toolbar && !mini).then(|| self.render_toolbar(cx));
         let status = self.render_status_overlay(cx);
         let body = if self.settings_open {
             div()
@@ -1371,6 +1386,8 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_change_language))
             .on_action(cx.listener(Self::on_set_language))
             .on_action(cx.listener(Self::on_go_to_line))
+            .on_action(cx.listener(Self::on_toggle_mini))
+            .on_action(cx.listener(Self::on_toggle_mini_pin))
             .on_drop(cx.listener(Self::on_drop_paths))
             .child(title_bar)
             .children(toolbar)

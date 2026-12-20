@@ -85,7 +85,8 @@
     "delete_line": "Delete Line",
     "select_next_occurrence": "Add Next Occurrence",
     "select_all_occurrences": "Select All Occurrences",
-    "go_to_line": "Go to Line…"
+    "go_to_line": "Go to Line…",
+    "toggle_mini": "Mini Window (Sticky Note)"
   },
   "op": {
     "dedupe_lines": "Dedupe lines",
@@ -147,6 +148,12 @@
     "selected": "{count} selected",
     "preview_markdown_only": "Only Markdown tabs can be previewed",
     "line_ending_tooltip": "Line ending used when saving"
+  },
+  "mini": {
+    "pin": "Keep on Top",
+    "unpin": "Stop Keeping on Top",
+    "exit": "Exit Mini Window",
+    "close": "Close"
   },
   "tray": {
     "show": "Show Notelet"

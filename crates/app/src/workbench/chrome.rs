@@ -90,6 +90,7 @@ impl Workbench {
                         .child(slot(new_tab.into_any_element()))
                         // 空白处不挡拖动区：拖动窗口、双击最大化。
                         .child(div().flex_1().h_full().min_w(px(48.)))
+                        .child(slot(self.render_mini_button(cx)))
                         .child(slot(self.render_theme_button(cx).into_any_element()).pr_1()),
                 ),
             )
@@ -637,7 +638,11 @@ impl Workbench {
             );
         }
 
-        if !self.settings.show_status_bar || self.settings_open || self.compare.is_some() {
+        if !self.settings.show_status_bar
+            || self.settings_open
+            || self.compare.is_some()
+            || self.mini.is_some()
+        {
             return overlays;
         }
         let Some(tab) = self.session.active_tab().cloned() else {

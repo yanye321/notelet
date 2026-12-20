@@ -835,3 +835,40 @@ fn status_messages_disappear_after_a_while(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| view.status.is_empty()));
 }
+
+#[gpui_kit::test]
+fn mini_window_hides_the_chrome_and_restores_it(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "note", cx);
+    let before = cx.update(|window, _| window.window_bounds());
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_toggle_mini(&super::ToggleMini, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    let mini = view.read_with(cx, |view, _| view.mini);
+    assert!(mini.is_some_and(|mini| mini.pinned), "默认置顶");
+
+    // 小窗时保存会话记下的是进入小窗前的窗口。
+    cx.update(|window, cx| view.update(cx, |view, _| view.capture_window_state(window)));
+    let saved = view.read_with(cx, |view, _| view.session.window);
+    assert_eq!(saved.width, f32::from(before.get_bounds().size.width));
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_toggle_mini_pin(&super::ToggleMiniPin, window, cx)
+        })
+    });
+    assert!(view.read_with(cx, |view, _| view.mini.is_some_and(|mini| !mini.pinned)));
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_toggle_mini(&super::ToggleMini, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.mini.is_none()));
+    assert_eq!(active_text(&view, cx), "note");
+}

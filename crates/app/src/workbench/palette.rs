@@ -22,8 +22,8 @@ use notelet_shell::actions::{
 use super::{
     About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CyclePreview,
     CycleTheme, GoToLine, NewTab, OpenDataDir, OpenFile, OpenSettings, RenameTab, ReopenClosedTab,
-    RunTextOp, SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar,
-    ToggleToolbar, ToggleWhitespace, Workbench,
+    RunTextOp, SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar, ToggleMini, ToggleSoftWrap,
+    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench,
 };
 
 /// 面板条目对应的动作。
@@ -86,6 +86,7 @@ impl Workbench {
                 vec![
                     action("command.cycle_preview", CyclePreview),
                     action("command.change_language", ChangeLanguage),
+                    action("command.toggle_mini", ToggleMini),
                     action("command.toggle_soft_wrap", ToggleSoftWrap),
                     action("command.toggle_whitespace", ToggleWhitespace),
                     action("command.cycle_theme", CycleTheme),

@@ -12,6 +12,7 @@ extern crate gpui_kit as gpui;
 mod assets;
 mod bench;
 mod tray;
+mod window_ops;
 mod workbench;
 
 use std::path::PathBuf;
@@ -35,7 +36,8 @@ use assets::AppAssets;
 use bench::Bench;
 use workbench::{
     CloseTab, CommandPalette, CyclePreview, GoToLine, NewTab, NextTab, OpenFile, OpenSettings,
-    PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, Startup, Workbench, apply_settings,
+    PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, Startup, ToggleMini, Workbench,
+    apply_settings,
 };
 
 /// 数据目录，按优先级：环境变量 `NOTELET_DATA_DIR`；便携模式（程序目录下有 `portable`
@@ -110,6 +112,7 @@ fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("f1", CommandPalette, None),
         // 与 VS Code 默认键位一致；macOS 上 VS Code 的「转到行」也是 Ctrl+G。
         KeyBinding::new("ctrl-g", GoToLine, None),
+        KeyBinding::new(primary!("shift-m"), ToggleMini, None),
         KeyBinding::new(primary!("/"), ToggleLineComment, Some(EDITOR)),
         KeyBinding::new("alt-up", MoveLineUp, Some(EDITOR)),
         KeyBinding::new("alt-down", MoveLineDown, Some(EDITOR)),
@@ -310,7 +313,8 @@ fn main() {
             let base = TitleBar::window_options();
             let mut options = WindowOptions {
                 window_bounds: Some(window_bounds(&session.window, cx)),
-                window_min_size: Some(Size::new(px(480.), px(320.))),
+                // 小窗模式要能缩到便签大小。
+                window_min_size: Some(Size::new(px(280.), px(200.))),
                 titlebar: base.titlebar.map(|titlebar| TitlebarOptions {
                     title: Some(i18n::t(locale, "app.name").into()),
                     ..titlebar
@@ -348,6 +352,13 @@ fn main() {
 
                 if bench.open_settings {
                     window.dispatch_action(Box::new(OpenSettings), cx);
+                }
+                if bench.open_mini {
+                    // 等窗口显示出来再切，SetWindowPos 才作用在可见的窗口上。
+                    let view = view.clone();
+                    window.on_next_frame(move |window, cx| {
+                        view.update(cx, |view, cx| view.on_toggle_mini(&ToggleMini, window, cx));
+                    });
                 }
                 let editor = view.read(cx).editor().cloned();
                 bench.start(started, editor, window);

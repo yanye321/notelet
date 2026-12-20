@@ -85,7 +85,8 @@
     "delete_line": "删除行",
     "select_next_occurrence": "选中下一个匹配项",
     "select_all_occurrences": "选中所有匹配项",
-    "go_to_line": "转到行…"
+    "go_to_line": "转到行…",
+    "toggle_mini": "小窗模式（置顶便签）"
   },
   "op": {
     "dedupe_lines": "去重行",
@@ -147,6 +148,12 @@
     "selected": "已选 {count} 个字符",
     "preview_markdown_only": "只有 Markdown 标签可以预览",
     "line_ending_tooltip": "保存时使用的换行符"
+  },
+  "mini": {
+    "pin": "置顶",
+    "unpin": "取消置顶",
+    "exit": "退出小窗",
+    "close": "关闭"
   },
   "tray": {
     "show": "显示 Notelet"

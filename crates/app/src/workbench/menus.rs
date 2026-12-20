@@ -20,8 +20,8 @@ use notelet_shell::actions::{
 use super::{
     About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, GoToLine, NewTab,
     OpenDataDir, OpenFile, OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs,
-    SetPreview, SetTheme, ToggleMenuBar, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar,
-    ToggleWhitespace, Workbench,
+    SetPreview, SetTheme, ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar,
+    ToggleToolbar, ToggleWhitespace, Workbench,
 };
 
 /// 菜单里的一项。
@@ -222,6 +222,7 @@ impl Workbench {
                 .collect(),
             ),
             Entry::action(t("command.change_language"), ChangeLanguage),
+            Entry::check(t("command.toggle_mini"), self.mini.is_some(), ToggleMini),
             Entry::Separator,
             Entry::check(
                 t("command.toggle_menu_bar"),
