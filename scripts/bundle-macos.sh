@@ -5,7 +5,8 @@
 #
 # 环境变量（都可选）：
 #   NOTELET_SIGN_IDENTITY   Developer ID 证书名，如 "Developer ID Application: Name (TEAMID)"。
-#                           不设时 ad-hoc 签名：本机可用，别人下载后要右键「打开」才能首次运行。
+#                           不设时 ad-hoc 签名：本机可用；别人下载后首次打开会被拦，要到「系统设置 → 隐私与安全性」
+#                           点「仍要打开」（macOS 15 起右键「打开」不再能绕过）。
 #   NOTELET_NOTARY_PROFILE  `xcrun notarytool store-credentials` 存的钥匙串配置名。设了就公证 .dmg 并装订票据；
 #                           需要同时设 NOTELET_SIGN_IDENTITY。
 set -euo pipefail
