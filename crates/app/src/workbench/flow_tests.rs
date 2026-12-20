@@ -300,7 +300,33 @@ fn menu_bar_reads_the_installed_menus(cx: &mut TestAppContext) {
             .app_menus()
             .len()
     });
+    #[cfg(not(target_os = "macos"))]
     assert_eq!(menus, 5, "文件、编辑、视图、工具、帮助");
+    #[cfg(target_os = "macos")]
+    assert_eq!(menus, 7, "应用、文件、编辑、视图、工具、窗口、帮助");
+}
+
+/// macOS 上设置、退出在应用菜单里，没有「菜单栏」开关。
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn macos_menus_follow_the_system_layout(cx: &mut TestAppContext) {
+    use super::menus::Entry;
+
+    let (_fixture, view, cx) = open(cx);
+    let specs = view.read_with(cx, |view, _| view.menu_specs());
+    let has = |spec: &super::menus::MenuSpec, action: &dyn gpui_kit::Action| {
+        spec.entries
+            .iter()
+            .any(|entry| matches!(entry, Entry::Action { action: a, .. } if a.partial_eq(action)))
+    };
+
+    let (app, rest) = specs.split_first().expect("menus");
+    assert_eq!(app.label.as_ref(), "Notelet");
+    assert!(has(app, &super::Quit) && has(app, &super::OpenSettings) && has(app, &super::About));
+    for spec in rest {
+        assert!(!has(spec, &super::Quit), "{}", spec.label);
+        assert!(!has(spec, &super::ToggleMenuBar), "{}", spec.label);
+    }
 }
 
 #[gpui_kit::test]
@@ -779,6 +805,8 @@ fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
     assert!((row - 30.0).abs() < 0.5, "row {row}");
 }
 
+// macOS 用系统菜单栏，Option 键不展开菜单栏。
+#[cfg(not(target_os = "macos"))]
 #[gpui_kit::test]
 fn alt_shortcuts_do_not_toggle_the_menu_bar(cx: &mut TestAppContext) {
     use gpui_kit::Modifiers;
@@ -805,6 +833,7 @@ fn alt_shortcuts_do_not_toggle_the_menu_bar(cx: &mut TestAppContext) {
     assert_eq!(active_text(&view, cx), "b\na");
 }
 
+#[cfg(not(target_os = "macos"))]
 #[gpui_kit::test]
 fn alt_from_bringing_the_window_to_front_does_not_open_the_menu_bar(cx: &mut TestAppContext) {
     use gpui_kit::Modifiers;

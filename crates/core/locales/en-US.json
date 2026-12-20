@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Notelet",
-    "tagline": "Scratchpad for developers"
+    "tagline": "A snippet stash for developers and operators"
   },
   "tab": {
     "untitled": "Untitled",
@@ -35,7 +35,10 @@
     "theme": "Theme",
     "preview": "Markdown Preview",
     "language_placeholder": "Choose the language for syntax highlighting…",
-    "lines": "Line"
+    "lines": "Line",
+    "settings": "Settings…",
+    "services": "Services",
+    "window": "Window"
   },
   "command": {
     "palette": "Command palette",
@@ -86,7 +89,13 @@
     "select_next_occurrence": "Add Next Occurrence",
     "select_all_occurrences": "Select All Occurrences",
     "go_to_line": "Go to Line…",
-    "toggle_mini": "Mini Window (Sticky Note)"
+    "toggle_mini": "Mini Window (Sticky Note)",
+    "hide_app": "Hide Notelet",
+    "hide_others": "Hide Others",
+    "show_all": "Show All",
+    "quit_app": "Quit Notelet",
+    "minimize": "Minimize",
+    "zoom": "Zoom"
   },
   "op": {
     "dedupe_lines": "Dedupe lines",
@@ -215,7 +224,8 @@
   },
   "about": {
     "version": "Version {version}",
-    "data_dir": "Data folder: {path}"
+    "data_dir": "Data folder: {path}",
+    "description": "Paste, process, glance, close. No workspace, no file tree."
   },
   "settings": {
     "title": "Settings",

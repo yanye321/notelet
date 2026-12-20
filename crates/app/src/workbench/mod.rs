@@ -27,7 +27,7 @@ use futures::StreamExt as _;
 use gpui_kit::component::command::CommandState;
 use gpui_kit::component::input::CursorBlink;
 use gpui_kit::component::menu::AppMenuBar;
-use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, WindowExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, WindowExt as _};
 use gpui_kit::{
     Action, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
@@ -81,6 +81,12 @@ actions!(
         GoToLine,
         ToggleMini,
         ToggleMiniPin,
+        // 以下只出现在 macOS 的应用菜单与「窗口」菜单里。
+        HideApp,
+        HideOtherApps,
+        ShowAllApps,
+        MinimizeWindow,
+        ZoomWindow,
     ]
 );
 
@@ -1407,20 +1413,13 @@ impl Workbench {
 
     fn on_about(&mut self, _: &About, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.t("app.name");
-        let tagline = self.t("app.tagline");
-        let version = i18n::t_args(
-            self.locale,
-            "about.version",
-            &[("version", env!("CARGO_PKG_VERSION").to_string())],
-        );
+        let about = self.about_text();
         let data = self.t_path("about.data_dir", self.data.root());
         window.open_dialog(cx, move |dialog, _, cx| {
             let muted = cx.theme().muted_foreground;
             dialog.w(px(420.)).title(name.clone()).child(
-                v_flex()
-                    .gap_2()
-                    .child(tagline.clone())
-                    .child(div().text_sm().text_color(muted).child(version.clone()))
+                about
+                    .render(false, cx)
                     .child(div().text_sm().text_color(muted).child(data.clone())),
             )
         });
@@ -1429,6 +1428,33 @@ impl Workbench {
     fn on_quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_now(window, cx);
         cx.quit();
+    }
+
+    // ----- macOS 的应用菜单与「窗口」菜单 -----
+
+    fn on_hide_app(&mut self, _: &HideApp, _: &mut Window, cx: &mut Context<Self>) {
+        cx.hide();
+    }
+
+    fn on_hide_other_apps(&mut self, _: &HideOtherApps, _: &mut Window, cx: &mut Context<Self>) {
+        cx.hide_other_apps();
+    }
+
+    fn on_show_all_apps(&mut self, _: &ShowAllApps, _: &mut Window, cx: &mut Context<Self>) {
+        cx.unhide_other_apps();
+    }
+
+    fn on_minimize_window(
+        &mut self,
+        _: &MinimizeWindow,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        window.minimize_window();
+    }
+
+    fn on_zoom_window(&mut self, _: &ZoomWindow, window: &mut Window, _: &mut Context<Self>) {
+        window.zoom_window();
     }
 }
 
@@ -1491,6 +1517,11 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_open_data_dir))
             .on_action(cx.listener(Self::on_about))
             .on_action(cx.listener(Self::on_quit))
+            .on_action(cx.listener(Self::on_hide_app))
+            .on_action(cx.listener(Self::on_hide_other_apps))
+            .on_action(cx.listener(Self::on_show_all_apps))
+            .on_action(cx.listener(Self::on_minimize_window))
+            .on_action(cx.listener(Self::on_zoom_window))
             .on_action(cx.listener(Self::on_cycle_preview))
             .on_action(cx.listener(Self::on_set_preview))
             .on_action(cx.listener(Self::on_change_language))

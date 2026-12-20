@@ -1,13 +1,15 @@
-//! 应用菜单。同一份定义生成两处入口：标题栏左侧菜单按钮弹出的菜单，以及按 Alt 或在设置里常驻展开的
-//! 菜单栏（`AppMenuBar`，读 `cx.set_menus` 的内容）。
-//!
-//! TODO(macOS)：macOS 用系统菜单栏，`cx.set_menus` 的内容会直接出现在那里，标题栏不放菜单按钮。
+//! 应用菜单。Windows 上同一份定义生成两处入口：标题栏左侧菜单按钮弹出的菜单，以及按 Alt 或在设置里常驻展开的
+//! 菜单栏（`AppMenuBar`）。macOS 上只用系统菜单栏（`cx.set_menus`），标题栏不放菜单，与 Zed、VS Code 一致；
+//! 菜单按 macOS 习惯排：应用菜单（关于、设置、服务、隐藏、退出）在最前，另有「窗口」菜单。
 
 use std::rc::Rc;
 
 use gpui_kit::component::GlobalState;
 use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::{Action, App, Context, Menu, MenuItem as AppMenuItem, SharedString, Window};
+use gpui_kit::{
+    Action, App, Context, Menu, MenuItem as AppMenuItem, OsAction, SharedString, SystemMenuType,
+    Window,
+};
 use notelet_core::session::PreviewMode;
 use notelet_core::settings::Theme as ThemeSetting;
 use notelet_core::textops::{OpCategory, OpScope};
@@ -18,10 +20,11 @@ use notelet_shell::actions::{
 };
 
 use super::{
-    About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, GoToLine, NewTab,
-    OpenDataDir, OpenFile, OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs,
-    SetPreview, SetTheme, ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar,
-    ToggleToolbar, ToggleWhitespace, Workbench,
+    About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, GoToLine,
+    HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFile, OpenSettings, Quit,
+    ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme, ShowAllApps,
+    ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace,
+    Workbench, ZoomWindow,
 };
 
 /// 菜单里的一项。
@@ -30,11 +33,17 @@ pub(super) enum Entry {
         label: SharedString,
         action: Box<dyn Action>,
         checked: bool,
+        /// macOS 上对应的系统命令。设了之后菜单项走响应链，系统的打开 / 保存对话框里 ⌘C、⌘V 也能用。
+        os_action: Option<OsAction>,
     },
     Separator,
     Submenu {
         label: SharedString,
         entries: Rc<Vec<Entry>>,
+    },
+    /// macOS 应用菜单里的「服务」子菜单，内容由系统填。
+    Services {
+        label: SharedString,
     },
 }
 
@@ -50,6 +59,16 @@ impl Entry {
             label: label.into(),
             action: Box::new(action),
             checked: false,
+            os_action: None,
+        }
+    }
+
+    fn os(label: String, action: impl Action, os_action: OsAction) -> Self {
+        Self::Action {
+            label: label.into(),
+            action: Box::new(action),
+            checked: false,
+            os_action: Some(os_action),
         }
     }
 
@@ -58,6 +77,7 @@ impl Entry {
             label: label.into(),
             action: Box::new(action),
             checked,
+            os_action: None,
         }
     }
 
@@ -74,10 +94,11 @@ impl Entry {
                 label,
                 action,
                 checked,
+                os_action,
             } => AppMenuItem::Action {
                 name: label.clone(),
                 action: action.boxed_clone(),
-                os_action: None,
+                os_action: *os_action,
                 checked: *checked,
                 disabled: false,
             },
@@ -87,6 +108,9 @@ impl Entry {
                 items: entries.iter().map(Entry::to_app_menu_item).collect(),
                 disabled: false,
             }),
+            Self::Services { label } => {
+                AppMenuItem::os_submenu(label.clone(), SystemMenuType::Services)
+            }
         }
     }
 }
@@ -104,8 +128,11 @@ pub(super) fn fill_popup(
                 label,
                 action,
                 checked,
+                ..
             } => menu.menu_with_check(label.clone(), *checked, action.boxed_clone()),
             Entry::Separator => menu.separator(),
+            // 只出现在 macOS 的系统菜单里，弹出菜单不用。
+            Entry::Services { .. } => menu,
             Entry::Submenu { label, entries } => {
                 let entries = entries.clone();
                 menu.submenu(label.clone(), window, cx, move |menu, window, cx| {
@@ -130,6 +157,8 @@ pub(super) fn install(specs: &[MenuSpec], cx: &mut App) {
     GlobalState::global_mut(cx).set_app_menus(menus().map(Menu::owned).collect());
     cx.set_menus(menus());
 }
+
+const MACOS: bool = cfg!(target_os = "macos");
 
 /// 「最近关闭」子菜单最多列出的标签数。
 const RECENTLY_CLOSED_IN_MENU: usize = 10;
@@ -166,21 +195,24 @@ impl Workbench {
             file.push(Entry::Separator);
             file.push(Entry::submenu(t("menu.recently_closed"), closed));
         }
-        file.extend([
-            Entry::Separator,
-            Entry::action(t("command.settings"), OpenSettings),
-            Entry::Separator,
-            Entry::action(t("command.quit"), Quit),
-        ]);
+        // macOS 上设置与退出在应用菜单里。
+        if !MACOS {
+            file.extend([
+                Entry::Separator,
+                Entry::action(t("command.settings"), OpenSettings),
+                Entry::Separator,
+                Entry::action(t("command.quit"), Quit),
+            ]);
+        }
 
         let edit = vec![
             Entry::action(t("command.undo"), Undo),
             Entry::action(t("command.redo"), Redo),
             Entry::Separator,
-            Entry::action(t("command.cut"), Cut),
-            Entry::action(t("command.copy"), Copy),
-            Entry::action(t("command.paste"), Paste),
-            Entry::action(t("command.select_all"), SelectAll),
+            Entry::os(t("command.cut"), Cut, OsAction::Cut),
+            Entry::os(t("command.copy"), Copy, OsAction::Copy),
+            Entry::os(t("command.paste"), Paste, OsAction::Paste),
+            Entry::os(t("command.select_all"), SelectAll, OsAction::SelectAll),
             Entry::Separator,
             Entry::action(t("command.find"), Search),
             Entry::action(t("command.replace"), Replace),
@@ -205,7 +237,7 @@ impl Workbench {
 
         let theme = self.settings.theme;
         let preview = self.preview_mode();
-        let view = vec![
+        let mut view = vec![
             Entry::submenu(
                 t("menu.preview"),
                 [
@@ -264,6 +296,12 @@ impl Workbench {
             ),
             Entry::action(t("command.cycle_theme"), CycleTheme),
         ];
+        // macOS 用系统菜单栏，没有可折叠的菜单栏。
+        if MACOS {
+            view.retain(|entry| {
+                !matches!(entry, Entry::Action { action, .. } if action.partial_eq(&ToggleMenuBar))
+            });
+        }
 
         let mut tools = vec![Entry::action(t("command.compare"), CompareTabs)];
         for category in OpCategory::ALL {
@@ -282,17 +320,51 @@ impl Workbench {
             tools.push(Entry::submenu(t(category.label_key()), ops));
         }
 
-        let help = vec![
-            Entry::action(t("command.open_data_dir"), OpenDataDir),
-            Entry::Separator,
-            Entry::action(t("command.about"), About),
-        ];
+        let mut help = vec![Entry::action(t("command.open_data_dir"), OpenDataDir)];
+        if !MACOS {
+            help.extend([Entry::Separator, Entry::action(t("command.about"), About)]);
+        }
 
+        if !MACOS {
+            return vec![
+                menu("menu.file", file),
+                menu("menu.edit", edit),
+                menu("menu.view", view),
+                menu("menu.tools", tools),
+                menu("menu.help", help),
+            ];
+        }
+
+        // macOS 的第一个菜单是应用菜单，系统用应用名作标题。
+        let app = vec![
+            Entry::action(t("command.about"), About),
+            Entry::Separator,
+            Entry::action(t("menu.settings"), OpenSettings),
+            Entry::Separator,
+            Entry::Services {
+                label: t("menu.services").into(),
+            },
+            Entry::Separator,
+            Entry::action(t("command.hide_app"), HideApp),
+            Entry::action(t("command.hide_others"), HideOtherApps),
+            Entry::action(t("command.show_all"), ShowAllApps),
+            Entry::Separator,
+            Entry::action(t("command.quit_app"), Quit),
+        ];
+        let window = vec![
+            Entry::action(t("command.minimize"), MinimizeWindow),
+            Entry::action(t("command.zoom"), ZoomWindow),
+        ];
         vec![
+            MenuSpec {
+                label: t("app.name").into(),
+                entries: Rc::new(app),
+            },
             menu("menu.file", file),
             menu("menu.edit", edit),
             menu("menu.view", view),
             menu("menu.tools", tools),
+            menu("menu.window", window),
             menu("menu.help", help),
         ]
     }

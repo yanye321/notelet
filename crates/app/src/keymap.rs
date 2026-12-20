@@ -270,8 +270,40 @@ pub fn install(settings: &Settings, cx: &mut App) -> Vec<String> {
         .collect();
     cx.clear_key_bindings();
     cx.bind_keys(kept);
+    cx.bind_keys(system_bindings(cx));
     cx.bind_keys(ours);
     invalid
+}
+
+/// macOS 应用菜单与「窗口」菜单的系统快捷键。不进可改键的命令表，设置页不列出；用户给别的命令绑了同一个键时，
+/// 用户的绑定在后，优先生效。
+#[cfg(target_os = "macos")]
+fn system_bindings(cx: &App) -> Vec<KeyBinding> {
+    use crate::workbench::{HideApp, HideOtherApps, MinimizeWindow, Quit};
+
+    let bindings: [(&str, Box<dyn Action>); 4] = [
+        ("cmd-q", Box::new(Quit)),
+        ("cmd-h", Box::new(HideApp)),
+        ("alt-cmd-h", Box::new(HideOtherApps)),
+        ("cmd-m", Box::new(MinimizeWindow)),
+    ];
+    bindings
+        .into_iter()
+        .filter_map(
+            |(keys, action)| match KeyBinding::load(keys, action, None, false, None, cx) {
+                Ok(binding) => Some(binding),
+                Err(error) => {
+                    log::warn!("system shortcut {keys:?}: {error}");
+                    None
+                }
+            },
+        )
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_bindings(_: &App) -> Vec<KeyBinding> {
+    Vec::new()
 }
 
 pub fn command(id: &str) -> Option<&'static Command> {

@@ -49,7 +49,7 @@ impl Workbench {
         let mut groups = Vec::new();
         let mut targets = Vec::new();
 
-        let sections = [
+        let mut sections = [
             (
                 "menu.group_commands",
                 vec![
@@ -96,6 +96,12 @@ impl Workbench {
                 ],
             ),
         ];
+        // macOS 用系统菜单栏，没有可折叠的菜单栏。
+        if cfg!(target_os = "macos") {
+            for (_, commands) in &mut sections {
+                commands.retain(|(key, _)| *key != "command.toggle_menu_bar");
+            }
+        }
         for (label, commands) in sections {
             groups.push(
                 CommandGroup::new()

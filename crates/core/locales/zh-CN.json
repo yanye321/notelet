@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Notelet",
-    "tagline": "临时文本工作台"
+    "tagline": "面向开发者与运维的片段暂存区"
   },
   "tab": {
     "untitled": "未命名",
@@ -35,7 +35,10 @@
     "theme": "主题",
     "preview": "Markdown 预览",
     "language_placeholder": "选择标签的语言（语法高亮）…",
-    "lines": "行"
+    "lines": "行",
+    "settings": "设置…",
+    "services": "服务",
+    "window": "窗口"
   },
   "command": {
     "palette": "命令面板",
@@ -86,7 +89,13 @@
     "select_next_occurrence": "选中下一个匹配项",
     "select_all_occurrences": "选中所有匹配项",
     "go_to_line": "转到行…",
-    "toggle_mini": "小窗模式（置顶便签）"
+    "toggle_mini": "小窗模式（置顶便签）",
+    "hide_app": "隐藏 Notelet",
+    "hide_others": "隐藏其他",
+    "show_all": "全部显示",
+    "quit_app": "退出 Notelet",
+    "minimize": "最小化",
+    "zoom": "缩放"
   },
   "op": {
     "dedupe_lines": "去重行",
@@ -215,7 +224,8 @@
   },
   "about": {
     "version": "版本 {version}",
-    "data_dir": "数据目录：{path}"
+    "data_dir": "数据目录：{path}",
+    "description": "粘贴、处理、看一眼、关掉。没有工作区，没有文件树。"
   },
   "settings": {
     "title": "设置",

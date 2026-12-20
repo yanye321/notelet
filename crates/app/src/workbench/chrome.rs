@@ -3,7 +3,7 @@
 //! 标题栏整条是拖动区（Windows 上命中测试返回 `HTCAPTION`），所以里面可点的部分都包一层 `occlude()`，
 //! 挡住拖动区，鼠标事件才会交给按钮和标签；标签右侧的空白不挡，可以拖动窗口、双击最大化。
 //!
-//! TODO(macOS)：左侧要给红绿灯留位置，菜单走系统菜单栏，标题栏不放菜单按钮。
+//! macOS 上菜单走系统菜单栏，标题栏不放菜单按钮，也不响应 Option 键；左侧红绿灯的位置由 `TitleBar` 留出。
 
 use std::rc::Rc;
 
@@ -44,7 +44,7 @@ impl Workbench {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let menu = self.render_menu_area(window, cx);
+        let menu = (!cfg!(target_os = "macos")).then(|| self.render_menu_area(window, cx));
         let tabs = self.render_tab_bar(window, cx);
         let entity = cx.entity();
         let new_tab = Button::new("new-tab")
@@ -77,7 +77,7 @@ impl Workbench {
                         .inset_0()
                         .items_end()
                         .gap_1()
-                        .child(slot(menu))
+                        .children(menu.map(slot))
                         .child(
                             h_flex()
                                 .occlude()
@@ -543,12 +543,17 @@ impl Workbench {
     // ----- 菜单栏的 Alt 开关 -----
 
     /// 只按下 Alt 再松开（中间没有按别的键、没有点鼠标）时临时展开或收起菜单栏，和 Windows 应用的习惯一致。
+    /// macOS 用系统菜单栏，Option 键不做这件事。
     pub(super) fn on_modifiers_changed(
         &mut self,
         event: &ModifiersChangedEvent,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if cfg!(target_os = "macos") {
+            return;
+        }
+
         if event.modifiers == Modifiers::alt() {
             let simulated = self
                 .alt_ignored_until

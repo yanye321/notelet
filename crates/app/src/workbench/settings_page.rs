@@ -6,6 +6,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::kbd::Kbd;
+use gpui_kit::component::link::Link;
 use gpui_kit::component::setting::{
     NumberFieldOptions, SettingField, SettingGroup, SettingItem, SettingPage,
     Settings as SettingsView,
@@ -22,6 +23,72 @@ use notelet_shell::binding_label;
 
 use super::Workbench;
 use crate::keymap;
+
+/// 源代码仓库地址，取自 `Cargo.toml` 的 `repository`。
+const REPOSITORY_URL: &str = env!("CARGO_PKG_REPOSITORY");
+
+/// 「关于」的文字。设置页的关于页与「关于」对话框共用。
+#[derive(Clone)]
+pub(super) struct AboutText {
+    name: SharedString,
+    tagline: SharedString,
+    description: SharedString,
+    version: SharedString,
+}
+
+impl AboutText {
+    /// 名称（`with_name` 为假时省略，对话框标题里已经有了）、简介、说明、版本与源代码链接。
+    pub(super) fn render(&self, with_name: bool, cx: &App) -> gpui_kit::Div {
+        let muted = cx.theme().muted_foreground;
+        let repository = REPOSITORY_URL.trim_start_matches("https://");
+
+        v_flex()
+            .gap_1()
+            .when(with_name, |this| {
+                this.child(
+                    div()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child(self.name.clone()),
+                )
+            })
+            .child(self.tagline.clone())
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(self.description.clone()),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(self.version.clone()),
+            )
+            .child(
+                div().text_sm().child(
+                    Link::new("about-repository")
+                        .href(REPOSITORY_URL)
+                        .child(repository.to_string()),
+                ),
+            )
+    }
+}
+
+impl Workbench {
+    pub(super) fn about_text(&self) -> AboutText {
+        let version = notelet_core::i18n::t_args(
+            self.locale,
+            "about.version",
+            &[("version", env!("CARGO_PKG_VERSION").to_string())],
+        );
+        AboutText {
+            name: self.t("app.name").into(),
+            tagline: self.t("app.tagline").into(),
+            description: self.t("about.description").into(),
+            version: version.into(),
+        }
+    }
+}
 
 /// 写回一项设置：在主视图上执行，拿得到窗口（软换行等要逐个更新编辑器）。
 type Apply<T> = fn(&mut Workbench, T, &mut Window, &mut Context<Workbench>);
@@ -386,7 +453,8 @@ impl Workbench {
                             this.change_settings(window, cx, |s| s.show_toolbar = value);
                         },
                     ))
-                    .item(
+                    // macOS 用系统菜单栏，没有可折叠的菜单栏。
+                    .items((!cfg!(target_os = "macos")).then(|| {
                         switch(
                             "settings.menu_bar_pinned",
                             s.show_menu_bar,
@@ -396,8 +464,8 @@ impl Workbench {
                                 this.change_settings(window, cx, |s| s.show_menu_bar = value);
                             },
                         )
-                        .description(t("settings.menu_bar_hint")),
-                    )
+                        .description(t("settings.menu_bar_hint"))
+                    }))
                     .item(switch(
                         "command.toggle_status_bar",
                         s.show_status_bar,
@@ -519,32 +587,13 @@ impl Workbench {
             );
 
         let keys = self.shortcuts_page(cx);
-        let version = notelet_core::i18n::t_args(
-            self.locale,
-            "about.version",
-            &[("version", env!("CARGO_PKG_VERSION").to_string())],
-        );
-        let name = self.t("app.name");
-        let tagline = self.t("app.tagline");
+        let about_text = self.about_text();
         let about = SettingPage::new(t("settings.page_about"))
             .icon(Icon::new(gpui_kit::assets::IconName::Info))
             .resettable(false)
             .group(
                 SettingGroup::new().item(SettingItem::render(move |_, _, cx| {
-                    v_flex()
-                        .gap_1()
-                        .child(
-                            div()
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .child(name.clone()),
-                        )
-                        .child(tagline.clone())
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(version.clone()),
-                        )
+                    about_text.render(true, cx)
                 })),
             );
 

@@ -4,6 +4,7 @@ description = "Notelet 应用外壳：窗口、标签栏、菜单、命令面板
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [[bin]]

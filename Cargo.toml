@@ -8,6 +8,7 @@ exclude = ["vendor/*"]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
+repository = "https://github.com/yanye321/notelet"
 publish = false
 
 # 依赖版本只写主版本号。例外：gpui-kit 必须在这里用 `=` 精确钉版并关闭默认 feature；
