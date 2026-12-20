@@ -11,7 +11,7 @@
 <img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" />
 <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> 状态：设计完成，处于 M0 技术验证阶段，尚无可下载的安装包。
+> 状态：Windows 上功能已完成（M0–M3），正在做 M4：GitHub CI 与 Windows 便携版，之后适配 macOS。尚未发布 v0.1，暂无可下载的版本，可以从源码构建。
 
 ## 为什么做它
 
@@ -27,15 +27,16 @@ Notelet 的目标可以概括成一句话：**打开不用等，关掉不可惜�
 - **常驻几乎零负担**：空闲时不占 CPU，内存小到可以一直开着。
 - **草稿自动保存**：重开时标签、内容、光标和滚动位置都在。
 
-## 核心能力（规划）
+## 核心能力
 
 | 能力 | 说明 |
 | --- | --- |
 | 多标签草稿 | 标签就是草稿，不绑定文件；重启后完整恢复 |
 | 文本处理工具箱 | JSON 格式化、文本对比、URL / Base64、时间戳、去重排序……处理后保持选区，可以连续处理 |
-| 编辑核心 | 语法高亮优先覆盖配置文件（JSON、YAML、TOML、INI 等）、脚本语言（Python、Shell、JavaScript 等）、SQL、Markdown；多光标、列选择、正则查找替换，键位与 VS Code 一致 |
+| 编辑核心 | 语法高亮优先覆盖配置文件（JSON、YAML、TOML、INI 等）、脚本语言（Python、Shell、JavaScript 等）、SQL、Markdown；多光标、列选择、正则查找替换；注释、移动 / 复制 / 删除行、括号匹配等键位与 VS Code 一致，快捷键可在设置里改 |
 | Markdown 预览 | 分屏或切换预览，原生渲染，不嵌入 WebView |
-| 轻量 | 单个原生程序，无 WebView，无额外运行时 |
+| 随手可用 | 单实例，再次启动唤起已有窗口；关窗可隐藏到托盘；小窗模式把窗口缩成置顶便签 |
+| 轻量 | 单个原生程序，无 WebView，无额外运行时；空闲时 CPU 为 0 |
 
 ## 技术栈
 
@@ -50,7 +51,10 @@ Notelet 的目标可以概括成一句话：**打开不用等，关掉不可惜�
 crates/
   core/      # 内核：文本处理算子、会话模型、设置、文件 IO、中英文词条（不依赖 UI）
   shell/     # gpui-kit 适配层：编辑器控件与 Markdown 预览，业务代码只经这里使用这两个控件
-  app/       # 应用外壳：窗口、标签栏、菜单、命令面板、状态栏、启动流程
+  app/       # 应用外壳：窗口、标签栏、菜单、命令面板、设置页、托盘、小窗、启动流程
+vendor/      # 打了空闲唤醒补丁的 gpui Windows 平台层
+assets/      # 品牌源文件与导出的图标
+scripts/     # 验证脚本（空闲唤醒、M0 基线）
 docs/        # 需求、技术选型、架构、路线图、国际化与平台策略
 ```
 
@@ -59,7 +63,7 @@ docs/        # 需求、技术选型、架构、路线图、国际化与平台�
 需要 Rust 工具链（版本见 `rust-toolchain.toml`）。
 
 ```bash
-cargo run -p notelet-app                       # 运行（M0 前为占位程序）
+cargo run -p notelet-app                       # 运行
 cargo fmt                                      # 格式化
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace

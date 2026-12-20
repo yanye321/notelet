@@ -11,7 +11,7 @@
 <img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" />
 <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> Status: design complete, M0 technical validation in progress. No installers yet.
+> Status: feature-complete on Windows (M0–M3). M4 is in progress: GitHub CI and the Windows portable build, then macOS. v0.1 is not released yet, so there is nothing to download; build from source.
 
 ## Why
 
@@ -27,15 +27,16 @@ Notelet's goal fits in one sentence: **opens without waiting, closes without reg
 - **Nearly free to keep around**: idle CPU ≈ 0, small enough to leave open all day.
 - **Drafts saved automatically**: tabs, content, caret and scroll positions survive a restart.
 
-## Core capabilities (planned)
+## Core capabilities
 
 | Capability | Description |
 | --- | --- |
 | Multi-tab drafts | A tab is a draft, not a file; fully restored after restart |
 | Text toolbox | JSON formatting, text diff, URL / Base64, timestamps, dedupe and sort... The selection is kept after each step so operations can be chained |
-| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, INI, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection, regex find and replace; VS Code key bindings |
+| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, INI, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection, regex find and replace; comment, move / copy / delete line and bracket matching with VS Code key bindings, all shortcuts customizable in Settings |
 | Markdown preview | Split or toggle preview, rendered natively, no WebView |
-| Lightweight | A single native program: no WebView, no bundled runtime |
+| Always at hand | Single instance: launching again brings the existing window forward; closing can hide it to the tray; a mini mode shrinks the window to a pinned sticky note |
+| Lightweight | A single native program: no WebView, no bundled runtime; zero CPU when idle |
 
 ## Tech stack
 
@@ -50,7 +51,10 @@ Notelet's goal fits in one sentence: **opens without waiting, closes without reg
 crates/
   core/      # Kernel: text operations, session model, settings, file IO, locales (no UI deps)
   shell/     # gpui-kit adapter: editor control and Markdown preview; business code reaches these two controls only through here
-  app/       # Application shell: window, tab bar, menus, command palette, status bar, startup
+  app/       # Application shell: window, tab bar, menus, command palette, settings, tray, mini mode, startup
+vendor/      # gpui Windows platform layer patched to stop idle wakeups
+assets/      # Brand sources and exported icons
+scripts/     # Validation scripts (idle wakeups, M0 baseline)
 docs/        # Requirements, tech selection, architecture, roadmap, i18n and platform policies
 ```
 
@@ -59,7 +63,7 @@ docs/        # Requirements, tech selection, architecture, roadmap, i18n and pla
 Requires the Rust toolchain (see `rust-toolchain.toml`).
 
 ```bash
-cargo run -p notelet-app                       # run (placeholder until M0)
+cargo run -p notelet-app                       # run
 cargo fmt                                      # format
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace

@@ -14,10 +14,10 @@
 
 | 平台 | 产物 | 说明 |
 | --- | --- | --- |
-| Windows | 便携版（目录解压即用）+ 安装包 | 便携版在程序目录带一个空的 `portable` 文件（或 `data` 目录），数据存到程序目录下的 `data/`；安装版数据放在 `%LOCALAPPDATA%\Notelet` |
+| Windows | 便携版 zip（解压即用） | 程序目录带一个空的 `portable` 文件（或 `data` 目录），数据存到程序目录下的 `data/`；没有它时数据放在 `%LOCALAPPDATA%\Notelet`。安装包 v0.1 不做 |
 | macOS | `.app` 打包为 `.dmg` | 需要代码签名与 Apple 公证，否则首次打开会被系统拦截 |
 
-打包脚本与 CI 在 M4 建立；M0–M3 用 `cargo run` 与 `cargo build --release` 即可。
+CI 用 GitHub Actions：Windows 与 macOS 上跑 fmt、clippy、test，macOS 适配前它的失败不阻塞；打 tag 时构建 Windows 便携 zip（M4 加上）。本地用 `cargo run` 与 `cargo build --release`。
 
 ## 3. 平台代码约定
 
@@ -32,8 +32,9 @@
 - 快捷键语义一致，修饰键按平台习惯映射（macOS 用 ⌘ / ⌥，Windows 用 Ctrl / Alt）。
 - 草稿与会话文件格式一致，草稿正文换行符统一为 `\n`，路径按平台规则存储。
 - 打开的文件保留原换行符（LF / CRLF），保存时还原。
-- 防止多开：v0.1 检测到已有实例时提示并退出；P1 起改为唤起已有窗口。
+- 单实例：再次启动时唤起已有窗口，把要打开的文件交给它；不做多窗口。
 - 文件拖入窗口即新建标签。
+- 关闭窗口：询问 / 隐藏到托盘 / 直接退出。TODO(macOS)：托盘（菜单栏图标）未实现，macOS 上关闭窗口暂时总是退出。
 
 ## 5. 验收
 

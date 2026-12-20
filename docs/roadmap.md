@@ -2,15 +2,23 @@
 
 ## 1. 里程碑
 
-| 阶段 | 目标 | 验收 |
-| --- | --- | --- |
-| M0 技术验证 | 跑通 GPUI Kit 的编辑器与 Markdown 预览，选定 GPUI 后端，钉版并建立性能基线 | 通过下方验证门 |
-| M1 骨架 | 标签栏、会话恢复、自动保存、实例锁、打开 / 另存为、字体与主题 | 重启后标签、光标、滚动位置完整恢复 |
-| M2 工具箱 | 算子注册表接入右键菜单与命令面板，第一梯队全部算子，两标签 Diff | 场景 S1 / S2 / S3 可完整走通 |
-| M3 界面打磨 | Markdown 预览；自绘标题栏（不用系统原生标题栏）、可折叠的菜单栏、工具栏、设置页、右键菜单与亮暗主题切换的交互打磨 | 场景 S4 / S5 可完整走通；主路径不需要手改 `settings.json` |
-| M4 打包发布 | Windows 便携 zip 与安装包、CI、macOS 适配与安装包；release 分包调 `opt-level`（见 [M0 验证报告](./m0-report.md)第 9 节）；发布 v0.1 | Windows 与 macOS 安装包可装可用 |
+| 阶段 | 目标 | 验收 | 状态 |
+| --- | --- | --- | --- |
+| M0 技术验证 | 跑通 GPUI Kit 的编辑器与 Markdown 预览，选定 GPUI 后端，钉版并建立性能基线 | 通过下方验证门 | 完成（Windows；macOS 随 M4 补测） |
+| M1 骨架 | 标签栏、会话恢复、自动保存、实例锁、打开 / 另存为、字体与主题 | 重启后标签、光标、滚动位置完整恢复 | 完成 |
+| M2 工具箱 | 算子注册表接入右键菜单与命令面板，第一梯队全部算子，两标签 Diff | 场景 S1 / S2 / S3 可完整走通 | 完成 |
+| M3 界面打磨 | Markdown 预览；自绘标题栏（不用系统原生标题栏）、可折叠的菜单栏、工具栏、设置页、右键菜单与亮暗主题切换的交互打磨；IDE 行命令、单实例、托盘、小窗、自定义快捷键 | 场景 S4 / S5 可完整走通；主路径不需要手改 `settings.json` | 完成（Windows） |
+| M4 打包发布 | Windows 便携 zip、GitHub Actions CI、release 分包调 `opt-level`（见 [M0 验证报告](./m0-report.md)第 9 节）；之后 macOS 适配与 `.dmg`；发布 v0.1 | Windows 便携版解压即用；macOS 安装包可装可用 | 进行中 |
 
-## 2. M0 任务清单
+## 2. M4 任务清单
+
+1. 推到 GitHub，GitHub Actions 在 Windows 与 macOS 上跑 fmt、clippy、test；macOS 适配前它的失败不阻塞。
+2. release 分包调 `opt-level`，重测包体与冷启动。
+3. Windows 便携 zip：程序、空的 `portable` 文件、README 与许可证；由 CI 在打 tag 时构建并附到 GitHub Release。安装包（Inno Setup 等）v0.1 不做。
+4. macOS 适配：代码里的 `TODO(macOS)`（托盘、置顶、关窗不退出、红绿灯、系统菜单栏、快捷键符号），补测 M0 验证门，`.app` 签名公证后打 `.dmg`，CI 的 macOS 任务改为必须通过。
+5. 发布 v0.1。
+
+## 2.1 M0 任务清单（已完成）
 
 1. 在根 `Cargo.toml` 加入 `gpui-kit`，用 `=` 精确钉版，`default-features = false` 并显式开启所需 feature（见[技术选型](./tech-selection.md)第 4 节），提交 `Cargo.lock`。
 2. 在 `notelet-shell` 建立编辑器适配器；在 `notelet-app` 打开窗口并接入 `notelet_core::textops::registry()`。
@@ -53,5 +61,5 @@
 | tree-sitter 语法拉大包体 | 安装包超标 | 只开启 12 种语言的 feature；其余不做 |
 | 10 MB 级文本卡顿，尤其是单行超长 | 场景 S2 / S3 失败 | 大文件模式；仍不行则按退路处理 |
 | JSON 格式化改写了数据 | key 顺序、数字精度、重复 key 被改动 | 自写只改空白的格式化器，用含大数、重复 key 的样例做测试 |
-| 两个实例同时写草稿 | 草稿互相覆盖丢失 | v0.1 用实例锁，第二个实例提示后退出 |
+| 两个实例同时写草稿 | 草稿互相覆盖丢失 | 单实例：再次启动把要打开的文件交给已有实例后退出，始终只有一个进程写草稿；不做多窗口 |
 | 标签栏、菜单、命令面板的自研工作量 | 延期 | 这部分与 UI 框架解耦，逻辑在 core，M1 用最简实现 |

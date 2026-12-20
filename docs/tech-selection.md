@@ -94,8 +94,8 @@ M0 验证门（见[路线图](./roadmap.md)）不通过时，按下面的顺序�
 | 文件编码 | v0.1 只支持 UTF-8（容忍 BOM） | 其它编码打开时明确报错，不猜测、不乱码；GBK / UTF-16 等在国内运维场景常见，是否用 `encoding_rs` 支持在 M1 结束前决定 |
 | Markdown | GPUI Kit TextView | 不引入 WebView |
 | 持久化 | `serde` + `serde_json`；原子写（写临时文件后重命名） | 见 `notelet-core::fileio` |
-| 打包 | Windows 便携版 + 安装包；macOS `.app` 签名公证 | 见[平台支持策略](./platforms.md) |
-| CI | GitHub Actions：Windows 与 macOS 上跑 fmt、clippy、test | 工具链版本与 `rust-toolchain.toml` 一致 |
+| 打包 | Windows 便携 zip（安装包以后再做）；macOS `.app` 签名公证后打 `.dmg` | 见[平台支持策略](./platforms.md) |
+| CI | GitHub Actions：Windows 与 macOS 上跑 fmt、clippy、test；macOS 适配前它的失败不阻塞 | 工具链版本与 `rust-toolchain.toml` 一致 |
 
 ## 7. 排除的路线
 

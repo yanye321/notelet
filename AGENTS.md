@@ -25,7 +25,7 @@ Notelet 是面向开发者与运维的「片段暂存区」：存放近期会反
 - **仅支持 Windows + macOS**：不要新增 Linux 代码、依赖、构建产物或文档承诺。
 - **中英文同步**：任何用户可见文案必须同时补齐 `zh-CN` 与 `en-US` 词条，不允许只写一种语言。
 - **尊重 dirty worktree**：不要回滚或覆盖非本轮改动；需要动到已修改文件时先读清楚。提交时只 `git add` 本轮改过的路径，不用 `git add -A`；设计过程稿放 `.kiro/creative-design/`，不进版本库。
-- **提交与分支策略**：直接在 `main` 上提交并推送，不新建工作分支；提交信息用单行 Conventional Commits（`feat:`、`fix:`、`refactor:`、`docs:`）。
+- **提交与分支策略**：直接在 `main` 上提交并推送到 GitHub 的 `origin`，不新建工作分支；提交信息用单行 Conventional Commits（`feat:`、`fix:`、`refactor:`、`docs:`、`ci:`、`chore:`）。推送前本地跑完「完成定义」里的检查，CI 失败要先修。
 - 不做超出当前需求的抽象、兼容垫片或提前优化；遇到真实复杂度再抽象。
 
 ## 技术栈
@@ -49,8 +49,15 @@ crates/
     src/fileio.rs    # 原子写与文件读取
     src/i18n.rs      # 词条加载与查找
     locales/         # zh-CN.json、en-US.json，键集合必须一致
+    src/editing.rs   # IDE 行命令：纯函数
+    src/instance.rs  # 单实例：本机端口 + 令牌
+    src/store.rs     # 数据目录：会话、草稿、设置、实例锁
   shell/             # gpui-kit 适配层：编辑器控件、Markdown 预览。业务只经这里使用这两个控件
-  app/               # 应用外壳：窗口、标签栏、菜单、命令面板、状态栏、启动流程
+  app/               # 应用外壳：启动流程、键位表（keymap.rs）、托盘（tray.rs）、窗口操作（window_ops.rs）
+    src/workbench/   # 主视图：标题栏与标签、工具栏、状态信息、菜单、命令面板、设置页、对比、预览、小窗、关闭询问
+vendor/              # 打了补丁的 gpui_platform_windows（空闲时不出帧），经 [patch.crates-io] 使用；升级 gpui-kit 时要重新对比上游
+scripts/             # 验证脚本：idle-wakeups.ps1（空闲唤醒）、m0-*.ps1（M0 基线）
+.github/workflows/   # GitHub Actions CI
 docs/                # 需求、选型、架构、路线图、国际化、平台策略
 assets/
   brand/             # 品牌源文件：SVG 母版与生成脚本 build.py（规格见其中的 README.md）
@@ -64,16 +71,22 @@ cargo run -p notelet-app
 cargo fmt
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+pwsh -File scripts/idle-wakeups.ps1 -Exe target/release/notelet.exe   # 改了渲染、动画、定时器后复测空闲唤醒
 ```
 
-## 当前阶段：M0 技术验证
+测试与性能脚本用环境变量 `NOTELET_DATA_DIR` 隔离数据目录，不要碰用户自己的草稿。
 
-`shell` 与 `app` 目前是空壳。M0 的任务按顺序：
+## 当前阶段：M4 打包发布
 
-1. 在根 `Cargo.toml` 的 `[workspace.dependencies]` 加入 `gpui-kit`，用 `=` 精确钉版，`default-features = false` 并显式开启所需 feature（见 `docs/tech-selection.md` 第 4 节），提交更新后的 `Cargo.lock`。
-2. 在 `shell` 中建立编辑器适配器（取 / 设选区、替换文本、订阅变更、焦点），在 `app` 中打开窗口并把 `core::textops::registry()` 接到右键菜单。
-3. 用 `gpui-pre` 与 `gpui-fast` 两个后端分别跑通 `docs/roadmap.md` 里的验证门，选定后端。不通过时按 `docs/tech-selection.md` 第 5 节的退路顺序处理。
+M0–M3 已在 Windows 上完成。M4 按顺序：
 
+1. GitHub Actions CI（`.github/workflows/ci.yml`）：Windows 与 macOS 上跑 fmt、clippy、test；macOS 适配前它的失败不阻塞。
+2. release 分包调 `opt-level`，重测包体（< 20 MB）与冷启动（< 300 ms）。
+3. Windows 便携 zip（程序 + 空的 `portable` 文件 + README + 许可证），打 tag 时由 CI 构建并附到 GitHub Release。安装包 v0.1 不做。
+4. macOS 适配：处理代码里的 `TODO(macOS)`，补测 `docs/roadmap.md` 的验证门，`.app` 签名公证后打 `.dmg`，CI 的 macOS 任务改为必须通过。
+5. 发布 v0.1。
+
+不做多窗口：单实例保证只有一个进程写草稿。
 ## Rust 约定
 
 - 依赖版本只写主版本号，如 `"2"`；确需收窄时最多写到 minor。例外：`gpui-kit` 必须在根 `Cargo.toml` 用 `=` 精确钉版，且 `default-features = false`；不单独依赖 gpui、gpui-base、gpui-component、gpui-fast，它们由提交进仓库的 `Cargo.lock` 锁定。升级只在专门的提交中做（一起更新版本与 `Cargo.lock`），升级后重跑性能基线，并顺带用 `gpui-fast` 测一遍；切回 `gpui-fast` 的条件见 `docs/tech-selection.md` 第 3 节。
