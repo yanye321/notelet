@@ -26,7 +26,7 @@ use notelet_core::editing;
 use notelet_core::fileio::LineEnding;
 use notelet_core::session::TabId;
 use notelet_core::session::{PreviewMode, Tab, TabKind};
-use notelet_core::settings::Theme as ThemeSetting;
+use notelet_core::settings::{TabDoubleClick, Theme as ThemeSetting};
 use notelet_shell::CursorInfo;
 
 use super::menus::fill_popup;
@@ -158,6 +158,7 @@ impl Workbench {
                 let entity = entity.clone();
                 let drop_entity = entity.clone();
                 let middle_entity = entity.clone();
+                let double_entity = entity.clone();
                 let close = Button::new(("close-tab", index))
                     .icon(IconName::Close)
                     .ghost()
@@ -178,6 +179,16 @@ impl Workbench {
                     .drag_over::<DraggedTab>(|style, _, _, cx| style.bg(cx.theme().drop_target))
                     .on_drop(move |dragged: &DraggedTab, _, cx| {
                         drop_entity.update(cx, |this, cx| this.move_tab(dragged.id, index, cx));
+                    })
+                    // 双击按设置重命名或关闭。标签自己处理左键按下时会停止冒泡，所以在捕获阶段看。
+                    .capture_any_mouse_down(move |event, window, cx| {
+                        if event.button != MouseButton::Left || event.click_count != 2 {
+                            return;
+                        }
+                        double_entity.update(cx, |this, cx| match this.settings.tab_double_click {
+                            TabDoubleClick::Rename => this.prompt_rename(id, window, cx),
+                            TabDoubleClick::Close => this.close(id, window, cx),
+                        });
                     })
                     // 中键关闭，和浏览器一致。
                     .on_mouse_down(MouseButton::Middle, move |_, window, cx| {

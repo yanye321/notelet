@@ -343,8 +343,7 @@ fn main() {
 
                 let workbench = view.clone();
                 window.on_window_should_close(cx, move |window, cx| {
-                    workbench.update(cx, |workbench, cx| workbench.flush_now(window, cx));
-                    true
+                    workbench.update(cx, |workbench, cx| workbench.should_close(window, cx))
                 });
 
                 if bench.open_settings {

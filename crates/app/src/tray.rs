@@ -1,4 +1,4 @@
-//! 托盘图标与「最小化到托盘」。
+//! 托盘图标与「关闭到托盘」。
 //!
 //! Windows 用 `Shell_NotifyIconW`：建一个不显示的顶层窗口接收托盘消息，消息由 gpui 主线程的消息循环分发，
 //! 不需要额外线程或定时器。窗口过程里只往通道里发命令，真正的处理在 gpui 的任务里，避免在系统回调里碰 `App`。
@@ -50,19 +50,6 @@ impl Tray {
     }
 }
 
-/// 窗口是否处于最小化。
-pub fn is_minimized(window: &Window) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        windows_tray::hwnd(window).is_some_and(windows_tray::is_minimized)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = window;
-        false
-    }
-}
-
 /// 隐藏窗口，任务栏按钮随之消失。
 pub fn hide_window(window: &Window) {
     #[cfg(target_os = "windows")]
@@ -98,8 +85,9 @@ mod windows_tray {
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
         GetCursorPos, IDI_APPLICATION, IsIconic, IsWindowVisible, LoadIconW, MF_SEPARATOR,
         MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE,
-        SetForegroundWindow, ShowWindowAsync, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-        WINDOW_EX_STYLE, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
+        SW_SHOW, SetForegroundWindow, ShowWindowAsync, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+        TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+        WS_OVERLAPPED,
     };
     use windows::core::{PCWSTR, w};
 
@@ -309,11 +297,6 @@ mod windows_tray {
         }
     }
 
-    pub(super) fn is_minimized(hwnd: HWND) -> bool {
-        // SAFETY：只查询窗口状态。
-        unsafe { IsIconic(hwnd).as_bool() }
-    }
-
     // 用异步版本：同步的 ShowWindow 会当场把 WM_SIZE 等消息送进 gpui 的窗口过程，而调用方正在 App 的更新里，
     // gpui 借不到 App，这些消息就丢了。
     pub(super) fn hide(hwnd: HWND) {
@@ -324,10 +307,12 @@ mod windows_tray {
     }
 
     pub(super) fn show(hwnd: HWND) {
-        // SAFETY：显示自己的窗口。隐藏前是最小化的，SW_RESTORE 同时恢复大小。
+        // SAFETY：显示自己的窗口。最小化的用 SW_RESTORE 还原；隐藏的用 SW_SHOW，保持隐藏前的最大化状态。
         unsafe {
-            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            } else if !IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindowAsync(hwnd, SW_SHOW);
             }
         }
     }

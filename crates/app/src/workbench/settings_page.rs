@@ -15,7 +15,7 @@ use gpui_kit::{
     Action, AnyWindowHandle, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
-use notelet_core::settings::{Settings, Theme as ThemeSetting};
+use notelet_core::settings::{Settings, TabDoubleClick, Theme as ThemeSetting};
 use notelet_shell::actions::{
     CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, Redo, Replace, Search,
     SelectAllOccurrences, SelectNextOccurrence, ToggleLineComment, Undo,
@@ -218,6 +218,33 @@ impl Workbench {
             )
             .default_value(SharedString::from("system")),
         );
+        let double_click_value: SharedString = match s.tab_double_click {
+            TabDoubleClick::Rename => "rename",
+            TabDoubleClick::Close => "close",
+        }
+        .into();
+        let tab_double_click = SettingItem::new(
+            t("settings.tab_double_click"),
+            SettingField::dropdown(
+                vec![
+                    ("rename".into(), t("command.rename_tab")),
+                    ("close".into(), t("command.close_tab")),
+                ],
+                move |_| double_click_value.clone(),
+                setter(
+                    entity.clone(),
+                    handle,
+                    |this, value: SharedString, window, cx| {
+                        let action = match value.as_ref() {
+                            "close" => TabDoubleClick::Close,
+                            _ => TabDoubleClick::Rename,
+                        };
+                        this.change_settings(window, cx, |s| s.tab_double_click = action);
+                    },
+                ),
+            )
+            .default_value(SharedString::from("rename")),
+        );
         let fonts = self.font_names.clone().unwrap_or_default();
         let font_options = |current: &str, default_label: SharedString| {
             let mut options: Vec<(SharedString, SharedString)> = vec![("".into(), default_label)];
@@ -335,16 +362,17 @@ impl Workbench {
                         },
                     ))
                     // TODO(macOS)：托盘（菜单栏图标）还没实现，macOS 上不显示这一项。
+                    .item(tab_double_click)
                     .items(cfg!(target_os = "windows").then(|| {
                         switch(
-                            "settings.minimize_to_tray",
-                            s.minimize_to_tray,
-                            defaults.minimize_to_tray,
+                            "settings.close_to_tray",
+                            s.close_to_tray,
+                            defaults.close_to_tray,
                             |this, value, window, cx| {
-                                this.change_settings(window, cx, |s| s.minimize_to_tray = value);
+                                this.change_settings(window, cx, |s| s.close_to_tray = value);
                             },
                         )
-                        .description(t("settings.minimize_to_tray_hint"))
+                        .description(t("settings.close_to_tray_hint"))
                     })),
             );
 

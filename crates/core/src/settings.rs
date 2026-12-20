@@ -13,6 +13,15 @@ pub enum Theme {
     Dark,
 }
 
+/// 双击标签的动作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabDoubleClick {
+    #[default]
+    Rename,
+    Close,
+}
+
 /// 用户设置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "snake_case")]
@@ -42,8 +51,10 @@ pub struct Settings {
     pub show_menu_bar: bool,
     /// 底部状态栏。
     pub show_status_bar: bool,
-    /// 最小化时隐藏任务栏按钮，只在托盘留一个图标。打开后托盘图标常驻。
-    pub minimize_to_tray: bool,
+    /// 关闭窗口时隐藏到托盘而不退出，从托盘菜单退出。打开后托盘图标常驻。
+    pub close_to_tray: bool,
+    /// 双击标签做什么。
+    pub tab_double_click: TabDoubleClick,
 }
 
 impl Default for Settings {
@@ -64,7 +75,8 @@ impl Default for Settings {
             show_toolbar: false,
             show_menu_bar: false,
             show_status_bar: true,
-            minimize_to_tray: false,
+            close_to_tray: false,
+            tab_double_click: TabDoubleClick::Rename,
         }
     }
 }

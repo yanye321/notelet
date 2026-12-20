@@ -177,10 +177,8 @@ pub struct Workbench {
     _activation: Subscription,
     /// 标题栏标签条的滚动位置；切换标签时把活动标签滚到可见处。
     tab_scroll: gpui_kit::ScrollHandle,
-    /// 「最小化到托盘」打开时的托盘图标。
+    /// 「关闭到托盘」打开时的托盘图标。
     tray: Option<crate::tray::Tray>,
-    /// 最小化时按设置隐藏到托盘。
-    _visibility: Subscription,
 }
 
 impl Workbench {
@@ -219,7 +217,6 @@ impl Workbench {
             }),
             tab_scroll: gpui_kit::ScrollHandle::new(),
             tray: None,
-            _visibility: Self::observe_minimize(window, cx),
         };
         this.sync_tray(window, cx);
 
@@ -780,7 +777,7 @@ impl Workbench {
 
     /// 按设置显示或移除托盘图标，并处理托盘发来的命令。
     fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.settings.minimize_to_tray {
+        if !self.settings.close_to_tray {
             self.tray = None;
             return;
         }
@@ -815,24 +812,15 @@ impl Workbench {
         .detach();
     }
 
-    /// 窗口最小化后（不再可见）按设置隐藏到托盘，任务栏按钮随之消失。
-    fn observe_minimize(window: &mut Window, cx: &mut Context<Self>) -> Subscription {
-        let workbench = cx.entity().downgrade();
-        window.observe_window_visibility(move |visibility, window, cx| {
-            if visibility.is_visible() {
-                return;
-            }
-            let to_tray = workbench
-                .read_with(cx, |this, _| {
-                    this.settings.minimize_to_tray && this.tray.is_some()
-                })
-                .unwrap_or(false);
-            if to_tray && crate::tray::is_minimized(window) {
-                crate::tray::hide_window(window);
-            }
-        })
+    /// 用户关闭窗口时调用，返回是否真的关闭。先把草稿写盘；「关闭到托盘」打开时隐藏窗口、不退出。
+    pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.flush_now(window, cx);
+        if self.settings.close_to_tray && self.tray.is_some() {
+            crate::tray::hide_window(window);
+            return false;
+        }
+        true
     }
-
     /// 处理再次启动的进程发来的请求：把窗口带到前台，打开它带来的文件。
     pub fn listen_for_instances(
         &mut self,
@@ -1193,7 +1181,7 @@ impl Workbench {
         if self.settings.closed_draft_days != before.closed_draft_days {
             self.purge_closed(cx);
         }
-        if self.settings.minimize_to_tray != before.minimize_to_tray {
+        if self.settings.close_to_tray != before.close_to_tray {
             self.sync_tray(window, cx);
         }
     }

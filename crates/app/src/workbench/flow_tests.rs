@@ -696,3 +696,52 @@ fn expired_closed_drafts_are_deleted_but_open_ones_are_kept(cx: &mut TestAppCont
     assert!(!fixture.data.draft_path(&old).exists());
     assert!(fixture.data.draft_path(&kept).exists());
 }
+
+#[gpui_kit::test]
+fn double_clicking_a_tab_renames_or_closes_it(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    use notelet_core::settings::TabDoubleClick;
+
+    let (_fixture, view, cx) = open(cx);
+    open_tabs(&view, 2, cx);
+    let double_click = |index: usize, cx: &mut VisualTestContext| {
+        let position = view.read_with(cx, |view, _| {
+            view.tab_scroll
+                .bounds_for_item(index)
+                .expect("tab bounds")
+                .center()
+        });
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count,
+            });
+        }
+        cx.run_until_parked();
+    };
+
+    // 默认重命名：弹出对话框，标签数不变。
+    double_click(0, cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(view.read_with(cx, |view, _| view.session.tabs.len()), 3);
+    cx.update(|window, cx| window.close_dialog(cx));
+    cx.run_until_parked();
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.tab_double_click = TabDoubleClick::Close)
+        })
+    });
+    double_click(0, cx);
+    assert_eq!(view.read_with(cx, |view, _| view.session.tabs.len()), 2);
+}
