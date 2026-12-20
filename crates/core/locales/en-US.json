@@ -6,6 +6,7 @@
   "tab": {
     "untitled": "Untitled",
     "new": "New tab",
+    "all_tabs": "All Tabs",
     "close": "Close tab",
     "untitled_n": "Untitled {n}",
     "rename_title": "Rename Tab",

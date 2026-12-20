@@ -13,6 +13,7 @@ mod menus;
 mod palette;
 mod preview;
 mod settings_page;
+mod style;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -1402,6 +1403,7 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
         ThemeSetting::Light => Theme::change(ThemeMode::Light, window, cx),
         ThemeSetting::Dark => Theme::change(ThemeMode::Dark, window, cx),
     }
+    style::apply_palette(cx);
 
     let ui_family = settings.ui_font_family.trim().to_string();
     let mono_family = settings.font_family.trim().to_string();

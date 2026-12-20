@@ -10,12 +10,13 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::tab::{Tab as TabItem, TabBar};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, TitleBar, WindowExt as _,
     h_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, AppContext as _, ClipboardItem, Context, Focusable as _,
     InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, ModifiersChangedEvent,
@@ -30,12 +31,9 @@ use notelet_core::settings::{TabDoubleClick, Theme as ThemeSetting};
 use notelet_shell::CursorInfo;
 
 use super::menus::fill_popup;
+use super::style;
 use super::{CommandPalette, CompareTabs, GoToLine, OpenFile, RunTextOp, SaveFile, Workbench};
 use notelet_shell::actions::{Redo, Replace, Search, Undo};
-
-/// 工具栏与状态栏的高度。
-const TOOLBAR_HEIGHT: f32 = 32.;
-const STATUS_BAR_HEIGHT: f32 = 24.;
 
 impl Workbench {
     // ----- 标题栏 -----
@@ -46,7 +44,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let menu = self.render_menu_area(window, cx);
-        let tabs = self.render_tab_bar(cx);
+        let tabs = self.render_tab_bar(window, cx);
         let entity = cx.entity();
         let new_tab = Button::new("new-tab")
             .icon(IconName::Plus)
@@ -56,32 +54,45 @@ impl Workbench {
             .on_click(move |_, window, cx| {
                 entity.update(cx, |this, cx| this.new_draft(None, window, cx));
             });
+        // 标题栏两侧的按钮与标签垂直居中对齐。
+        let slot = |element: AnyElement| {
+            h_flex()
+                .occlude()
+                .h(px(style::TAB_HEIGHT))
+                .flex_none()
+                .items_center()
+                .child(element)
+        };
 
         // TitleBar 的内容条按内容撑宽，标签一多就把窗口按钮挤出窗口。内容放进绝对定位的一层，
         // 不参与内容条的尺寸计算，宽度跟随标题栏，标签条才会在放不下时滚动。
-        TitleBar::new().border_b_0().child(
-            div().size_full().relative().child(
-                h_flex()
-                    .absolute()
-                    .inset_0()
-                    .gap_1()
-                    .child(div().occlude().child(menu))
-                    .child(
-                        h_flex()
-                            .occlude()
-                            .h_full()
-                            .min_w_0()
-                            .flex_shrink(1.)
-                            .child(tabs),
-                    )
-                    .child(div().occlude().child(new_tab))
-                    // 空白处不挡拖动区：拖动窗口、双击最大化。
-                    .child(div().flex_1().h_full().min_w(px(48.)))
-                    .child(div().occlude().pr_1().child(self.render_theme_button(cx))),
-            ),
-        )
+        TitleBar::new()
+            .h(px(style::TITLE_BAR_HEIGHT))
+            .border_b_0()
+            .child(
+                div().size_full().relative().child(
+                    h_flex()
+                        .absolute()
+                        .inset_0()
+                        .items_end()
+                        .gap_1()
+                        .child(slot(menu))
+                        .child(
+                            h_flex()
+                                .occlude()
+                                .h_full()
+                                .items_end()
+                                .min_w_0()
+                                .flex_shrink(1.)
+                                .child(tabs),
+                        )
+                        .child(slot(new_tab.into_any_element()))
+                        // 空白处不挡拖动区：拖动窗口、双击最大化。
+                        .child(div().flex_1().h_full().min_w(px(48.)))
+                        .child(slot(self.render_theme_button(cx).into_any_element()).pr_1()),
+                ),
+            )
     }
-
     /// 菜单区：默认是一个菜单按钮；设置为常驻或按 Alt 时展开为菜单栏。
     fn render_menu_area(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         if self.settings.show_menu_bar || self.menu_bar_open {
@@ -136,61 +147,166 @@ impl Workbench {
             })
     }
 
-    fn render_tab_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let active = self
+    /// 标签条：活动标签用纸面色并与下方连成一片，其余标签透明，之间用细竖线分隔，悬停时显出淡底色。
+    /// 放不下时横向滚动，右端出现下拉按钮列出全部标签。
+    fn render_tab_bar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let (surface, foreground, muted, border) = (
+            theme.background,
+            theme.foreground,
+            theme.muted_foreground,
+            theme.border,
+        );
+        let chrome = theme.title_bar;
+        let drop_target = theme.drop_target;
+        let hover = style::hover_background();
+        let close_label: SharedString = self.t("tab.close").into();
+        let labels = Rc::new(TabMenuLabels::new(self));
+        let entity = cx.entity();
+        let count = self.session.tabs.len();
+        let active_index = self
             .session
             .active
-            .and_then(|id| self.session.tabs.iter().position(|tab| tab.id == id))
-            .unwrap_or(0);
-        let close_label: SharedString = self.t("tab.close").into();
-        let entity = cx.entity();
+            .and_then(|id| self.session.tabs.iter().position(|tab| tab.id == id));
 
-        let tabs = self
+        let tabs: Vec<AnyElement> = self
             .session
             .tabs
             .iter()
             .enumerate()
             .map(|(index, tab)| {
-                let mut title = self.display_title(tab);
-                if matches!(tab.kind, TabKind::File { dirty: true, .. }) {
-                    title.insert_str(0, "● ");
-                }
                 let id = tab.id;
-                let entity = entity.clone();
-                let drop_entity = entity.clone();
-                let middle_entity = entity.clone();
-                let double_entity = entity.clone();
-                let close = Button::new(("close-tab", index))
-                    .icon(IconName::Close)
-                    .ghost()
-                    .xsmall()
-                    .tooltip(close_label.clone())
+                let active = active_index == Some(index);
+                let dirty = matches!(tab.kind, TabKind::File { dirty: true, .. });
+                let title: SharedString = self.display_title(tab).into();
+                let group = SharedString::from(format!("tab-{index}"));
+                // 活动标签和它左边的标签不画分隔线，活动标签两侧本来就有色差。
+                let separator = !active && active_index != Some(index + 1) && index + 1 < count;
+                let menu = TabMenu {
+                    id,
+                    is_last: index + 1 == count,
+                    is_only: count == 1,
+                    is_active: active,
+                    has_path: self.tab_path(tab).is_some(),
+                    labels: labels.clone(),
+                };
+
+                let close_entity = entity.clone();
+                let close = div()
+                    .id(("close-tab", index))
+                    .size(px(18.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .text_color(muted)
+                    .hover(move |style| style.bg(hover).text_color(foreground))
+                    .when(!active, |close| {
+                        close
+                            .invisible()
+                            .group_hover(group.clone(), |style| style.visible())
+                    })
+                    .tooltip({
+                        let label = close_label.clone();
+                        move |window, cx| Tooltip::new(label.clone()).build(window, cx)
+                    })
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
-                        entity.update(cx, |this, cx| this.close(id, window, cx));
+                        close_entity.update(cx, |this, cx| this.close(id, window, cx));
+                    })
+                    .child(Icon::new(IconName::Close).size(px(12.)));
+                // 文件有未保存的修改时显示圆点，悬停时换成关闭按钮。
+                let dirty_dot = dirty.then(|| {
+                    div()
+                        .absolute()
+                        .size(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .group_hover(group.clone(), |style| style.invisible())
+                        .child(
+                            div()
+                                .size(px(7.))
+                                .rounded_full()
+                                .bg(foreground.opacity(0.55)),
+                        )
+                });
+                let close_slot = div()
+                    .relative()
+                    .size(px(18.))
+                    .flex_none()
+                    .children(dirty_dot)
+                    .child(if dirty {
+                        close
+                            .invisible()
+                            .group_hover(group.clone(), |s| s.visible())
+                    } else {
+                        close
                     });
+
+                let click_entity = entity.clone();
+                let drop_entity = entity.clone();
+                let middle_entity = entity.clone();
+                let menu_entity = entity.clone();
                 let dragged = DraggedTab {
                     id,
-                    title: title.clone().into(),
+                    title: title.clone(),
                 };
-                TabItem::new()
-                    .label(title)
-                    .suffix(close)
-                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-                    .drag_over::<DraggedTab>(|style, _, _, cx| style.bg(cx.theme().drop_target))
-                    .on_drop(move |dragged: &DraggedTab, _, cx| {
-                        drop_entity.update(cx, |this, cx| this.move_tab(dragged.id, index, cx));
+                div()
+                    .id(("tab", index))
+                    .group(group.clone())
+                    .relative()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(6.))
+                    .h(px(style::TAB_HEIGHT))
+                    .min_w(px(style::TAB_MIN_WIDTH))
+                    .max_w(px(style::TAB_MAX_WIDTH))
+                    .pl(px(12.))
+                    .pr(px(7.))
+                    .rounded_t(px(style::TAB_RADIUS))
+                    .text_size(px(13.))
+                    .when(active, |tab| tab.bg(surface).text_color(foreground))
+                    .when(!active, |tab| {
+                        tab.text_color(muted)
+                            .hover(move |style| style.bg(hover).text_color(foreground))
                     })
-                    // 双击按设置重命名或关闭。标签自己处理左键按下时会停止冒泡，所以在捕获阶段看。
-                    .capture_any_mouse_down(move |event, window, cx| {
-                        if event.button != MouseButton::Left || event.click_count != 2 {
-                            return;
-                        }
-                        // 不再交给标签：它在点击后会激活标签、把焦点给编辑器，抢走重命名框的焦点。
-                        cx.stop_propagation();
-                        double_entity.update(cx, |this, cx| match this.settings.tab_double_click {
-                            TabDoubleClick::Rename => this.prompt_rename(id, window, cx),
-                            TabDoubleClick::Close => this.close(id, window, cx),
+                    .children(active.then(|| tab_flare(true, surface, chrome)))
+                    .children(active.then(|| tab_flare(false, surface, chrome)))
+                    .children(separator.then(|| {
+                        div()
+                            .absolute()
+                            .right_0()
+                            .top(px(8.))
+                            .bottom(px(8.))
+                            .w(px(1.))
+                            .bg(border)
+                            .group_hover(group.clone(), |style| style.invisible())
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(title.clone()),
+                    )
+                    .child(close_slot)
+                    .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+                    .on_click(move |event, window, cx| {
+                        click_entity.update(cx, |this, cx| {
+                            if event.click_count() == 2 {
+                                match this.settings.tab_double_click {
+                                    TabDoubleClick::Rename => this.prompt_rename(id, window, cx),
+                                    TabDoubleClick::Close => this.close(id, window, cx),
+                                }
+                            } else {
+                                this.activate_index(index, window, cx);
+                            }
                         });
                     })
                     // 中键关闭，和浏览器一致。
@@ -198,80 +314,95 @@ impl Workbench {
                         cx.stop_propagation();
                         middle_entity.update(cx, |this, cx| this.close(id, window, cx));
                     })
+                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                    .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(drop_target))
+                    .on_drop(move |dragged: &DraggedTab, _, cx| {
+                        drop_entity.update(cx, |this, cx| this.move_tab(dragged.id, index, cx));
+                    })
+                    .context_menu(move |popup, _, _| menu.build(popup, &menu_entity))
+                    .into_any_element()
             })
-            .collect::<Vec<_>>();
+            .collect();
 
-        let on_click_entity = entity.clone();
-        let menu_entity = entity;
-        let ids: Vec<TabId> = self.session.tabs.iter().map(|tab| tab.id).collect();
-        let labels = TabMenuLabels::new(self);
-        let active_id = self.session.active;
-        let path_tabs: Vec<bool> = self
+        // 放不下时才显示下拉按钮。是否放得下要等布局之后才知道：布局结果变了就下一帧再画一次。
+        let overflow = self.tab_scroll.max_offset().x > px(0.);
+        let measured = self.tab_scroll.clone();
+        let weak = cx.entity().downgrade();
+        let strip = div()
+            .on_children_prepainted(move |_, window, _| {
+                if (measured.max_offset().x > px(0.)) != overflow {
+                    let weak = weak.clone();
+                    window.on_next_frame(move |_, cx| {
+                        weak.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            })
+            .id("tab-strip")
+            .h_full()
+            .min_w_0()
+            .flex()
+            .items_end()
+            // 留出活动标签两侧外翻圆角的位置，免得被滚动区裁掉。
+            .px(px(style::TAB_FLARE))
+            .overflow_x_scroll()
+            .track_scroll(&self.tab_scroll)
+            .children(tabs);
+        let _ = window;
+
+        h_flex()
+            .h_full()
+            .min_w_0()
+            .items_end()
+            .child(strip)
+            .children(overflow.then(|| self.render_tab_overflow(cx)))
+    }
+
+    /// 标签放不下时右端的下拉按钮，列出全部标签。
+    fn render_tab_overflow(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let entity = cx.entity();
+        let active = self.session.active;
+        let tabs: Vec<(usize, SharedString, bool)> = self
             .session
             .tabs
             .iter()
-            .map(|tab| self.tab_path(tab).is_some())
+            .enumerate()
+            .map(|(index, tab)| {
+                (
+                    index,
+                    self.display_title(tab).into(),
+                    Some(tab.id) == active,
+                )
+            })
             .collect();
-
-        TabBar::new("tabs")
-            .folder()
-            .small()
-            .min_w_0()
-            .max_width(px(220.))
-            .track_scroll(&self.tab_scroll)
-            // 右端的下拉列表列出全部标签，标签多到放不下时从这里切换。
-            .menu(self.session.tabs.len() > 1)
-            .bg(gpui_kit::transparent_black())
-            .children(tabs)
-            .selected_index(active)
-            .on_click(move |index, window, cx| {
-                let index = *index;
-                on_click_entity.update(cx, |this, cx| this.activate_index(index, window, cx));
-            })
-            .context_menu(move |index, menu, _, _| {
-                let Some(id) = ids.get(index).copied() else {
-                    return menu;
-                };
-                let is_last = index + 1 == ids.len();
-                let has_path = path_tabs.get(index).copied().unwrap_or(false);
-                let entity = menu_entity.clone();
-                let item = |label: &SharedString,
-                            run: fn(
-                    &mut Workbench,
-                    TabId,
-                    &mut Window,
-                    &mut Context<Workbench>,
-                )| {
-                    let entity = entity.clone();
-                    PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
-                        entity.update(cx, |this, cx| run(this, id, window, cx));
-                    })
-                };
-
-                let mut menu = menu
-                    .item(item(&labels.rename, Workbench::prompt_rename))
-                    .separator()
-                    .item(item(&labels.close, Workbench::close))
-                    .item(
-                        item(&labels.close_others, Workbench::close_others)
-                            .disabled(ids.len() == 1),
-                    )
-                    .item(item(&labels.close_right, Workbench::close_to_right).disabled(is_last));
-                if Some(id) != active_id {
-                    menu = menu
-                        .separator()
-                        .item(item(&labels.compare, Workbench::compare_with));
-                }
-                if has_path {
-                    menu = menu
-                        .separator()
-                        .item(item(&labels.copy_path, Workbench::copy_path))
-                        .item(item(&labels.reveal, Workbench::reveal));
-                }
-                menu
-            })
+        h_flex()
+            .h(px(style::TAB_HEIGHT))
+            .flex_none()
+            .items_center()
+            .child(
+                Button::new("tab-overflow")
+                    .icon(IconName::ChevronDown)
+                    .ghost()
+                    .small()
+                    .tooltip(SharedString::from(self.t("tab.all_tabs")))
+                    .dropdown_menu(move |mut menu, _, _| {
+                        menu = menu.scrollable(true);
+                        for (index, title, checked) in &tabs {
+                            let entity = entity.clone();
+                            let index = *index;
+                            menu = menu.item(
+                                PopupMenuItem::new(title.clone())
+                                    .checked(*checked)
+                                    .on_click(move |_, window, cx| {
+                                        entity.update(cx, |this, cx| {
+                                            this.activate_index(index, window, cx);
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            )
     }
-
     /// 把标签拖到第 `to` 个标签上：往右拖落在它之后，往左拖落在它之前。
     pub(super) fn move_tab(&mut self, id: TabId, to: usize, cx: &mut Context<Self>) {
         if !self.session.move_tab(id, to) {
@@ -342,7 +473,8 @@ impl Workbench {
             Button::new(id)
                 .icon(Icon::new(icon))
                 .ghost()
-                .small()
+                .w(px(style::TOOL_BUTTON_WIDTH))
+                .h(px(style::TOOL_BUTTON_HEIGHT))
                 .tooltip(SharedString::from(self.t(key)))
         };
         // 发命令的按钮：先把焦点还给编辑器，再按快捷键同样的路径派发；提示里带上快捷键。
@@ -355,14 +487,15 @@ impl Workbench {
             Button::new(id)
                 .icon(Icon::new(icon))
                 .ghost()
-                .small()
+                .w(px(style::TOOL_BUTTON_WIDTH))
+                .h(px(style::TOOL_BUTTON_HEIGHT))
                 .tooltip(SharedString::from(tooltip))
                 .on_click(move |_, window, cx| {
                     entity.update(cx, |this, cx| this.focus_content(window, cx));
                     window.dispatch_action(action.boxed_clone(), cx);
                 })
         };
-        let separator = || div().w(px(1.)).h(px(16.)).mx_1().bg(cx.theme().border);
+        let separator = || div().w(px(1.)).h(px(18.)).mx_2().bg(cx.theme().border);
         let basics = [
             command(
                 "tb-open",
@@ -393,9 +526,10 @@ impl Workbench {
         let space_entity = entity.clone();
         let palette_entity = entity;
         h_flex()
-            .h(px(TOOLBAR_HEIGHT))
-            .px_2()
-            .gap_1()
+            .h(px(style::TOOLBAR_HEIGHT))
+            .px_3()
+            .gap(px(2.))
+            .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border)
             .children(basics)
@@ -417,7 +551,7 @@ impl Workbench {
                     },
                 ),
             )
-            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(cx.theme().border))
+            .child(separator())
             .child(
                 button("tb-wrap", Lucide::TextWrap, "command.toggle_soft_wrap")
                     .selected(self.settings.soft_wrap)
@@ -490,13 +624,14 @@ impl Workbench {
 
         let theme = cx.theme();
         h_flex()
-            .h(px(STATUS_BAR_HEIGHT))
+            .h(px(style::STATUS_BAR_HEIGHT))
             .px_3()
-            .gap_4()
+            .gap_3()
             .text_xs()
             .text_color(theme.muted_foreground)
+            .bg(theme.status_bar)
             .border_t_1()
-            .border_color(theme.border)
+            .border_color(theme.status_bar_border)
             .child(
                 div()
                     .flex_1()
@@ -829,6 +964,72 @@ impl gpui_kit::Render for DraggedTab {
             .text_sm()
             .shadow_md()
             .child(self.title.clone())
+    }
+}
+
+/// 活动标签底部一侧向外翻的圆角：外层是纸面色，里面一块圆角的底板色盖住，露出一道凹弧。
+fn tab_flare(left: bool, surface: gpui_kit::Hsla, chrome: gpui_kit::Hsla) -> impl IntoElement {
+    let size = px(style::TAB_FLARE);
+    let corner = div().size_full().bg(chrome);
+    let corner = if left {
+        corner.rounded_br(size)
+    } else {
+        corner.rounded_bl(size)
+    };
+    let flare = div()
+        .absolute()
+        .bottom_0()
+        .size(size)
+        .bg(surface)
+        .child(corner);
+    if left {
+        flare.left(-size)
+    } else {
+        flare.right(-size)
+    }
+}
+
+/// 一个标签的右键菜单。
+struct TabMenu {
+    id: TabId,
+    is_last: bool,
+    is_only: bool,
+    is_active: bool,
+    has_path: bool,
+    labels: Rc<TabMenuLabels>,
+}
+
+impl TabMenu {
+    fn build(&self, menu: PopupMenu, entity: &gpui_kit::Entity<Workbench>) -> PopupMenu {
+        let id = self.id;
+        let labels = &self.labels;
+        let item =
+            |label: &SharedString,
+             run: fn(&mut Workbench, TabId, &mut Window, &mut Context<Workbench>)| {
+                let entity = entity.clone();
+                PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                    entity.update(cx, |this, cx| run(this, id, window, cx));
+                })
+            };
+
+        let mut menu = menu
+            .item(item(&labels.rename, Workbench::prompt_rename))
+            .separator()
+            .item(item(&labels.close, Workbench::close))
+            .item(item(&labels.close_others, Workbench::close_others).disabled(self.is_only))
+            .item(item(&labels.close_right, Workbench::close_to_right).disabled(self.is_last));
+        if !self.is_active {
+            menu = menu
+                .separator()
+                .item(item(&labels.compare, Workbench::compare_with));
+        }
+        if self.has_path {
+            menu = menu
+                .separator()
+                .item(item(&labels.copy_path, Workbench::copy_path))
+                .item(item(&labels.reveal, Workbench::reveal));
+        }
+        menu
     }
 }
 

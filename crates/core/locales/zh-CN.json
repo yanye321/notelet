@@ -6,6 +6,7 @@
   "tab": {
     "untitled": "未命名",
     "new": "新建标签",
+    "all_tabs": "所有标签",
     "close": "关闭标签",
     "untitled_n": "未命名 {n}",
     "rename_title": "重命名标签",
