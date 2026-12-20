@@ -293,10 +293,25 @@ fn settings_page_opens_renders_and_closes_on_tab_switch(cx: &mut TestAppContext)
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(view.read_with(cx, |view, _| view.settings_open));
+    assert!(view.read_with(cx, |view, _| view.settings_open && view.settings_tab));
 
+    // 切到别的标签：设置页收起，设置标签还在。
     cx.update(|window, cx| view.update(cx, |view, cx| view.activate(first, window, cx)));
-    assert!(!view.read_with(cx, |view, _| view.settings_open));
+    assert!(view.read_with(cx, |view, _| !view.settings_open && view.settings_tab));
+
+    // 回到设置标签，再按关闭标签：只关设置标签，原来的标签不动。
+    let tabs = view.read_with(cx, |view, _| view.session.tabs.len());
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_open_settings(&super::OpenSettings, window, cx);
+            view.on_close_tab(&super::CloseTab, window, cx);
+        });
+    });
+    view.read_with(cx, |view, _| {
+        assert!(!view.settings_open && !view.settings_tab);
+        assert_eq!(view.session.tabs.len(), tabs);
+        assert_eq!(view.session.active, Some(first));
+    });
 }
 
 #[gpui_kit::test]
@@ -526,6 +541,31 @@ fn alt_shortcuts_do_not_toggle_the_menu_bar(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!view.read_with(cx, |view, _| view.menu_bar_open));
     assert_eq!(active_text(&view, cx), "b\na");
+}
+
+#[gpui_kit::test]
+fn alt_from_bringing_the_window_to_front_does_not_open_the_menu_bar(cx: &mut TestAppContext) {
+    use gpui_kit::Modifiers;
+
+    let (_fixture, view, cx) = open(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_editor(window, cx)));
+    // 把窗口带到前台时 gpui 模拟按一下 Alt。
+    cx.update(|window, cx| view.update(cx, |view, _| view.bring_to_front(window)));
+    cx.simulate_modifiers_change(Modifiers::alt());
+    cx.simulate_modifiers_change(Modifiers::default());
+    assert!(!view.read_with(cx, |view, _| view.menu_bar_open));
+
+    // 按着 Alt 离开窗口，回来时平台补发「修饰键已松开」，也不展开。
+    cx.update(|window, cx| {
+        view.update(cx, |view, _| view.alt_ignored_until = None);
+        window.activate_window();
+    });
+    cx.run_until_parked();
+    cx.simulate_modifiers_change(Modifiers::alt());
+    assert!(view.read_with(cx, |view, _| view.alt_armed));
+    cx.deactivate_window();
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |view, _| view.alt_armed));
 }
 
 #[gpui_kit::test]

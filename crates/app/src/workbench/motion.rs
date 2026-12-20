@@ -22,20 +22,36 @@ const ENTER_RISE: f32 = 5.;
 /// 创建后多久内算「新标签」，只有新标签有出现动画，启动时恢复的标签没有。
 const NEW_TAB_WINDOW: chrono::TimeDelta = chrono::TimeDelta::seconds(1);
 
+/// 标签条上的一个标签：会话里的标签，或设置页的标签。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TabKey {
+    Tab(TabId),
+    Settings,
+}
+
+impl std::fmt::Display for TabKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Tab(id) => write!(f, "{id}"),
+            Self::Settings => f.write_str("settings"),
+        }
+    }
+}
+
 /// 悬停与切换的状态，渲染时取一份快照。
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct TabMotionState {
-    hover: Option<TabId>,
+    hover: Option<TabKey>,
     hover_epoch: usize,
     /// 刚移走鼠标、背景正在淡出的标签。
-    unhover: Option<TabId>,
+    unhover: Option<TabKey>,
     unhover_epoch: usize,
     active_epoch: usize,
 }
 
 impl TabMotionState {
     /// 鼠标进入或离开标签。返回是否需要重绘。
-    fn set_hover(&mut self, id: TabId, hovered: bool) -> bool {
+    fn set_hover(&mut self, id: TabKey, hovered: bool) -> bool {
         if hovered {
             if self.hover == Some(id) {
                 return false;
@@ -59,7 +75,7 @@ impl TabMotionState {
 
 /// 一个标签背景层需要的信息。
 pub(super) struct TabBackground {
-    pub id: TabId,
+    pub id: TabKey,
     pub active: bool,
     pub surface: Hsla,
     pub chrome: Hsla,
@@ -161,7 +177,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn set_tab_hover(&mut self, id: TabId, hovered: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_tab_hover(&mut self, id: TabKey, hovered: bool, cx: &mut Context<Self>) {
         if self.tab_motion.set_hover(id, hovered) {
             cx.notify();
         }
@@ -175,12 +191,12 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::TabMotionState;
+    use super::{TabKey, TabMotionState};
     use notelet_core::session::TabId;
 
     #[test]
     fn hover_moves_and_leaves_a_fading_tab() {
-        let (a, b) = (TabId::generate(), TabId::generate());
+        let (a, b) = (TabKey::Tab(TabId::generate()), TabKey::Settings);
         let mut state = TabMotionState::default();
 
         assert!(state.set_hover(a, true));

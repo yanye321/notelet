@@ -31,7 +31,7 @@ use notelet_core::settings::{TabDoubleClick, Theme as ThemeSetting};
 use notelet_shell::CursorInfo;
 
 use super::menus::fill_popup;
-use super::motion::TabBackground;
+use super::motion::{TabBackground, TabKey};
 use super::style;
 use super::{CommandPalette, CompareTabs, GoToLine, OpenFile, RunTextOp, SaveFile, Workbench};
 use notelet_shell::actions::{Redo, Replace, Search, Undo};
@@ -166,9 +166,11 @@ impl Workbench {
         let labels = Rc::new(TabMenuLabels::new(self));
         let entity = cx.entity();
         let count = self.session.tabs.len();
+        // 设置页显示时，设置标签是活动标签，会话里的标签都不算活动。
         let active_index = self
             .session
             .active
+            .filter(|_| !self.settings_open)
             .and_then(|id| self.session.tabs.iter().position(|tab| tab.id == id));
 
         let motion = self.tab_motion();
@@ -183,8 +185,14 @@ impl Workbench {
                 let dirty = matches!(tab.kind, TabKind::File { dirty: true, .. });
                 let title: SharedString = self.display_title(tab).into();
                 let group = SharedString::from(format!("tab-{index}"));
-                // 活动标签和它左边的标签不画分隔线，活动标签两侧本来就有色差。
-                let separator = !active && active_index != Some(index + 1) && index + 1 < count;
+                // 活动标签和它左边的标签不画分隔线，活动标签两侧本来就有色差。设置标签排在最后。
+                let next_active = if index + 1 < count {
+                    active_index == Some(index + 1)
+                } else {
+                    self.settings_open
+                };
+                let has_next = index + 1 < count || self.settings_tab;
+                let separator = !active && !next_active && has_next;
                 let menu = TabMenu {
                     id,
                     is_last: index + 1 == count,
@@ -280,7 +288,7 @@ impl Workbench {
                     })
                     // 背景单独一层，切换与悬停时淡入淡出；文字画在它上面。
                     .child(motion.background(TabBackground {
-                        id,
+                        id: TabKey::Tab(id),
                         active,
                         surface,
                         chrome,
@@ -330,11 +338,14 @@ impl Workbench {
                         drop_entity.update(cx, |this, cx| this.move_tab(dragged.id, index, cx));
                     })
                     .on_hover(move |hovered, _, cx| {
-                        hover_entity.update(cx, |this, cx| this.set_tab_hover(id, *hovered, cx));
+                        hover_entity.update(cx, |this, cx| {
+                            this.set_tab_hover(TabKey::Tab(id), *hovered, cx)
+                        });
                     })
                     .context_menu(move |popup, _, _| menu.build(popup, &menu_entity));
                 motion.enter(id, tab.created_at, tab_element)
             })
+            .chain(self.settings_tab.then(|| self.render_settings_tab(cx)))
             .collect();
 
         // 放不下时才显示下拉按钮。是否放得下要等布局之后才知道：布局结果变了就下一帧再画一次。
@@ -368,6 +379,101 @@ impl Workbench {
             .items_end()
             .child(strip)
             .children(overflow.then(|| self.render_tab_overflow(cx)))
+    }
+
+    /// 设置页的标签：排在标签条最后，不进会话，不能拖动；关闭即关闭设置页。
+    fn render_settings_tab(&self, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (surface, foreground, muted, chrome) = (
+            theme.background,
+            theme.foreground,
+            theme.muted_foreground,
+            theme.title_bar,
+        );
+        let hover = style::hover_background();
+        let active = self.settings_open;
+        let group = SharedString::from("tab-settings");
+        let close_label: SharedString = self.t("tab.close").into();
+        let title: SharedString = self.t("settings.title").into();
+        let (click, close_entity, middle) = (cx.entity(), cx.entity(), cx.entity());
+
+        let close = div()
+            .id("close-settings-tab")
+            .size(px(18.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .text_color(muted)
+            .hover(move |style| style.bg(hover).text_color(foreground))
+            .when(!active, |close| {
+                close
+                    .invisible()
+                    .group_hover(group.clone(), |style| style.visible())
+            })
+            .tooltip(move |window, cx| Tooltip::new(close_label.clone()).build(window, cx))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                close_entity.update(cx, |this, cx| this.close_settings_page(window, cx));
+            })
+            .child(Icon::new(IconName::Close).size(px(12.)));
+
+        div()
+            .id("tab-settings")
+            .group(group.clone())
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .h(px(style::TAB_HEIGHT))
+            .min_w(px(style::TAB_MIN_WIDTH))
+            .max_w(px(style::TAB_MAX_WIDTH))
+            .pl(px(12.))
+            .pr(px(7.))
+            .rounded_t(px(style::TAB_RADIUS))
+            .text_size(px(13.))
+            .when(active, |tab| tab.text_color(foreground))
+            .when(!active, |tab| {
+                tab.text_color(muted)
+                    .hover(move |style| style.text_color(foreground))
+            })
+            .child(self.tab_motion().background(TabBackground {
+                id: TabKey::Settings,
+                active,
+                surface,
+                chrome,
+                hover,
+            }))
+            .child(Icon::new(IconName::Settings).size(px(14.)).flex_none())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(title),
+            )
+            .child(close)
+            .on_click(move |_, window, cx| {
+                click.update(cx, |this, cx| this.open_settings_page(window, cx));
+            })
+            .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
+                cx.stop_propagation();
+                middle.update(cx, |this, cx| this.close_settings_page(window, cx));
+            })
+            .on_hover({
+                let entity = cx.entity();
+                move |hovered, _, cx| {
+                    entity.update(cx, |this, cx| {
+                        this.set_tab_hover(TabKey::Settings, *hovered, cx)
+                    });
+                }
+            })
+            .into_any_element()
     }
 
     /// 标签放不下时右端的下拉按钮，列出全部标签。
@@ -438,7 +544,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if event.modifiers == Modifiers::alt() {
-            self.alt_armed = true;
+            let simulated = self
+                .alt_ignored_until
+                .is_some_and(|until| std::time::Instant::now() < until);
+            self.alt_armed = !simulated;
             return;
         }
 

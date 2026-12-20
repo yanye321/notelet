@@ -72,18 +72,31 @@ impl Workbench {
                 names.into_iter().map(SharedString::from).collect(),
             ));
         }
+        if !self.settings_open {
+            self.note_tab_switch();
+        }
         self.compare = None;
         self.settings_open = true;
+        self.settings_tab = true;
+        // 设置标签排在会话标签后面。
+        self.tab_scroll.scroll_to_item(self.session.tabs.len());
         self.settings_focus.focus(window, cx);
         cx.notify();
     }
 
+    /// 关掉设置标签。设置页正显示着就回到原来的标签。
     pub(super) fn close_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.settings_open {
+        if !self.settings_tab && !self.settings_open {
             return;
         }
+
+        let was_open = self.settings_open;
+        self.settings_tab = false;
         self.settings_open = false;
-        self.focus_content(window, cx);
+        if was_open {
+            self.note_tab_switch();
+            self.focus_content(window, cx);
+        }
         cx.notify();
     }
 

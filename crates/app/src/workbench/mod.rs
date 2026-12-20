@@ -162,8 +162,12 @@ pub struct Workbench {
     menu_bar_open: bool,
     /// 刚按下了单独的 Alt：松开前没有其它输入就切换菜单栏。
     alt_armed: bool,
+    /// 这个时刻之前的 Alt 不算数，见 [`Self::bring_to_front`]。
+    alt_ignored_until: Option<std::time::Instant>,
     /// 正在显示设置页；显示时代替编辑器。
     settings_open: bool,
+    /// 标签条上有设置标签。切到别的标签后它还留着，点它回到设置页；关掉它才消失。不进会话。
+    settings_tab: bool,
     /// 设置页的焦点，聚焦后 `Esc` 才能关闭设置页。
     settings_focus: FocusHandle,
     /// 主视图自己的焦点：编辑器不显示时（对比视图）落在这里，快捷键与菜单命令才有人接。
@@ -219,7 +223,9 @@ impl Workbench {
             menu_bar: AppMenuBar::new(cx),
             menu_bar_open: false,
             alt_armed: false,
+            alt_ignored_until: None,
             settings_open: false,
+            settings_tab: false,
             settings_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
             font_names: None,
@@ -228,8 +234,14 @@ impl Workbench {
             preview_subscription: None,
             preview_task: None,
             _keystrokes: cx.observe_keystrokes(|this, _, _, _| this.alt_armed = false),
-            _activation: cx.observe_window_activation(window, |_, window, cx| {
-                set_cursor_blink(window.is_window_active(), cx);
+            _activation: cx.observe_window_activation(window, |this, window, cx| {
+                let active = window.is_window_active();
+                set_cursor_blink(active, cx);
+                // 按着 Alt 离开窗口（Alt+F4 关到托盘、Alt+Tab）收不到松开；窗口激活时平台会补发一次
+                // 「修饰键已松开」，不在这里取消就会被当成单独按了 Alt，菜单栏自己展开。
+                if !active {
+                    this.alt_armed = false;
+                }
             }),
             tab_scroll: gpui_kit::ScrollHandle::new(),
             tray: None,
@@ -585,10 +597,10 @@ impl Workbench {
 
         self.capture_view_state(cx);
         self.compare = None;
-        self.settings_open = false;
-        if self.session.active != Some(id) {
+        if self.session.active != Some(id) || self.settings_open {
             self.note_tab_switch();
         }
+        self.settings_open = false;
         self.session.active = Some(id);
         if let Some(index) = self.session.tabs.iter().position(|tab| tab.id == id) {
             self.tab_scroll.scroll_to_item(index);
@@ -659,6 +671,10 @@ impl Workbench {
     }
 
     fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open {
+            self.close_settings_page(window, cx);
+            return;
+        }
         if let Some(id) = self.session.active {
             self.close(id, window, cx);
         }
@@ -843,9 +859,9 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             while let Some(command) = commands.next().await {
                 let result = this.update_in(cx, |this, window, cx| match command {
-                    crate::tray::TrayCommand::Show => crate::tray::show_window(window),
+                    crate::tray::TrayCommand::Show => this.bring_to_front(window),
                     crate::tray::TrayCommand::NewTab => {
-                        crate::tray::show_window(window);
+                        this.bring_to_front(window);
                         this.new_draft(None, window, cx);
                     }
                     crate::tray::TrayCommand::Quit => this.on_quit(&Quit, window, cx),
@@ -858,6 +874,15 @@ impl Workbench {
         .detach();
     }
 
+    /// 显示窗口（隐藏在托盘或最小化时）并带到前台。
+    ///
+    /// gpui 在 Windows 上为了能抢到前台，会模拟按一下 Alt；随后一小段时间里的 Alt 不切换菜单栏。
+    fn bring_to_front(&mut self, window: &mut Window) {
+        self.alt_armed = false;
+        self.alt_ignored_until = Some(std::time::Instant::now() + SIMULATED_ALT_GRACE);
+        crate::tray::show_window(window);
+    }
+
     /// 处理再次启动的进程发来的请求：把窗口带到前台，打开它带来的文件。
     pub fn listen_for_instances(
         &mut self,
@@ -868,7 +893,7 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             while let Some(request) = requests.next().await {
                 let result = this.update_in(cx, |this, window, cx| {
-                    crate::tray::show_window(window);
+                    this.bring_to_front(window);
                     for path in &request.open {
                         this.open_path(path, window, cx);
                     }
@@ -1435,6 +1460,8 @@ fn write_all(data: &DataDir, texts: &[(TabId, String)], session: &Session) {
 
 /// 左下角消息显示多久。
 const STATUS_DURATION: Duration = Duration::from_secs(5);
+/// 把窗口带到前台后，多久内的 Alt 视为 gpui 模拟的按键。
+const SIMULATED_ALT_GRACE: Duration = Duration::from_millis(500);
 
 /// 光标闪烁：每 500 ms 切换一次，停止操作 10 秒后停闪、保持常亮，空闲时不再定时出帧。
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
