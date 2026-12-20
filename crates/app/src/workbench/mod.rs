@@ -583,10 +583,30 @@ impl Workbench {
         self.flush(cx);
         self.drop_editor(id);
         self.session.close_tab(id, Utc::now());
+        self.purge_closed(cx);
         self.refresh_menus(cx);
         if let Some(active) = self.session.active {
             self.activate(active, window, cx);
         }
+    }
+
+    /// 按保留天数清理「最近关闭」并删除过期的草稿文件。启动、关闭标签、改保留天数时调用，不靠定时器。
+    fn purge_closed(&mut self, cx: &mut Context<Self>) {
+        let days = self.settings.closed_draft_days;
+        let purged = self.session.purge_closed(Utc::now(), days);
+        if purged.is_empty() {
+            return;
+        }
+
+        if self.persist {
+            for id in &purged {
+                if let Err(error) = self.data.delete_draft(*id) {
+                    log::warn!("deleting expired draft {id}: {error}");
+                }
+            }
+        }
+        self.refresh_menus(cx);
+        self.schedule_save(cx);
     }
 
     fn on_new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -1107,6 +1127,9 @@ impl Workbench {
         } else if settings.persist_drafts && !before.persist_drafts {
             self.dirty.extend(self.editors.keys().copied());
             self.schedule_save(cx);
+        }
+        if self.settings.closed_draft_days != before.closed_draft_days {
+            self.purge_closed(cx);
         }
     }
 

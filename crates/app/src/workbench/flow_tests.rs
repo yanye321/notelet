@@ -664,3 +664,35 @@ fn the_cursor_stops_blinking_when_the_window_loses_focus(cx: &mut TestAppContext
     cx.run_until_parked();
     assert!(!blinking(cx));
 }
+
+#[gpui_kit::test]
+fn expired_closed_drafts_are_deleted_but_open_ones_are_kept(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    type_text(&view, "keep", cx);
+    let kept = view.read_with(cx, |view, _| view.session.tabs[0].clone());
+    cx.update(|window, cx| view.update(cx, |view, cx| view.new_draft(None, window, cx)));
+    type_text(&view, "old", cx);
+    let old = view.read_with(cx, |view, _| {
+        view.session.active_tab().cloned().expect("tab")
+    });
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close(old.id, window, cx)));
+    flush(&view, cx);
+    assert!(fixture.data.draft_path(&old).exists());
+
+    // 关闭已是 10 天前；保留天数改成 3 后立即清理。打开着的标签再旧也不动。
+    view.update(cx, |view, _| {
+        view.session.recently_closed[0].closed_at =
+            chrono::Utc::now() - chrono::TimeDelta::days(10);
+        view.session.tabs[0].updated_at = chrono::Utc::now() - chrono::TimeDelta::days(400);
+    });
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.closed_draft_days = 3)
+        })
+    });
+    flush(&view, cx);
+
+    assert!(view.read_with(cx, |view, _| view.session.recently_closed.is_empty()));
+    assert!(!fixture.data.draft_path(&old).exists());
+    assert!(fixture.data.draft_path(&kept).exists());
+}

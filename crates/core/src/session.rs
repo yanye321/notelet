@@ -17,9 +17,6 @@ use crate::fileio::LineEnding;
 /// - 2：标题只存用户起的名字，默认显示「未命名 N」；从 1 迁移时清空自动生成的标题。
 pub const SESSION_VERSION: u32 = 2;
 
-/// 「最近关闭」的保留天数，超过后在启动时清理。
-pub const RECENTLY_CLOSED_DAYS: i64 = 7;
-
 fn default_language() -> String {
     "plain".to_string()
 }
@@ -373,13 +370,19 @@ impl Session {
         true
     }
 
-    /// 清理超过 [`RECENTLY_CLOSED_DAYS`] 的「最近关闭」，返回其 id，调用方据此删除草稿文件。
-    pub fn purge_closed(&mut self, now: DateTime<Utc>) -> Vec<Uuid> {
-        let cutoff = now - TimeDelta::days(RECENTLY_CLOSED_DAYS);
+    /// 清理关闭超过 `days` 天的「最近关闭」，返回其 id，调用方据此删除草稿文件。`days` 为 0 时永久保留。
+    ///
+    /// 只看「最近关闭」：打开着的标签不论多久没动都不清理；同一个 id 万一也在打开的标签里，只移出列表，不返回。
+    pub fn purge_closed(&mut self, now: DateTime<Utc>, days: u32) -> Vec<Uuid> {
+        if days == 0 {
+            return Vec::new();
+        }
+        let cutoff = now - TimeDelta::days(i64::from(days));
+        let open: std::collections::HashSet<Uuid> = self.tabs.iter().map(|tab| tab.id).collect();
         let mut purged = Vec::new();
         self.recently_closed.retain(|closed| {
             let keep = closed.closed_at > cutoff;
-            if !keep {
+            if !keep && !open.contains(&closed.tab.id) {
                 purged.push(closed.tab.id);
             }
             keep
@@ -550,9 +553,35 @@ mod tests {
         session.close_tab(old, now - TimeDelta::days(8));
         session.close_tab(recent, now - TimeDelta::days(1));
 
-        assert_eq!(session.purge_closed(now), vec![old]);
+        assert_eq!(session.purge_closed(now, 7), vec![old]);
         assert_eq!(session.recently_closed.len(), 1);
         assert_eq!(session.recently_closed[0].tab.id, recent);
+
+        // 0 天表示永久保留。
+        assert!(session.purge_closed(now, 0).is_empty());
+        assert_eq!(session.purge_closed(now, 1), vec![recent]);
+    }
+
+    #[test]
+    fn purge_never_touches_open_tabs() {
+        let now = Utc::now();
+        let mut session = Session::new_empty();
+        let tab = session.active_tab_mut().expect("tab");
+        tab.created_at = now - TimeDelta::days(400);
+        tab.updated_at = now - TimeDelta::days(400);
+        let open = tab.id;
+
+        assert!(session.purge_closed(now, 1).is_empty());
+        assert_eq!(active_id(&session), open);
+
+        // 同一个 id 不该同时出现在两处；万一出现，只移出列表，不删草稿。
+        let copy = session.tabs[0].clone();
+        session.recently_closed.push(super::ClosedTab {
+            tab: copy,
+            closed_at: now - TimeDelta::days(30),
+        });
+        assert!(session.purge_closed(now, 1).is_empty());
+        assert!(session.recently_closed.is_empty());
     }
 
     #[test]

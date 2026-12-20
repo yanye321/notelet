@@ -53,6 +53,8 @@ fn setter<T: 'static>(
 const FONT_SIZE_RANGE: (f64, f64) = (8.0, 48.0);
 const TAB_SIZE_RANGE: (f64, f64) = (1.0, 16.0);
 const AUTOSAVE_RANGE: (f64, f64) = (100.0, 10_000.0);
+/// 0 表示永久保留。
+const CLOSED_DRAFT_DAYS_RANGE: (f64, f64) = (0.0, 365.0);
 
 impl Workbench {
     pub(super) fn open_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -396,6 +398,21 @@ impl Workbench {
                             this.change_settings(window, cx, |s| s.autosave_ms = value as u64);
                         },
                     ))
+                    .item(
+                        number(
+                            "settings.closed_draft_days",
+                            f64::from(s.closed_draft_days),
+                            f64::from(defaults.closed_draft_days),
+                            CLOSED_DRAFT_DAYS_RANGE,
+                            1.0,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| {
+                                    s.closed_draft_days = value as u32;
+                                });
+                            },
+                        )
+                        .description(t("settings.closed_draft_days_hint")),
+                    )
                     .item(
                         SettingItem::new(
                             t("settings.data_dir"),

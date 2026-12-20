@@ -222,6 +222,8 @@
     "persist_drafts": "保存草稿",
     "persist_drafts_hint": "关闭后草稿只在内存里，退出即丢弃；适合处理敏感内容",
     "autosave_ms": "自动保存延迟（毫秒）",
+    "closed_draft_days": "关闭的草稿保留天数",
+    "closed_draft_days_hint": "关闭的标签会在「最近关闭」里保留这么多天，可随时重新打开；过期后删除它的草稿文件。0 表示永久保留。打开着的标签不受影响",
     "data_dir": "数据目录",
     "ui_font": "界面字体",
     "ui_font_hint": "标签、菜单、设置页等界面文字；跟随系统时使用系统界面字体",

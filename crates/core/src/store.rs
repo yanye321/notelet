@@ -231,13 +231,14 @@ impl DataDir {
         }
     }
 
-    /// 清理过期的「最近关闭」及其草稿文件，返回清理的条数。
+    /// 清理关闭超过 `days` 天的「最近关闭」及其草稿文件，返回清理的条数。`days` 为 0 时永久保留。
     pub fn purge_closed(
         &self,
         session: &mut Session,
         now: DateTime<Utc>,
+        days: u32,
     ) -> Result<usize, StoreError> {
-        let purged = session.purge_closed(now);
+        let purged = session.purge_closed(now, days);
         for id in &purged {
             self.delete_draft(*id)?;
         }
@@ -400,7 +401,7 @@ mod tests {
             1,
             "草稿还在，保留在最近关闭里"
         );
-        assert_eq!(data.purge_closed(&mut loaded, now).expect("purge"), 1);
+        assert_eq!(data.purge_closed(&mut loaded, now, 7).expect("purge"), 1);
         assert!(loaded.recently_closed.is_empty());
         assert!(!data.draft_path_for(closed).exists());
     }

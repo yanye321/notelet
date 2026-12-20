@@ -34,6 +34,8 @@ pub struct Settings {
     pub autosave_ms: u64,
     /// 是否持久化草稿；关闭后退出即丢弃，适合处理敏感内容。
     pub persist_drafts: bool,
+    /// 关闭的标签在「最近关闭」里保留的天数，过期后删除草稿文件；0 表示永久保留。打开着的标签不受影响。
+    pub closed_draft_days: u32,
     /// 标题栏下方的工具栏，默认隐藏。
     pub show_toolbar: bool,
     /// 菜单栏常驻展开；默认折叠成标题栏左侧的菜单按钮，按 Alt 临时展开。
@@ -56,6 +58,7 @@ impl Default for Settings {
             show_whitespace: false,
             autosave_ms: 500,
             persist_drafts: true,
+            closed_draft_days: 7,
             show_toolbar: false,
             show_menu_bar: false,
             show_status_bar: true,

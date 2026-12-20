@@ -137,7 +137,11 @@ fn window_bounds(state: &WindowState, cx: &App) -> WindowBounds {
 }
 
 /// 读取会话。读失败时关闭持久化：照常编辑，但不覆盖读不出来的旧数据。
-fn load_session(data: &DataDir, locale: &'static str) -> (Session, bool, Option<String>) {
+fn load_session(
+    data: &DataDir,
+    settings: &Settings,
+    locale: &'static str,
+) -> (Session, bool, Option<String>) {
     let mut loaded = match data.load_session() {
         Ok(loaded) => loaded,
         Err(error) => {
@@ -151,7 +155,9 @@ fn load_session(data: &DataDir, locale: &'static str) -> (Session, bool, Option<
         }
     };
 
-    if let Err(error) = data.purge_closed(&mut loaded.session, Utc::now()) {
+    if let Err(error) =
+        data.purge_closed(&mut loaded.session, Utc::now(), settings.closed_draft_days)
+    {
         log::warn!("purging closed tabs: {error}");
     }
 
@@ -280,7 +286,7 @@ fn main() {
         log::warn!("listening for other instances: {error}");
     }
 
-    let (session, persist, status) = load_session(&data, locale);
+    let (session, persist, status) = load_session(&data, &settings, locale);
 
     gpui_kit::application()
         .with_assets(AppAssets)
