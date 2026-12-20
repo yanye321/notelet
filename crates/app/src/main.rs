@@ -11,6 +11,7 @@ extern crate gpui_kit as gpui;
 
 mod assets;
 mod bench;
+mod tray;
 mod workbench;
 
 use std::path::PathBuf;

@@ -147,6 +147,9 @@
     "preview_markdown_only": "Only Markdown tabs can be previewed",
     "line_ending_tooltip": "Line ending used when saving"
   },
+  "tray": {
+    "show": "Show Notelet"
+  },
   "dialog": {
     "ok": "OK",
     "cancel": "Cancel"
@@ -222,6 +225,8 @@
     "persist_drafts": "Save Drafts",
     "persist_drafts_hint": "When off, drafts stay in memory and are discarded on exit; useful for sensitive content",
     "autosave_ms": "Autosave Delay (ms)",
+    "minimize_to_tray": "Minimize to Tray",
+    "minimize_to_tray_hint": "Keeps an icon in the notification area; minimizing hides the taskbar button, and clicking the icon restores the window. Closing the window still quits",
     "closed_draft_days": "Keep Closed Drafts (days)",
     "closed_draft_days_hint": "Closed tabs stay in Recently Closed for this many days and can be reopened any time; after that their draft files are deleted. 0 keeps them forever. Open tabs are never affected",
     "data_dir": "Data Folder",

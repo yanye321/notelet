@@ -42,6 +42,8 @@ pub struct Settings {
     pub show_menu_bar: bool,
     /// 底部状态栏。
     pub show_status_bar: bool,
+    /// 最小化时隐藏任务栏按钮，只在托盘留一个图标。打开后托盘图标常驻。
+    pub minimize_to_tray: bool,
 }
 
 impl Default for Settings {
@@ -62,6 +64,7 @@ impl Default for Settings {
             show_toolbar: false,
             show_menu_bar: false,
             show_status_bar: true,
+            minimize_to_tray: false,
         }
     }
 }

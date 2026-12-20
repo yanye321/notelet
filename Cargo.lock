@@ -4494,8 +4494,10 @@ dependencies = [
  "log",
  "notelet-core",
  "notelet-shell",
+ "raw-window-handle",
  "sys-locale",
  "tempfile",
+ "windows 0.62.2",
 ]
 
 [[package]]

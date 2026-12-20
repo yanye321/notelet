@@ -333,7 +333,19 @@ impl Workbench {
                         |this, value, window, cx| {
                             this.change_settings(window, cx, |s| s.show_status_bar = value);
                         },
-                    )),
+                    ))
+                    // TODO(macOS)：托盘（菜单栏图标）还没实现，macOS 上不显示这一项。
+                    .items(cfg!(target_os = "windows").then(|| {
+                        switch(
+                            "settings.minimize_to_tray",
+                            s.minimize_to_tray,
+                            defaults.minimize_to_tray,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.minimize_to_tray = value);
+                            },
+                        )
+                        .description(t("settings.minimize_to_tray_hint"))
+                    })),
             );
 
         let editor = SettingPage::new(t("settings.page_editor"))

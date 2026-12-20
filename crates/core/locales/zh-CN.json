@@ -147,6 +147,9 @@
     "preview_markdown_only": "只有 Markdown 标签可以预览",
     "line_ending_tooltip": "保存时使用的换行符"
   },
+  "tray": {
+    "show": "显示 Notelet"
+  },
   "dialog": {
     "ok": "确定",
     "cancel": "取消"
@@ -222,6 +225,8 @@
     "persist_drafts": "保存草稿",
     "persist_drafts_hint": "关闭后草稿只在内存里，退出即丢弃；适合处理敏感内容",
     "autosave_ms": "自动保存延迟（毫秒）",
+    "minimize_to_tray": "最小化到托盘",
+    "minimize_to_tray_hint": "打开后托盘里常驻一个图标；最小化时隐藏任务栏按钮，单击托盘图标恢复窗口。关闭窗口仍然退出",
     "closed_draft_days": "关闭的草稿保留天数",
     "closed_draft_days_hint": "关闭的标签会在「最近关闭」里保留这么多天，可随时重新打开；过期后删除它的草稿文件。0 表示永久保留。打开着的标签不受影响",
     "data_dir": "数据目录",

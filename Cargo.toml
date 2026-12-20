@@ -47,6 +47,8 @@ gpui-kit = { version = "=1.0.0", default-features = false, features = [
     "tree-sitter-yaml",
 ] }
 percent-encoding = "2"
+# 取 gpui 窗口的 HWND，给托盘用；与 gpui 用同一版本。
+raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 similar = "2"
@@ -54,6 +56,13 @@ sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
+# 托盘图标等少量 Win32 调用；与 gpui 的 Windows 后端用同一版本，不额外编译一份。
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [workspace.lints.rust]
 unexpected_cfgs = "deny"
