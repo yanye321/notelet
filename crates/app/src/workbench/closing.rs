@@ -1,6 +1,7 @@
 //! 关闭窗口：按设置直接退出、隐藏到托盘，或弹窗询问（可勾选「记住选择」写回设置）。
 //!
-//! TODO(macOS)：托盘还没实现，macOS 上关闭窗口总是退出（M4 再按 macOS 习惯处理）。
+//! macOS 上没有托盘，「隐藏到托盘」换成「保留在程序坞」：隐藏整个应用，点程序坞图标、⌘Tab 切回来或再次启动
+//! 都会恢复窗口，与 macOS 关窗不退出的习惯一致。设置里存的仍是同一个值（`CloseAction::Tray`）。
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -14,10 +15,6 @@ impl Workbench {
     /// 用户关闭窗口时调用，返回是否真的关闭。先把草稿写盘，再按「关闭窗口时」的设置处理。
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.flush_now(window, cx);
-        if !cfg!(target_os = "windows") {
-            return true;
-        }
-
         match self.settings.close_action {
             CloseAction::Quit => true,
             CloseAction::Tray => {
@@ -31,8 +28,15 @@ impl Workbench {
         }
     }
 
-    /// 隐藏到托盘；托盘图标建不出来时退而最小化，窗口不至于找不回来。
+    /// 隐藏到托盘；托盘图标建不出来时退而最小化，窗口不至于找不回来。macOS 上隐藏整个应用，留在程序坞。
     pub(super) fn hide_to_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cfg!(target_os = "macos") {
+            // gpui 的测试平台没有实现 hide（直接 panic），测试里只验证走到了这一支。
+            #[cfg(not(test))]
+            cx.hide();
+            return;
+        }
+
         self.ensure_tray(window, cx);
         if self.tray.is_some() {
             crate::tray::hide_window(window);
@@ -49,9 +53,9 @@ impl Workbench {
 
         let entity = cx.entity();
         let title = self.t("close.title");
-        let message = self.t("close.message");
+        let message = self.t(close_key("close.message"));
         let remember_label = self.t("close.remember");
-        let tray_label = self.t("close.tray");
+        let tray_label = self.t(close_key("close.tray"));
         let quit_label = self.t("close.quit");
         window.open_dialog(cx, move |dialog, _, cx| {
             let remember = entity.read(cx).close_remember;
@@ -120,5 +124,19 @@ impl Workbench {
             CloseAction::Quit => self.on_quit(&Quit, window, cx),
             CloseAction::Ask => {}
         }
+    }
+}
+
+/// 「隐藏到托盘」相关的词条在 macOS 上换成「保留在程序坞」的版本（键名加 `_macos`）。
+pub(super) fn close_key(key: &'static str) -> &'static str {
+    if !cfg!(target_os = "macos") {
+        return key;
+    }
+
+    match key {
+        "close.message" => "close.message_macos",
+        "close.tray" => "close.tray_macos",
+        "settings.close_action_hint" => "settings.close_action_hint_macos",
+        _ => key,
     }
 }

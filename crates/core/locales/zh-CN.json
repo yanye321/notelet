@@ -175,7 +175,9 @@
     "remember": "记住我的选择，不再询问（可在设置里修改）",
     "ask": "每次询问",
     "tray": "隐藏到托盘",
-    "quit": "退出"
+    "quit": "退出",
+    "message_macos": "关闭窗口后，要退出 Notelet 还是保留在程序坞？草稿都已保存。",
+    "tray_macos": "保留在程序坞"
   },
   "dialog": {
     "ok": "确定",
@@ -273,6 +275,7 @@
     "ui_font": "界面字体",
     "ui_font_hint": "标签、菜单、设置页等界面文字；跟随系统时使用系统界面字体",
     "font_system": "跟随系统",
-    "font_system_mono": "系统默认等宽字体"
+    "font_system_mono": "系统默认等宽字体",
+    "close_action_hint_macos": "选择「保留在程序坞」时关闭窗口只隐藏 Notelet，点程序坞图标恢复窗口；按 ⌘Q 或从 Notelet 菜单退出"
   }
 }

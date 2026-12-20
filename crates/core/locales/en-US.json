@@ -175,7 +175,9 @@
     "remember": "Remember my choice and don't ask again (change it in Settings)",
     "ask": "Ask Every Time",
     "tray": "Hide to Tray",
-    "quit": "Quit"
+    "quit": "Quit",
+    "message_macos": "Quit Notelet or keep it in the Dock? Your drafts are saved either way.",
+    "tray_macos": "Keep in Dock"
   },
   "dialog": {
     "ok": "OK",
@@ -273,6 +275,7 @@
     "ui_font": "Interface Font",
     "ui_font_hint": "Text in tabs, menus and settings; System uses the system UI font",
     "font_system": "System",
-    "font_system_mono": "System Monospace"
+    "font_system_mono": "System Monospace",
+    "close_action_hint_macos": "With Keep in Dock, closing the window hides Notelet; click its Dock icon to bring the window back. Quit with ⌘Q or from the Notelet menu"
   }
 }

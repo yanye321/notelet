@@ -3,7 +3,7 @@
 //! Windows 用 `Shell_NotifyIconW`：建一个不显示的顶层窗口接收托盘消息，消息由 gpui 主线程的消息循环分发，
 //! 不需要额外线程或定时器。窗口过程里只往通道里发命令，真正的处理在 gpui 的任务里，避免在系统回调里碰 `App`。
 //!
-//! TODO(macOS)：用 `NSStatusItem` 实现；在那之前设置页不显示这一项，这里的函数什么也不做。
+//! macOS 不做菜单栏图标：关闭窗口时「保留在程序坞」（见 `workbench::closing`），这里的函数什么也不做。
 
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::Window;

@@ -239,87 +239,113 @@ fn main() {
 
     let (session, persist, status) = load_session(&data, &settings, locale);
 
-    gpui_kit::application()
-        .with_assets(AppAssets)
-        .run(move |cx: &mut App| {
-            gpui_kit::init(cx);
-            // gpui-component 内置文案（剪切、复制、粘贴等）的语言代码用 `en` 而不是 `en-US`。
-            gpui_kit::component::set_locale(if locale == "zh-CN" { "zh-CN" } else { "en" });
-            apply_settings(&settings, None, cx);
-            let invalid_shortcuts = keymap::install(&settings, cx);
-            let status = status.or_else(|| {
-                (!invalid_shortcuts.is_empty()).then(|| {
-                    i18n::t_args(
-                        locale,
-                        "status.shortcut_invalid",
-                        &[("commands", invalid_shortcuts.join(", "))],
-                    )
-                })
+    let application = gpui_kit::application().with_assets(AppAssets);
+    // macOS：点程序坞图标时恢复窗口。应用被隐藏（关闭窗口时「保留在程序坞」）时系统会自己取消隐藏，
+    // 这里再激活一次，最小化的窗口也能回来。
+    application.on_reopen(|cx| {
+        for window in cx.windows() {
+            let activated = window.update(cx, |_, window, _| window.activate_window());
+            if let Err(error) = activated {
+                log::warn!("activating window on reopen: {error}");
+            }
+        }
+    });
+    application.run(move |cx: &mut App| {
+        gpui_kit::init(cx);
+        // gpui-component 内置文案（剪切、复制、粘贴等）的语言代码用 `en` 而不是 `en-US`。
+        gpui_kit::component::set_locale(if locale == "zh-CN" { "zh-CN" } else { "en" });
+        apply_settings(&settings, None, cx);
+        let invalid_shortcuts = keymap::install(&settings, cx);
+        let status = status.or_else(|| {
+            (!invalid_shortcuts.is_empty()).then(|| {
+                i18n::t_args(
+                    locale,
+                    "status.shortcut_invalid",
+                    &[("commands", invalid_shortcuts.join(", "))],
+                )
+            })
+        });
+
+        // 关掉最后一个窗口即退出。只有一个窗口，「保留在程序坞」与「隐藏到托盘」都不关窗口，见 workbench::closing。
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+
+        // 标题栏自绘（见 workbench::chrome）；系统标题栏隐藏，窗口标题仍用于任务栏。
+        let base = TitleBar::window_options();
+        let mut options = WindowOptions {
+            window_bounds: Some(window_bounds(&session.window, cx)),
+            // 小窗模式要能缩到便签大小。
+            window_min_size: Some(Size::new(px(280.), px(200.))),
+            titlebar: base.titlebar.map(|titlebar| TitlebarOptions {
+                title: Some(i18n::t(locale, "app.name").into()),
+                ..titlebar
+            }),
+            ..base
+        };
+        if bench.scroll_frames.is_some() {
+            // 脚本启动的窗口通常拿不到前台；测速时取消非激活、省电与过热三种帧率限制，
+            // 测的是渲染能力本身。
+            options.inactive_frame_interval = None;
+            options.low_power_frame_interval = None;
+            options.thermal_frame_interval = None;
+        }
+
+        let startup = Startup {
+            locale,
+            data,
+            persist,
+            settings,
+            session,
+            open,
+            status,
+        };
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            let view = cx.new(|cx| Workbench::new(startup, window, cx));
+            view.update(cx, |view, cx| {
+                view.focus_content(window, cx);
+                view.listen_for_instances(request_rx, window, cx);
             });
 
-            // 关掉最后一个窗口即退出。TODO(macOS)：macOS 习惯关窗不退出，M4 处理。
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
-                    cx.quit();
+            let workbench = view.clone();
+            window.on_window_should_close(cx, move |window, cx| {
+                workbench.update(cx, |workbench, cx| workbench.should_close(window, cx))
+            });
+
+            // 不经过「退出」命令的退出（macOS 程序坞菜单里的退出、注销、关机）也先把草稿写盘。
+            let handle = window.window_handle();
+            let workbench = view.downgrade();
+            cx.on_app_quit(move |cx| {
+                // 窗口已经关掉（Windows 上关窗即退出）时 should_close 已经写过盘，这里什么也不做。
+                let flushed = handle
+                    .update(cx, |_, window, cx| {
+                        workbench.update(cx, |workbench, cx| workbench.flush_now(window, cx))
+                    })
+                    .and_then(|result| result);
+                if let Err(error) = flushed {
+                    log::debug!("writing drafts on quit: {error}");
                 }
+                async {}
             })
             .detach();
 
-            // 标题栏自绘（见 workbench::chrome）；系统标题栏隐藏，窗口标题仍用于任务栏。
-            let base = TitleBar::window_options();
-            let mut options = WindowOptions {
-                window_bounds: Some(window_bounds(&session.window, cx)),
-                // 小窗模式要能缩到便签大小。
-                window_min_size: Some(Size::new(px(280.), px(200.))),
-                titlebar: base.titlebar.map(|titlebar| TitlebarOptions {
-                    title: Some(i18n::t(locale, "app.name").into()),
-                    ..titlebar
-                }),
-                ..base
-            };
-            if bench.scroll_frames.is_some() {
-                // 脚本启动的窗口通常拿不到前台；测速时取消非激活、省电与过热三种帧率限制，
-                // 测的是渲染能力本身。
-                options.inactive_frame_interval = None;
-                options.low_power_frame_interval = None;
-                options.thermal_frame_interval = None;
+            if bench.open_settings {
+                window.dispatch_action(Box::new(OpenSettings), cx);
             }
-
-            let startup = Startup {
-                locale,
-                data,
-                persist,
-                settings,
-                session,
-                open,
-                status,
-            };
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                let view = cx.new(|cx| Workbench::new(startup, window, cx));
-                view.update(cx, |view, cx| {
-                    view.focus_content(window, cx);
-                    view.listen_for_instances(request_rx, window, cx);
+            if bench.open_mini {
+                // 等窗口显示出来再切，SetWindowPos 才作用在可见的窗口上。
+                let view = view.clone();
+                window.on_next_frame(move |window, cx| {
+                    view.update(cx, |view, cx| view.on_toggle_mini(&ToggleMini, window, cx));
                 });
-
-                let workbench = view.clone();
-                window.on_window_should_close(cx, move |window, cx| {
-                    workbench.update(cx, |workbench, cx| workbench.should_close(window, cx))
-                });
-
-                if bench.open_settings {
-                    window.dispatch_action(Box::new(OpenSettings), cx);
-                }
-                if bench.open_mini {
-                    // 等窗口显示出来再切，SetWindowPos 才作用在可见的窗口上。
-                    let view = view.clone();
-                    window.on_next_frame(move |window, cx| {
-                        view.update(cx, |view, cx| view.on_toggle_mini(&ToggleMini, window, cx));
-                    });
-                }
-                let editor = view.read(cx).editor().cloned();
-                bench.start(started, editor, window);
-                view
-            })
-            .detach_and_log_err(cx);
-        });
+            }
+            let editor = view.read(cx).editor().cloned();
+            bench.start(started, editor, window);
+            view
+        })
+        .detach_and_log_err(cx);
+    });
 }

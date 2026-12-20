@@ -1123,10 +1123,6 @@ fn closing_the_window_asks_and_can_remember_the_choice(cx: &mut TestAppContext) 
     type_text(&view, "keep me", cx);
     let closes = cx.update(|window, cx| view.update(cx, |view, cx| view.should_close(window, cx)));
     cx.run_until_parked();
-    if !cfg!(target_os = "windows") {
-        assert!(closes);
-        return;
-    }
 
     // 默认询问：不关窗口，弹出询问框；草稿已经写盘。
     assert!(!closes);
@@ -1137,7 +1133,7 @@ fn closing_the_window_asks_and_can_remember_the_choice(cx: &mut TestAppContext) 
         Some("keep me")
     );
 
-    // 勾选「记住选择」后选托盘：写进设置，以后直接隐藏到托盘。
+    // 勾选「记住选择」后选托盘（macOS 上是「保留在程序坞」）：写进设置，以后直接隐藏。
     view.update(cx, |view, _| view.close_remember = true);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {

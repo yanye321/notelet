@@ -337,7 +337,7 @@ impl Workbench {
             SettingField::dropdown(
                 vec![
                     ("ask".into(), t("close.ask")),
-                    ("tray".into(), t("close.tray")),
+                    ("tray".into(), t(super::closing::close_key("close.tray"))),
                     ("quit".into(), t("close.quit")),
                 ],
                 move |_| close_value.clone(),
@@ -356,7 +356,7 @@ impl Workbench {
             )
             .default_value(SharedString::from("ask")),
         )
-        .description(t("settings.close_action_hint"));
+        .description(t(super::closing::close_key("settings.close_action_hint")));
         let fonts = self.font_names.clone().unwrap_or_default();
         let font_options = |current: &str, default_label: SharedString| {
             let mut options: Vec<(SharedString, SharedString)> = vec![("".into(), default_label)];
@@ -486,8 +486,7 @@ impl Workbench {
                         )
                         .description(t("settings.reduce_motion_hint")),
                     )
-                    // TODO(macOS)：托盘（菜单栏图标）还没实现，macOS 上关闭窗口总是退出，不显示这一项。
-                    .items(cfg!(target_os = "windows").then_some(close_action)),
+                    .item(close_action),
             );
 
         let editor = SettingPage::new(t("settings.page_editor"))
