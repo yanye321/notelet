@@ -54,7 +54,7 @@ crates/
   app/       # 应用外壳：窗口、标签栏、菜单、命令面板、设置页、托盘、小窗、启动流程
 vendor/      # 打了空闲唤醒补丁的 gpui Windows 平台层
 assets/      # 品牌源文件与导出的图标
-scripts/     # 验证脚本（空闲唤醒、M0 基线）
+scripts/     # 验证脚本（空闲唤醒、M0 基线）与 macOS 打包脚本
 docs/        # 需求、技术选型、架构、路线图、国际化与平台策略
 ```
 
@@ -67,6 +67,7 @@ cargo run -p notelet-app                       # 运行
 cargo fmt                                      # 格式化
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+scripts/bundle-macos.sh                        # macOS：打包 .app 与 .dmg（target/bundle/）
 ```
 
 编码约定见 [AGENTS.md](./AGENTS.md)，它是所有编码工具（包括 AI）的单一规则来源。

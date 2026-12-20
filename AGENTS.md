@@ -56,7 +56,7 @@ crates/
   app/               # 应用外壳：启动流程、键位表（keymap.rs）、托盘（tray.rs）、窗口操作（window_ops.rs）
     src/workbench/   # 主视图：标题栏与标签、工具栏、状态信息、菜单、命令面板、设置页、对比、预览、小窗、关闭询问
 vendor/              # 打了补丁的 gpui_platform_windows（空闲时不出帧），经 [patch.crates-io] 使用；升级 gpui-kit 时要重新对比上游
-scripts/             # 验证脚本：idle-wakeups.ps1（空闲唤醒）、m0-*.ps1（M0 基线）
+scripts/             # 验证脚本：idle-wakeups.ps1（空闲唤醒）、m0-*.ps1（M0 基线）；打包脚本：bundle-macos.sh（.app 与 .dmg）
 .github/workflows/   # GitHub Actions CI
 docs/                # 需求、选型、架构、路线图、国际化、平台策略
 assets/
@@ -72,6 +72,7 @@ cargo fmt
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 pwsh -File scripts/idle-wakeups.ps1 -Exe target/release/notelet.exe   # 改了渲染、动画、定时器后复测空闲唤醒
+scripts/bundle-macos.sh                                               # macOS：打包 target/bundle/Notelet.app 与 .dmg
 ```
 
 测试与性能脚本用环境变量 `NOTELET_DATA_DIR` 隔离数据目录，不要碰用户自己的草稿。

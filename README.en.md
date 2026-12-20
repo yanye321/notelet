@@ -54,7 +54,7 @@ crates/
   app/       # Application shell: window, tab bar, menus, command palette, settings, tray, mini mode, startup
 vendor/      # gpui Windows platform layer patched to stop idle wakeups
 assets/      # Brand sources and exported icons
-scripts/     # Validation scripts (idle wakeups, M0 baseline)
+scripts/     # Validation scripts (idle wakeups, M0 baseline) and the macOS bundling script
 docs/        # Requirements, tech selection, architecture, roadmap, i18n and platform policies
 ```
 
@@ -67,6 +67,7 @@ cargo run -p notelet-app                       # run
 cargo fmt                                      # format
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+scripts/bundle-macos.sh                        # macOS: build the .app and .dmg (target/bundle/)
 ```
 
 Coding conventions live in [AGENTS.md](./AGENTS.md), the single source of truth for every coding tool, AI included.
