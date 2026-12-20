@@ -19,16 +19,10 @@ jobs:
   check:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    # macOS 还没适配（见 AGENTS.md 的 M4），先只看结果，不挡合入；适配完成后去掉。
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            experimental: false
-          - os: macos-latest
-            experimental: true
+        os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master

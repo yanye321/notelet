@@ -80,10 +80,10 @@ pwsh -File scripts/idle-wakeups.ps1 -Exe target/release/notelet.exe   # 改了�
 
 M0–M3 已在 Windows 上完成。M4 按顺序：
 
-1. GitHub Actions CI（`.github/workflows/ci.yml`）：Windows 与 macOS 上跑 fmt、clippy、test；macOS 适配前它的失败不阻塞。
+1. GitHub Actions CI（`.github/workflows/ci.yml`）：Windows 与 macOS 上跑 fmt、clippy、test，两端都必须通过。
 2. release 分包调 `opt-level`，重测包体（< 20 MB）与冷启动（< 300 ms）。
 3. Windows 便携 zip（程序 + 空的 `portable` 文件 + README + 许可证），打 tag 时由 CI 构建并附到 GitHub Release。安装包 v0.1 不做。
-4. macOS 适配：处理代码里的 `TODO(macOS)`，补测 `docs/roadmap.md` 的验证门，`.app` 签名公证后打 `.dmg`，CI 的 macOS 任务改为必须通过。
+4. macOS 适配：处理代码里的 `TODO(macOS)`，补测 `docs/roadmap.md` 的验证门，`.app` 签名公证后打 `.dmg`。
 5. 发布 v0.1。
 
 不做多窗口：单实例保证只有一个进程写草稿。

@@ -95,7 +95,7 @@ M0 验证门（见[路线图](./roadmap.md)）不通过时，按下面的顺序�
 | Markdown | GPUI Kit TextView | 不引入 WebView |
 | 持久化 | `serde` + `serde_json`；原子写（写临时文件后重命名） | 见 `notelet-core::fileio` |
 | 打包 | Windows 便携 zip（安装包以后再做）；macOS `.app` 签名公证后打 `.dmg` | 见[平台支持策略](./platforms.md) |
-| CI | GitHub Actions：Windows 与 macOS 上跑 fmt、clippy、test；macOS 适配前它的失败不阻塞 | 工具链版本与 `rust-toolchain.toml` 一致 |
+| CI | GitHub Actions：Windows 与 macOS 上跑 fmt、clippy、test，两端都必须通过 | 工具链版本与 `rust-toolchain.toml` 一致 |
 
 ## 7. 排除的路线
 
