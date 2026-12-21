@@ -117,6 +117,12 @@ fn setter<T: 'static>(
 const FONT_SIZE_RANGE: (f64, f64) = (8.0, 48.0);
 const TAB_SIZE_RANGE: (f64, f64) = (1.0, 16.0);
 const AUTOSAVE_RANGE: (f64, f64) = (100.0, 10_000.0);
+/// 设置页里「通用」与「快捷键」排第几，见 `setting_pages` 末尾。测试按它选页。
+#[cfg(test)]
+pub(super) const PAGE_GENERAL: usize = 0;
+#[cfg(test)]
+pub(super) const PAGE_SHORTCUTS: usize = 4;
+
 /// 0 表示永久保留。
 const CLOSED_DRAFT_DAYS_RANGE: (f64, f64) = (0.0, 365.0);
 
@@ -425,6 +431,22 @@ impl Workbench {
         )
         .description(t("settings.restart_required"));
 
+        // 通用：和外观、编辑无关的行为，以及与系统的集成。
+        let general = SettingPage::new(t("settings.page_general"))
+            .icon(Icon::new(IconName::Settings))
+            .group(
+                SettingGroup::new()
+                    .item(locale)
+                    .item(close_action)
+                    .item(tab_double_click),
+            );
+        // TODO(macOS)：Finder 的「打开方式」另做，见 `explorer_menu`。
+        let general = if cfg!(target_os = "windows") {
+            general.group(self.explorer_menu_group(entity.clone()))
+        } else {
+            general
+        };
+
         let appearance = SettingPage::new(t("settings.page_appearance"))
             .icon(Icon::new(gpui_kit::assets::IconName::SunMoon))
             .group(
@@ -441,19 +463,7 @@ impl Workbench {
                         |this, value, window, cx| {
                             this.change_settings(window, cx, |s| s.font_size = value as f32);
                         },
-                    ))
-                    .item(
-                        switch(
-                            "settings.wheel_zoom",
-                            s.wheel_zoom,
-                            defaults.wheel_zoom,
-                            |this, value, window, cx| {
-                                this.change_settings(window, cx, |s| s.wheel_zoom = value);
-                            },
-                        )
-                        .description(t("settings.wheel_zoom_hint")),
-                    )
-                    .item(locale),
+                    )),
             )
             .group(
                 SettingGroup::new()
@@ -487,7 +497,6 @@ impl Workbench {
                             this.change_settings(window, cx, |s| s.show_status_bar = value);
                         },
                     ))
-                    .item(tab_double_click)
                     .item(
                         switch(
                             "settings.reduce_motion",
@@ -498,8 +507,7 @@ impl Workbench {
                             },
                         )
                         .description(t("settings.reduce_motion_hint")),
-                    )
-                    .item(close_action),
+                    ),
             );
 
         let editor = SettingPage::new(t("settings.page_editor"))
@@ -534,9 +542,19 @@ impl Workbench {
                             },
                         )
                         .description(t("settings.new_tabs_only")),
+                    )
+                    .item(
+                        switch(
+                            "settings.wheel_zoom",
+                            s.wheel_zoom,
+                            defaults.wheel_zoom,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.wheel_zoom = value);
+                            },
+                        )
+                        .description(t("settings.wheel_zoom_hint")),
                     ),
             );
-
         let data_root = self.data.root().display().to_string();
         let open_entity = entity.clone();
         let storage = SettingPage::new(t("settings.page_storage"))
@@ -597,12 +615,6 @@ impl Workbench {
                         .description(SharedString::from(data_root)),
                     ),
             );
-        // TODO(macOS)：Finder 的「打开方式」另做，见 `explorer_menu`。
-        let storage = if cfg!(target_os = "windows") {
-            storage.group(self.explorer_menu_group(entity.clone()))
-        } else {
-            storage
-        };
 
         let keys = self.shortcuts_page(cx);
         let about_text = self.about_text();
@@ -615,7 +627,7 @@ impl Workbench {
                 })),
             );
 
-        vec![appearance, editor, storage, keys, about]
+        vec![general, appearance, editor, storage, keys, about]
     }
 
     /// 「系统集成」：资源管理器右键菜单的添加与删除，按注册表里的实际状态显示。

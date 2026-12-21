@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Notelet",
-    "tagline": "文本片段暂存区"
+    "tagline": "多标签的轻量文本片段暂存区"
   },
   "tab": {
     "untitled": "未命名",
@@ -240,12 +240,13 @@
   "about": {
     "version": "版本 {version}",
     "data_dir": "数据目录：{path}",
-    "description": "粘贴、处理、看一眼、关掉。没有工作区，没有文件树。"
+    "description": "存放这几天要反复查看、修改的文本：粘贴、处理、看一眼、关掉。"
   },
   "settings": {
     "title": "设置",
     "edit_json": "以 JSON 编辑",
     "close": "关闭设置",
+    "page_general": "通用",
     "page_appearance": "外观",
     "page_editor": "编辑器",
     "page_storage": "草稿与存储",

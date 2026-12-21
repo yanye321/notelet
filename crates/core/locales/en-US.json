@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Notelet",
-    "tagline": "A stash for text snippets"
+    "tagline": "A lightweight, multi-tab stash for text snippets"
   },
   "tab": {
     "untitled": "Untitled",
@@ -240,12 +240,13 @@
   "about": {
     "version": "Version {version}",
     "data_dir": "Data folder: {path}",
-    "description": "Paste, process, glance, close. No workspace, no file tree."
+    "description": "For text you keep coming back to over the next few days: paste, process, glance, close."
   },
   "settings": {
     "title": "Settings",
     "edit_json": "Edit as JSON",
     "close": "Close Settings",
+    "page_general": "General",
     "page_appearance": "Appearance",
     "page_editor": "Editor",
     "page_storage": "Drafts & Storage",

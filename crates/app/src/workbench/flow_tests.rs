@@ -668,10 +668,9 @@ fn the_shortcuts_page_draws_every_command(cx: &mut TestAppContext) {
     change_shortcuts(&view, cx, |shortcuts| {
         shortcuts.insert("save".into(), "ctrl-alt-s".into());
     });
-    // 页序：外观、编辑器、草稿与存储、快捷键、关于。
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
-            view.test_settings_page = 3;
+            view.test_settings_page = super::settings_page::PAGE_SHORTCUTS;
             view.on_open_settings(&super::OpenSettings, window, cx);
             view.toggle_shortcut_recording("new_tab", window, cx);
         })
@@ -879,12 +878,11 @@ fn tab_tooltips_show_the_file_path_even_when_renamed(cx: &mut TestAppContext) {
 }
 /// 只读注册表看状态，不添加也不删除，不碰真正的右键菜单。
 #[gpui_kit::test]
-fn the_storage_page_draws_the_explorer_menu_status(cx: &mut TestAppContext) {
+fn the_general_page_draws_the_explorer_menu_status(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
-    // 页序：外观、编辑器、草稿与存储、快捷键、关于。
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
-            view.test_settings_page = 2;
+            view.test_settings_page = super::settings_page::PAGE_GENERAL;
             view.on_open_settings(&super::OpenSettings, window, cx);
         })
     });
