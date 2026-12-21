@@ -21,10 +21,10 @@ use notelet_shell::actions::{
 
 use super::{
     About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, GoToLine,
-    HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFile, OpenSettings, Quit,
-    ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme, ShowAllApps,
-    ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace,
-    Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
+    HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFile, OpenHistory,
+    OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme,
+    ShowAllApps, ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar,
+    ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
 };
 
 /// 菜单里的一项。
@@ -178,7 +178,7 @@ impl Workbench {
             Entry::action(t("command.save"), SaveFile),
             Entry::action(t("command.save_as"), SaveFileAs),
         ];
-        let closed: Vec<Entry> = self
+        let mut closed: Vec<Entry> = self
             .session
             .recently_closed
             .iter()
@@ -191,10 +191,13 @@ impl Workbench {
                 )
             })
             .collect();
+        file.push(Entry::Separator);
         if !closed.is_empty() {
-            file.push(Entry::Separator);
+            closed.push(Entry::Separator);
+            closed.push(Entry::action(t("menu.show_all_history"), OpenHistory));
             file.push(Entry::submenu(t("menu.recently_closed"), closed));
         }
+        file.push(Entry::action(t("menu.history"), OpenHistory));
         // macOS 上设置与退出在应用菜单里。
         if !MACOS {
             file.extend([

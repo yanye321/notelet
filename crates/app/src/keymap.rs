@@ -16,8 +16,9 @@ use notelet_shell::actions::{
 use notelet_shell::binding_label;
 
 use crate::workbench::{
-    CloseTab, CommandPalette, CyclePreview, GoToLine, NewTab, NextTab, OpenFile, OpenSettings,
-    PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, ToggleMini, ZoomIn, ZoomOut, ZoomReset,
+    CloseTab, CommandPalette, CyclePreview, GoToLine, NewTab, NextTab, OpenFile, OpenHistory,
+    OpenSettings, PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, ToggleMini, ZoomIn, ZoomOut,
+    ZoomReset,
 };
 
 /// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
@@ -154,6 +155,8 @@ pub static COMMANDS: &[Command] = &[
         None,
         Some(&[primary!(",")])
     ),
+    // 不设默认快捷键：Ctrl+H 是替换。
+    command!("history", "command.history", OpenHistory, None, None),
     // `+` 在主键盘上要按 Shift，所以 `=` 也算放大，和浏览器、VS Code 一致。
     command!(
         "zoom_in",

@@ -47,7 +47,7 @@ pub(super) struct FindBar {
 impl Workbench {
     /// 打开查找栏（`replace` 时带替换一行），选中的单行文字作为查找词。
     pub(super) fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_open || self.compare.is_some() {
+        if self.page_open() || self.compare.is_some() {
             return;
         }
         let Some(editor) = self.active_editor().cloned() else {

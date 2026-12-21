@@ -171,7 +171,7 @@ impl Workbench {
         let active_index = self
             .session
             .active
-            .filter(|_| !self.settings_open)
+            .filter(|_| !self.page_open())
             .and_then(|id| self.session.tabs.iter().position(|tab| tab.id == id));
 
         let motion = self.tab_motion();
@@ -206,9 +206,11 @@ impl Workbench {
                 let next_active = if index + 1 < count {
                     active_index == Some(index + 1)
                 } else {
-                    self.settings_open
+                    self.page_tabs()
+                        .first()
+                        .is_some_and(|key| self.is_page_active(*key))
                 };
-                let has_next = index + 1 < count || self.settings_tab;
+                let has_next = index + 1 < count || !self.page_tabs().is_empty();
                 let separator = !active && !next_active && has_next;
                 let menu = TabMenu {
                     id,
@@ -383,7 +385,11 @@ impl Workbench {
                     .context_menu(move |popup, _, _| menu.build(popup, &menu_entity));
                 motion.enter(id, tab.created_at, tab_element)
             })
-            .chain(self.settings_tab.then(|| self.render_settings_tab(cx)))
+            .chain(
+                self.page_tabs()
+                    .into_iter()
+                    .map(|key| self.render_page_tab(key, cx)),
+            )
             .collect();
 
         // 放不下时才显示下拉按钮。是否放得下要等布局之后才知道：布局结果变了就下一帧再画一次。
@@ -419,8 +425,42 @@ impl Workbench {
             .children(overflow.then(|| self.render_tab_overflow(cx)))
     }
 
-    /// 设置页的标签：排在标签条最后，不进会话，不能拖动；关闭即关闭设置页。
-    fn render_settings_tab(&self, cx: &Context<Self>) -> AnyElement {
+    /// 标签条最后的特殊标签（「历史」、设置），按这个顺序排。
+    pub(super) fn page_tabs(&self) -> Vec<TabKey> {
+        [
+            (self.history_tab, TabKey::History),
+            (self.settings_tab, TabKey::Settings),
+        ]
+        .into_iter()
+        .filter_map(|(shown, key)| shown.then_some(key))
+        .collect()
+    }
+
+    fn is_page_active(&self, key: TabKey) -> bool {
+        match key {
+            TabKey::Settings => self.settings_open,
+            TabKey::History => self.history_open,
+            TabKey::Tab(_) => false,
+        }
+    }
+
+    /// 设置页、「历史」页的标签：排在标签条最后，不进会话，不能拖动；关闭即关闭这一页。
+    fn render_page_tab(&self, key: TabKey, cx: &Context<Self>) -> AnyElement {
+        type PageAction = fn(&mut Workbench, &mut Window, &mut Context<Workbench>);
+        let (open, close_page, icon, title_key): (PageAction, PageAction, Icon, &str) = match key {
+            TabKey::History => (
+                Workbench::open_history_page,
+                Workbench::close_history_page,
+                Icon::new(Lucide::Clock),
+                "history.title",
+            ),
+            _ => (
+                Workbench::open_settings_page,
+                Workbench::close_settings_page,
+                Icon::new(IconName::Settings),
+                "settings.title",
+            ),
+        };
         let theme = cx.theme();
         let (surface, foreground, muted, chrome) = (
             theme.background,
@@ -429,14 +469,14 @@ impl Workbench {
             theme.title_bar,
         );
         let hover = style::hover_background();
-        let active = self.settings_open;
-        let group = SharedString::from("tab-settings");
+        let active = self.is_page_active(key);
+        let group = SharedString::from(format!("tab-{key}"));
         let close_label: SharedString = self.t("tab.close").into();
-        let title: SharedString = self.t("settings.title").into();
+        let title: SharedString = self.t(title_key).into();
         let (click, close_entity, middle) = (cx.entity(), cx.entity(), cx.entity());
 
         let close = div()
-            .id("close-settings-tab")
+            .id(SharedString::from(format!("close-{key}-tab")))
             .size(px(18.))
             .flex()
             .flex_none()
@@ -454,12 +494,12 @@ impl Workbench {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                close_entity.update(cx, |this, cx| this.close_settings_page(window, cx));
+                close_entity.update(cx, |this, cx| close_page(this, window, cx));
             })
             .child(Icon::new(IconName::Close).size(px(12.)));
 
         div()
-            .id("tab-settings")
+            .id(SharedString::from(format!("tab-{key}")))
             .group(group.clone())
             .relative()
             .flex()
@@ -479,17 +519,13 @@ impl Workbench {
                     .hover(move |style| style.text_color(foreground))
             })
             .child(self.tab_motion().background(TabBackground {
-                id: TabKey::Settings,
+                id: key,
                 active,
                 surface,
                 chrome,
                 hover,
             }))
-            .child(
-                Icon::new(IconName::Settings)
-                    .size(px(style::TAB_ICON_SIZE))
-                    .flex_none(),
-            )
+            .child(icon.size(px(style::TAB_ICON_SIZE)).flex_none())
             .child(
                 div()
                     .flex_1()
@@ -501,18 +537,16 @@ impl Workbench {
             )
             .child(close)
             .on_click(move |_, window, cx| {
-                click.update(cx, |this, cx| this.open_settings_page(window, cx));
+                click.update(cx, |this, cx| open(this, window, cx));
             })
             .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
                 cx.stop_propagation();
-                middle.update(cx, |this, cx| this.close_settings_page(window, cx));
+                middle.update(cx, |this, cx| close_page(this, window, cx));
             })
             .on_hover({
                 let entity = cx.entity();
                 move |hovered, _, cx| {
-                    entity.update(cx, |this, cx| {
-                        this.set_tab_hover(TabKey::Settings, *hovered, cx)
-                    });
+                    entity.update(cx, |this, cx| this.set_tab_hover(key, *hovered, cx));
                 }
             })
             .into_any_element()
@@ -803,7 +837,7 @@ impl Workbench {
         }
 
         if !self.settings.show_status_bar
-            || self.settings_open
+            || self.page_open()
             || self.compare.is_some()
             || self.mini.is_some()
         {
@@ -1175,7 +1209,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_open || self.compare.is_some() {
+        if self.page_open() || self.compare.is_some() {
             return;
         }
         let Some(editor) = self.active_editor().cloned() else {
@@ -1382,7 +1416,7 @@ fn i18n_args(workbench: &Workbench, key: &str, args: &[(&str, String)]) -> Strin
 }
 
 /// 标签名左侧的图标：按语言分类，认不出的语言是纯文本。
-fn language_icon(language: &str) -> Lucide {
+pub(super) fn language_icon(language: &str) -> Lucide {
     match language_kind(language) {
         LanguageKind::Text => Lucide::FileText,
         LanguageKind::Markdown => Lucide::FileType,

@@ -10,6 +10,7 @@ mod compare;
 mod find;
 #[cfg(test)]
 mod flow_tests;
+mod history;
 mod menus;
 mod mini;
 mod motion;
@@ -67,6 +68,7 @@ actions!(
         SaveFile,
         SaveFileAs,
         OpenSettings,
+        OpenHistory,
         CommandPalette,
         CompareTabs,
         RenameTab,
@@ -191,6 +193,13 @@ pub struct Workbench {
     settings_tab: bool,
     /// 设置页的焦点，聚焦后 `Esc` 才能关闭设置页。
     settings_focus: FocusHandle,
+    /// 正在显示「历史」页；和设置页一样代替编辑器，二者最多显示一个。
+    history_open: bool,
+    /// 标签条上有「历史」标签，规则同 [`Self::settings_tab`]。
+    history_tab: bool,
+    history_focus: FocusHandle,
+    /// 「历史」页的搜索框与筛选；第一次打开时创建。
+    history: Option<history::HistoryView>,
     /// 主视图自己的焦点：编辑器不显示时（对比视图）落在这里，快捷键与菜单命令才有人接。
     root_focus: FocusHandle,
     /// 系统字体名，第一次打开设置页时枚举。
@@ -266,6 +275,10 @@ impl Workbench {
             shortcut_recording: None,
             shortcut_recorder: None,
             settings_focus: cx.focus_handle(),
+            history_open: false,
+            history_tab: false,
+            history_focus: cx.focus_handle(),
+            history: None,
             root_focus: cx.focus_handle(),
             font_names: None,
             window_handle: window.window_handle(),
@@ -334,6 +347,17 @@ impl Workbench {
             })
         });
         cx.notify();
+    }
+
+    /// 设置页或「历史」页正代替编辑器显示。
+    fn page_open(&self) -> bool {
+        self.settings_open || self.history_open
+    }
+
+    /// 收起设置页与「历史」页（标签还留在标签条上），回到编辑器。
+    fn hide_pages(&mut self) {
+        self.settings_open = false;
+        self.history_open = false;
     }
 
     fn active_editor(&self) -> Option<&Entity<TextEditor>> {
@@ -450,6 +474,8 @@ impl Workbench {
         });
         self.editors.insert(id, editor);
         self.editor_subscriptions.insert(id, subscription);
+        // 旧版本存的草稿没有摘要，第一次加载时补上。
+        self.update_summary(id, cx);
     }
 
     /// 右键菜单：每个算子分类一个子菜单。
@@ -487,6 +513,7 @@ impl Workbench {
         match tab.label() {
             TabLabel::Custom(title) => title.to_string(),
             TabLabel::File(name) => name,
+            TabLabel::Summary(summary) => summary.to_string(),
             TabLabel::Untitled(number) => {
                 i18n::t_args(self.locale, "tab.untitled_n", &[("n", number.to_string())])
             }
@@ -504,12 +531,38 @@ impl Workbench {
         if self.session.active == Some(id) {
             self.schedule_find_refresh(false, cx);
         }
+        self.update_summary(id, cx);
         self.schedule_preview_update(id, cx);
         if let Some(TabKind::File { dirty, .. }) = self.tab_mut(id).map(|tab| &mut tab.kind) {
             *dirty = true;
         }
         self.schedule_save(cx);
         cx.notify();
+    }
+
+    /// 草稿的摘要（标签名）跟着正文第一行变；只看开头一段，不复制全文。
+    fn update_summary(&mut self, id: TabId, cx: &mut Context<Self>) {
+        /// 摘要只取第一行非空内容，开头这么多字节里没有就当作没有。
+        const SUMMARY_SCAN: usize = 4096;
+
+        if !self
+            .tab(id)
+            .is_some_and(|tab| matches!(tab.kind, TabKind::Draft))
+        {
+            return;
+        }
+        let Some(editor) = self.editors.get(&id) else {
+            return;
+        };
+        let head = editor.read(cx).text_in(0..SUMMARY_SCAN, cx);
+        let summary = notelet_core::session::summary_of(&head);
+        let Some(tab) = self.tab_mut(id) else {
+            return;
+        };
+        if tab.summary != summary {
+            tab.summary = summary;
+            self.refresh_menus(cx);
+        }
     }
 
     // ----- 自动保存 -----
@@ -646,11 +699,11 @@ impl Workbench {
 
         self.capture_view_state(cx);
         self.compare = None;
-        if self.session.active != Some(id) || self.settings_open {
+        if self.session.active != Some(id) || self.page_open() {
             self.note_tab_switch();
             self.report = None;
         }
-        self.settings_open = false;
+        self.hide_pages();
         self.stop_shortcut_recording(cx);
         self.session.active = Some(id);
         if let Some(index) = self.session.tabs.iter().position(|tab| tab.id == id) {
@@ -702,6 +755,21 @@ impl Workbench {
     ) {
         if discard {
             self.dirty.remove(&id);
+        }
+        // 「历史」里显示字数；文件标签记下关闭的时间。
+        let chars = self
+            .editors
+            .get(&id)
+            .map(|editor| editor.read(cx).text(cx).chars().count());
+        let now = Utc::now();
+        if let Some(tab) = self.session.tabs.iter_mut().find(|tab| tab.id == id) {
+            if let Some(chars) = chars {
+                tab.chars = chars;
+            }
+            if let TabKind::File { path, .. } = &tab.kind {
+                let path = path.clone();
+                self.session.note_recent_file(&path, now);
+            }
         }
         // 先把这个标签未写盘的正文交给写盘任务，它会留在「最近关闭」里。
         self.flush(cx);
@@ -803,6 +871,10 @@ impl Workbench {
     fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_open {
             self.close_settings_page(window, cx);
+            return;
+        }
+        if self.history_open {
+            self.close_history_page(window, cx);
             return;
         }
         if let Some(id) = self.session.active {
@@ -937,8 +1009,10 @@ impl Workbench {
         };
         let id = tab.id;
         self.session.tabs.push(tab);
+        self.session.note_recent_file(path, Utc::now());
         self.ensure_editor(id, Some(file.text), window, cx);
         self.activate(id, window, cx);
+        self.schedule_save(cx);
     }
 
     fn on_open_file(&mut self, _: &OpenFile, window: &mut Window, cx: &mut Context<Self>) {
@@ -1132,6 +1206,7 @@ impl Workbench {
             editor.update(cx, |editor, cx| editor.set_language(language, cx));
         }
         self.dirty.remove(&id);
+        self.session.note_recent_file(path, Utc::now());
         if self.persist
             && let Err(error) = self.data.delete_draft(id)
         {
@@ -1535,6 +1610,8 @@ impl Render for Workbench {
             div()
                 .size_full()
                 .child(self.render_settings_page(window, cx))
+        } else if self.history_open {
+            div().size_full().child(self.render_history_page(cx))
         } else {
             match self.render_compare(cx) {
                 Some(compare) => div().size_full().child(compare),
@@ -1567,6 +1644,9 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_save))
             .on_action(cx.listener(Self::on_save_as))
             .on_action(cx.listener(Self::on_open_settings))
+            .on_action(
+                cx.listener(|this, _: &OpenHistory, window, cx| this.open_history_page(window, cx)),
+            )
             .on_action(cx.listener(Self::on_command_palette))
             .on_action(cx.listener(Self::on_compare_tabs))
             .on_action(cx.listener(Self::on_toggle_menu_bar))
@@ -1612,7 +1692,7 @@ impl Render for Workbench {
                     .children(status)
                     .children(self.render_report(cx))
                     .children(
-                        (!self.settings_open && self.compare.is_none())
+                        (!self.page_open() && self.compare.is_none())
                             .then(|| self.render_find_bar(cx))
                             .flatten(),
                     ),

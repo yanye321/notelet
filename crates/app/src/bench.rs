@@ -4,7 +4,7 @@
 //! - `NOTELET_BENCH_EXIT=1`：同上，打印后立即退出，便于脚本重复测量冷启动；
 //! - `NOTELET_BENCH_SCROLL=<帧数>`：首帧后先直接重复绘制并打印 `draw-ms=<毫秒>`，
 //!   再按平台节奏每帧滚动一次，结束时打印 `scroll-fps=<帧率>`。多行文本纵向滚动，单行文本横向滚动；
-//! - `NOTELET_BENCH_VIEW=settings`：启动后直接打开设置页，供截图脚本检查布局。`=mini` 时进入小窗模式。
+//! - `NOTELET_BENCH_VIEW=settings`：启动后直接打开设置页，供截图脚本检查布局。`=history` 打开「历史」页，`=mini` 时进入小窗模式。
 
 use std::time::Instant;
 
@@ -21,6 +21,8 @@ pub struct Bench {
     pub open_settings: bool,
     /// 启动后进入小窗模式。
     pub open_mini: bool,
+    /// 启动后直接打开「历史」页。
+    pub open_history: bool,
 }
 
 impl Bench {
@@ -37,6 +39,7 @@ impl Bench {
             scroll_frames,
             open_settings: std::env::var("NOTELET_BENCH_VIEW").as_deref() == Ok("settings"),
             open_mini: std::env::var("NOTELET_BENCH_VIEW").as_deref() == Ok("mini"),
+            open_history: std::env::var("NOTELET_BENCH_VIEW").as_deref() == Ok("history"),
         }
     }
 

@@ -79,7 +79,7 @@ impl Workbench {
         }
 
         self.compare = None;
-        self.settings_open = false;
+        self.hide_pages();
         self.sync_preview(cx);
         self.focus_content(window, cx);
         self.refresh_menus(cx);
@@ -273,6 +273,10 @@ impl Workbench {
         }
         if self.settings_open {
             self.settings_focus.focus(window, cx);
+            return;
+        }
+        if self.history_open {
+            self.focus_history(window, cx);
             return;
         }
         if self.compare.is_some() {

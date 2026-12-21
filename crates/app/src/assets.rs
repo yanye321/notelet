@@ -14,6 +14,7 @@ gpui_kit::assets::icon_assets!(
         ChevronDown,
         ChevronRight,
         ChevronUp,
+        Clock,
         Columns2,
         Copy,
         Database,
@@ -45,6 +46,7 @@ gpui_kit::assets::icon_assets!(
         Sun,
         SunMoon,
         TextWrap,
+        Trash,
         Undo2,
         WholeWord
     ]
@@ -98,6 +100,7 @@ mod tests {
             Lucide::ChevronDown,
             Lucide::ChevronRight,
             Lucide::ChevronUp,
+            Lucide::Clock,
             Lucide::Columns2,
             Lucide::Copy,
             Lucide::Database,
@@ -129,6 +132,7 @@ mod tests {
             Lucide::Sun,
             Lucide::SunMoon,
             Lucide::TextWrap,
+            Lucide::Trash,
             Lucide::Undo2,
             Lucide::WholeWord,
         ]

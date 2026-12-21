@@ -55,7 +55,7 @@ impl Workbench {
 
     fn enter_mini(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let restore = window.window_bounds();
-        self.settings_open = false;
+        self.hide_pages();
         self.compare = None;
         self.mini = Some(MiniState {
             restore,

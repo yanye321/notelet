@@ -36,7 +36,7 @@ use notelet_core::store::{DataDir, StoreError};
 
 use assets::AppAssets;
 use bench::Bench;
-use workbench::{OpenSettings, Startup, ToggleMini, Workbench, apply_settings};
+use workbench::{OpenHistory, OpenSettings, Startup, ToggleMini, Workbench, apply_settings};
 
 /// 数据目录，按优先级：环境变量 `NOTELET_DATA_DIR`；便携模式（程序目录下有 `portable`
 /// 文件或 `data` 目录）；平台默认位置；都拿不到时用临时目录。
@@ -337,6 +337,9 @@ fn main() {
 
             if bench.open_settings {
                 window.dispatch_action(Box::new(OpenSettings), cx);
+            }
+            if bench.open_history {
+                window.dispatch_action(Box::new(OpenHistory), cx);
             }
             if bench.open_mini {
                 // 等窗口显示出来再切，SetWindowPos 才作用在可见的窗口上。

@@ -32,6 +32,7 @@ const NEW_TAB_WINDOW: chrono::TimeDelta = chrono::TimeDelta::seconds(1);
 pub(super) enum TabKey {
     Tab(TabId),
     Settings,
+    History,
 }
 
 impl std::fmt::Display for TabKey {
@@ -39,6 +40,7 @@ impl std::fmt::Display for TabKey {
         match self {
             Self::Tab(id) => write!(f, "{id}"),
             Self::Settings => f.write_str("settings"),
+            Self::History => f.write_str("history"),
         }
     }
 }
@@ -221,6 +223,8 @@ impl Workbench {
     pub(super) fn note_tab_switch(&mut self) {
         self.tab_motion.previous_active = if self.settings_open {
             Some(TabKey::Settings)
+        } else if self.history_open {
+            Some(TabKey::History)
         } else {
             self.session.active.map(TabKey::Tab)
         };

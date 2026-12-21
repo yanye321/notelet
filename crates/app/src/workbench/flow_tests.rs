@@ -102,20 +102,26 @@ fn flush(view: &Entity<Workbench>, cx: &mut VisualTestContext) {
 }
 
 #[gpui_kit::test]
-fn edits_are_written_to_drafts_without_changing_the_title(cx: &mut TestAppContext) {
+fn edits_are_written_to_drafts_and_name_untitled_tabs_by_the_first_line(cx: &mut TestAppContext) {
     let (fixture, view, cx) = open(cx);
-    type_text(&view, "select 1;\nfrom dual", cx);
+    type_text(&view, "\n  select 1;\nfrom dual", cx);
     flush(&view, cx);
 
     let session = fixture.data.load_session().expect("load").session;
     assert_eq!(session.tabs.len(), 1);
-    assert_eq!(
-        session.tabs[0].label(),
-        TabLabel::Untitled(1),
-        "标题不再取首行"
-    );
+    // 没起名字的草稿用正文第一行非空内容当标签名；用户起的名字（title）不变。
+    assert_eq!(session.tabs[0].label(), TabLabel::Summary("select 1;"));
+    assert!(session.tabs[0].title.is_empty());
+
+    type_text(&view, "   ", cx);
+    let label = view.read_with(cx, |view, _| {
+        view.display_title(view.session.active_tab().expect("tab"))
+    });
+    assert_eq!(label, "Untitled 1", "正文清空后回到「未命名 N」");
+    type_text(&view, "\n  select 1;\nfrom dual", cx);
+    flush(&view, cx);
     let draft = fixture.data.read_draft(&session.tabs[0]).expect("read");
-    assert_eq!(draft.as_deref(), Some("select 1;\nfrom dual"));
+    assert_eq!(draft.as_deref(), Some("\n  select 1;\nfrom dual"));
 }
 
 #[gpui_kit::test]
@@ -134,12 +140,13 @@ fn renamed_tabs_keep_their_name_and_empty_name_restores_default(cx: &mut TestApp
     let session = fixture.data.load_session().expect("load").session;
     assert_eq!(session.tabs[0].label(), TabLabel::Custom("查询"));
 
-    view.update(cx, |view, cx| view.rename(id, "Untitled 1".into(), cx));
-    assert_eq!(title(&view, cx), "Untitled 1");
+    // 默认名是正文第一行：改成它等于没起名字。
+    view.update(cx, |view, cx| view.rename(id, "text".into(), cx));
+    assert_eq!(title(&view, cx), "text");
     assert!(view.read_with(cx, |view, _| view.tab(id).expect("tab").title.is_empty()));
 
     view.update(cx, |view, cx| view.rename(id, "".into(), cx));
-    assert_eq!(title(&view, cx), "Untitled 1");
+    assert_eq!(title(&view, cx), "text");
 }
 
 #[gpui_kit::test]
@@ -439,6 +446,62 @@ fn find_and_replace_support_regex_and_extended_modes(cx: &mut TestAppContext) {
     cx.update(|window, cx| view.update(cx, |view, cx| view.focus_content(window, cx)));
     cx.simulate_keystrokes("escape");
     assert!(!view.read_with(cx, |view, _| view.find_is_open()));
+}
+#[gpui_kit::test]
+fn history_lists_files_and_closed_drafts_and_reopens_them(cx: &mut TestAppContext) {
+    use super::history::HistoryKey;
+    use gpui_kit::component::WindowExt as _;
+
+    let (fixture, view, cx) = open(cx);
+    let file = fixture._dir.path().join("notes.md");
+    std::fs::write(&file, "# notes\n").expect("write");
+
+    // 草稿：写点内容后关掉，进「最近关闭」。
+    type_text(&view, "draft body\nmore", cx);
+    open_tabs(&view, 1, cx);
+    let draft = view.read_with(cx, |view, _| view.session.tabs[0].id);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close(draft, window, cx)));
+    // 文件：打开就记下，关掉也还在。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_path(&file, window, cx)));
+    let file_tab = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close(file_tab, window, cx)));
+    cx.run_until_parked();
+
+    cx.dispatch_action(super::OpenHistory);
+    assert!(view.read_with(cx, |view, _| view.history_open && view.history_tab));
+    let entries = view.read_with(cx, |view, cx| {
+        view.history_entries(cx)
+            .into_iter()
+            .map(|entry| (entry.key, entry.title))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        entries,
+        vec![
+            (HistoryKey::File(file.clone()), String::from("notes.md")),
+            (HistoryKey::Draft(draft), String::from("draft body")),
+        ],
+        "最近的在前；草稿用第一行当标题"
+    );
+
+    // 重新打开草稿：回到标签栏，「历史」页收起但标签还在。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.reopen_history(&HistoryKey::Draft(draft), window, cx)
+        })
+    });
+    assert!(view.read_with(cx, |view, _| view.tab(draft).is_some()));
+    assert!(view.read_with(cx, |view, _| !view.history_open && view.history_tab));
+
+    // 删掉文件这一项；清空要先确认。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.delete_history(HistoryKey::File(file.clone()), window, cx);
+            view.clear_history(window, cx);
+        })
+    });
+    assert!(view.read_with(cx, |view, _| view.session.recent_files.is_empty()));
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
 }
 #[gpui_kit::test]
 fn compare_shows_a_diff_only_when_tabs_differ(cx: &mut TestAppContext) {

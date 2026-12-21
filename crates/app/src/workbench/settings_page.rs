@@ -150,6 +150,7 @@ impl Workbench {
         }
         self.compare = None;
         self.explorer_menu = explorer_menu::status();
+        self.history_open = false;
         self.settings_open = true;
         self.settings_tab = true;
         // 设置标签排在会话标签后面。

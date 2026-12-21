@@ -206,7 +206,40 @@ pub struct Tab {
     pub created_at: DateTime<Utc>,
     #[serde(default = "now")]
     pub updated_at: DateTime<Utc>,
+    /// 正文第一行非空内容（截断），没起名字的草稿用它当标签名，见 [`summary_of`]。
+    #[serde(default)]
+    pub summary: String,
+    /// 关闭时的字符数，「历史」里显示。
+    #[serde(default)]
+    pub chars: usize,
 }
+
+/// 草稿摘要最多保留的字符数。
+const SUMMARY_CHARS: usize = 40;
+
+/// 正文的摘要：第一行非空内容，去掉首尾空白，超过 [`SUMMARY_CHARS`] 个字符时截断并加「…」。
+pub fn summary_of(text: &str) -> String {
+    let Some(line) = text.lines().map(str::trim).find(|line| !line.is_empty()) else {
+        return String::new();
+    };
+    let mut chars = line.chars();
+    let mut out: String = chars.by_ref().take(SUMMARY_CHARS).collect();
+    if chars.next().is_some() {
+        out.push('…');
+    }
+    out
+}
+
+/// 「历史」里的一个文件：打开过就记下，按路径去重。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecentFile {
+    pub path: PathBuf,
+    /// 最近一次打开或关闭的时间。
+    pub used_at: DateTime<Utc>,
+}
+
+/// 「历史」里最多记多少个文件。
+pub const RECENT_FILES_LIMIT: usize = 100;
 
 impl Tab {
     /// 新建一个空草稿，光标在开头。
@@ -224,6 +257,8 @@ impl Tab {
             line_ending: LineEnding::Lf,
             created_at: now,
             updated_at: now,
+            summary: String::new(),
+            chars: 0,
         }
     }
 
@@ -266,7 +301,7 @@ impl Tab {
         format!("{}.txt", self.id)
     }
 
-    /// 标签上显示什么：用户起的名字优先，其次是文件名，最后是「未命名 N」。
+    /// 标签上显示什么：用户起的名字优先，其次是文件名，草稿是正文第一行，正文为空时是「未命名 N」。
     pub fn label(&self) -> TabLabel<'_> {
         let title = self.title.trim();
         if !title.is_empty() {
@@ -279,6 +314,7 @@ impl Tab {
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_else(|| path.display().to_string()),
             ),
+            TabKind::Draft if !self.summary.is_empty() => TabLabel::Summary(&self.summary),
             TabKind::Draft => TabLabel::Untitled(self.number),
         }
     }
@@ -289,6 +325,8 @@ impl Tab {
 pub enum TabLabel<'a> {
     Custom(&'a str),
     File(String),
+    /// 没起名字的草稿：正文第一行。
+    Summary(&'a str),
     Untitled(u32),
 }
 
@@ -336,6 +374,9 @@ pub struct Session {
     pub active: Option<TabId>,
     #[serde(default)]
     pub recently_closed: Vec<ClosedTab>,
+    /// 打开过的文件，最近用过的在前。
+    #[serde(default)]
+    pub recent_files: Vec<RecentFile>,
     #[serde(default)]
     pub window: WindowState,
 }
@@ -358,6 +399,7 @@ impl Session {
             tabs: Vec::new(),
             active: None,
             recently_closed: Vec::new(),
+            recent_files: Vec::new(),
             window: WindowState::default(),
         };
         session.push_draft();
@@ -413,6 +455,35 @@ impl Session {
             self.active = Some(self.tabs[next].id);
         }
         Some(tab)
+    }
+
+    /// 记下用过的文件：移到最前，刷新时间，超过 [`RECENT_FILES_LIMIT`] 时丢掉最旧的。
+    pub fn note_recent_file(&mut self, path: &Path, now: DateTime<Utc>) {
+        self.recent_files.retain(|recent| recent.path != path);
+        self.recent_files.insert(
+            0,
+            RecentFile {
+                path: path.to_path_buf(),
+                used_at: now,
+            },
+        );
+        self.recent_files.truncate(RECENT_FILES_LIMIT);
+    }
+
+    /// 从「历史」里去掉一个文件。
+    pub fn forget_recent_file(&mut self, path: &Path) -> bool {
+        let before = self.recent_files.len();
+        self.recent_files.retain(|recent| recent.path != path);
+        self.recent_files.len() != before
+    }
+
+    /// 从「最近关闭」里取出一项，调用方负责删除它的草稿文件。
+    pub fn forget_closed(&mut self, id: TabId) -> Option<ClosedTab> {
+        let index = self
+            .recently_closed
+            .iter()
+            .position(|closed| closed.tab.id == id)?;
+        Some(self.recently_closed.remove(index))
     }
 
     /// 把标签 `id` 移到第 `to` 个位置（按移动前的下标），用于拖动排序。
@@ -689,10 +760,38 @@ mod tests {
     }
 
     #[test]
+    fn summary_takes_the_first_non_empty_line_and_truncates() {
+        assert_eq!(super::summary_of(""), "");
+        assert_eq!(super::summary_of(" \n\t\n"), "");
+        let long = "长".repeat(50);
+        let summary = super::summary_of(&long);
+        assert_eq!(summary.chars().count(), 41);
+        assert!(summary.ends_with('…'));
+    }
+
+    #[test]
+    fn recent_files_move_to_front_and_are_capped() {
+        let mut session = Session::new_empty();
+        let now = chrono::Utc::now();
+        for i in 0..super::RECENT_FILES_LIMIT + 5 {
+            session.note_recent_file(std::path::Path::new(&format!("f{i}")), now);
+        }
+        assert_eq!(session.recent_files.len(), super::RECENT_FILES_LIMIT);
+        session.note_recent_file(std::path::Path::new("f10"), now);
+        assert_eq!(session.recent_files[0].path, std::path::Path::new("f10"));
+        assert_eq!(session.recent_files.len(), super::RECENT_FILES_LIMIT);
+        assert!(session.forget_recent_file(std::path::Path::new("f10")));
+        assert!(!session.forget_recent_file(std::path::Path::new("f10")));
+    }
+
+    #[test]
     fn labels_prefer_custom_then_file_then_number() {
         let mut session = Session::new_empty();
         let tab = session.active_tab_mut().expect("active tab");
         assert_eq!(tab.label(), TabLabel::Untitled(1));
+        tab.summary = super::summary_of("\n  SELECT 1;  \nFROM t");
+        assert_eq!(tab.label(), TabLabel::Summary("SELECT 1;"));
+        tab.summary.clear();
 
         tab.kind = TabKind::File {
             path: "dir/a.sql".into(),
