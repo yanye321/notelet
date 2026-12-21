@@ -77,12 +77,11 @@ scripts/bundle-macos.sh                                               # macOS：
 
 测试与性能脚本用环境变量 `NOTELET_DATA_DIR` 隔离数据目录，不要碰用户自己的草稿。
 
-## 当前阶段：v0.4
+## 当前阶段：v0.5
 
-v0.1、v0.2、v0.3（含 v0.3.1）已发布（Windows 便携 zip；macOS dmg 由 CI 打包，暂为 ad-hoc 签名）。v0.4 做 Markdown 增强：本地图片、数学公式、Mermaid 流程图与时序图已在 `main` 上，网络图片（开关默认关闭，缓存与清理见 `docs/roadmap.md` 第 2.3 节）也已完成，待发布 0.4.0。发布包预算 20 MB，加大依赖前先估体积。发布流程：改根 `Cargo.toml` 的版本号、把 `CHANGELOG.md` 的 `[Unreleased]` 改成版本段，打 `v*` tag 推送，`release.yml` 建草稿 Release，确认后手动发布。
+v0.1 到 v0.4（含 v0.3.1）已发布（Windows 便携 zip；macOS dmg 由 CI 打包，暂为 ad-hoc 签名，macOS 真机适配推迟）。v0.5 做 Notepad++ 用户迁移：文件编码（GBK 等）、外部修改检测、缩进与标签菜单补全、在已打开标签中查找，条目见 `docs/roadmap.md` 第 2.4 节。发布包预算 20 MB，加大依赖前先估体积。发布流程：改根 `Cargo.toml` 的版本号、把 `CHANGELOG.md` 的 `[Unreleased]` 改成版本段，打 `v*` tag 推送，`release.yml` 建草稿 Release，确认后手动发布。
 
 不做多窗口：单实例保证只有一个进程写草稿。
-
 ## Rust 约定
 
 - 依赖版本只写主版本号，如 `"2"`；确需收窄时最多写到 minor。例外：`gpui-kit` 必须在根 `Cargo.toml` 用 `=` 精确钉版，且 `default-features = false`；不单独依赖 gpui、gpui-base、gpui-component、gpui-fast，它们由提交进仓库的 `Cargo.lock` 锁定。升级只在专门的提交中做（一起更新版本与 `Cargo.lock`），升级后重跑性能基线，并顺带用 `gpui-fast` 测一遍；切回 `gpui-fast` 的条件见 `docs/tech-selection.md` 第 3 节。
