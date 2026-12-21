@@ -521,7 +521,9 @@ fn history_lists_files_and_closed_drafts_and_reopens_them(cx: &mut TestAppContex
     });
     assert_eq!(selected, Some(2));
     cx.update(|window, cx| {
-        view.update(cx, |view, cx| view.click_history_row(1, false, false, window, cx))
+        view.update(cx, |view, cx| {
+            view.click_history_row(1, false, false, window, cx)
+        })
     });
     assert!(view.read_with(cx, |view, _| view.history_open && view.tab(draft).is_none()));
     // 选中里有草稿，删除前确认。
