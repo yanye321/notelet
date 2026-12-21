@@ -16,6 +16,8 @@ gpui-fast = ["gpui-kit/gpui-fast"]
 futures.workspace = true
 gpui-kit.workspace = true
 markdown.workspace = true
+tree-sitter.workspace = true
+tree-sitter-ini.workspace = true
 notelet-core.workspace = true
 
 [dev-dependencies]

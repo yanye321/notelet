@@ -42,7 +42,7 @@ Notelet's goal fits in one sentence: **opens without waiting, closes without reg
 | --- | --- |
 | Multi-tab drafts | A tab is a draft, not a file; fully restored after restart |
 | Text toolbox | JSON formatting, text diff, URL / Base64, timestamps, dedupe and sort... The selection is kept after each step so operations can be chained |
-| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection, regex find and replace; comment, move / copy / delete line and bracket matching with VS Code key bindings, all shortcuts customizable in Settings |
+| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, INI / conf, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection, regex find and replace; comment, move / copy / delete line and bracket matching with VS Code key bindings, all shortcuts customizable in Settings |
 | Markdown preview | Split or toggle preview, rendered natively, no WebView |
 | Always at hand | Single instance: launching again brings the existing window forward; closing can hide it to the tray; a mini mode shrinks the window to a pinned sticky note |
 | Lightweight | A single native program: no WebView, no bundled runtime; zero CPU when idle |

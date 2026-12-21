@@ -23,12 +23,13 @@ use super::{ChangeLanguage, CyclePreview, SetLanguage, SetPreview, Workbench};
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// 语言选择里列出的语言，与 tree-sitter feature 对应。
-pub(super) const LANGUAGES: [&str; 15] = [
+pub(super) const LANGUAGES: [&str; 16] = [
     "plain",
     "markdown",
     "json",
     "yaml",
     "toml",
+    "ini",
     "sql",
     "bash",
     "python",

@@ -252,6 +252,7 @@ fn main() {
     });
     application.run(move |cx: &mut App| {
         gpui_kit::init(cx);
+        notelet_shell::register_languages();
         // gpui-component 内置文案（剪切、复制、粘贴等）的语言代码用 `en` 而不是 `en-US`。
         gpui_kit::component::set_locale(if locale == "zh-CN" { "zh-CN" } else { "en" });
         apply_settings(&settings, None, cx);

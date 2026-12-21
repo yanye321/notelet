@@ -223,6 +223,7 @@
     "typescript": "TypeScript",
     "yaml": "YAML",
     "toml": "TOML",
+    "ini": "INI / 配置",
     "sql": "SQL",
     "bash": "Shell",
     "html": "HTML",

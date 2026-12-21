@@ -4,12 +4,14 @@
 //! 依赖方向只能是 `app → shell → core`。
 
 mod editor;
+mod languages;
 mod mdview;
 
 // gpui-kit 的测试宏通过 `gpui::` 路径引用框架。
 #[cfg(test)]
 extern crate gpui_kit as gpui;
 
+pub use languages::register_languages;
 pub use mdview::{MarkdownPreview, MarkdownPreviewEvent};
 
 pub use editor::{

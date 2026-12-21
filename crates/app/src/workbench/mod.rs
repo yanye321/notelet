@@ -1662,8 +1662,18 @@ fn suggested_file_name(title: &str) -> String {
     }
 }
 
-/// 按扩展名推断语言；认不出时用纯文本。
+/// 按扩展名推断语言；认不出时用纯文本。没有扩展名的几个常见配置文件按文件名认。
 pub fn language_for(path: &Path) -> &'static str {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_ascii_lowercase);
+    if let Some(name) = name.as_deref()
+        && (matches!(name, ".gitconfig" | ".editorconfig" | ".npmrc") || name.starts_with(".env"))
+    {
+        return "ini";
+    }
+
     let ext = path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -1678,6 +1688,7 @@ pub fn language_for(path: &Path) -> &'static str {
         Some("ts") => "typescript",
         Some("yaml" | "yml") => "yaml",
         Some("toml") => "toml",
+        Some("ini" | "cfg" | "conf" | "cnf" | "properties" | "env" | "inf" | "reg") => "ini",
         Some("sql") => "sql",
         Some("sh" | "bash") => "bash",
         Some("html" | "htm") => "html",
@@ -1706,6 +1717,10 @@ mod tests {
     fn language_follows_extension() {
         assert_eq!(language_for(Path::new("a/B.JSON")), "json");
         assert_eq!(language_for(Path::new("notes")), "plain");
+        assert_eq!(language_for(Path::new("/etc/my.cnf")), "ini");
+        assert_eq!(language_for(Path::new("app.properties")), "ini");
+        assert_eq!(language_for(Path::new("C:/repo/.env.local")), "ini");
+        assert_eq!(language_for(Path::new(".gitconfig")), "ini");
     }
 
     #[test]

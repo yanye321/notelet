@@ -15,6 +15,7 @@ struct Fixture {
 
 fn open(cx: &mut TestAppContext) -> (Fixture, Entity<Workbench>, &mut VisualTestContext) {
     cx.update(gpui_kit::init);
+    notelet_shell::register_languages();
     let dir = tempfile::tempdir().expect("tempdir");
     let data = DataDir::new(dir.path().join("data"));
     let startup = Startup {
@@ -834,6 +835,22 @@ fn zoom_scales_only_the_editor_font_for_this_session(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.simulate_event(wheel(primary, 1.));
     assert_eq!(percent(cx), 90);
+}
+#[gpui_kit::test]
+fn config_files_open_with_ini_highlighting(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let path = fixture.data.root().with_file_name("nginx.conf");
+    std::fs::write(&path, "[server]\nport = 80\n").expect("write");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_path(&path, window, cx)));
+
+    view.read_with(cx, |view, cx| {
+        let tab = view.session.active_tab().expect("tab");
+        assert_eq!(tab.language, "ini");
+        assert_eq!(
+            view.active_editor().expect("editor").read(cx).language(cx),
+            "ini"
+        );
+    });
 }
 #[gpui_kit::test]
 fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
