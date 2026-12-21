@@ -216,6 +216,11 @@ impl Workbench {
                     is_only: count == 1,
                     is_active: active,
                     has_path: self.tab_path(tab).is_some(),
+                    discard: match tab.kind {
+                        TabKind::Draft => Some(labels.delete_draft.clone()),
+                        TabKind::File { dirty: true, .. } => Some(labels.discard_changes.clone()),
+                        TabKind::File { dirty: false, .. } => None,
+                    },
                     labels: labels.clone(),
                 };
 
@@ -958,8 +963,8 @@ impl Workbench {
         }
     }
 
-    /// 关闭标签且不保存：草稿连同草稿文件删掉，文件标签丢掉未保存的修改（磁盘上的文件不动），
-    /// 都不进「最近关闭」。没有可丢的内容时直接关，否则先确认。
+    /// 「关闭并删除草稿」与「关闭并丢弃修改」：草稿连同草稿文件删掉，文件标签丢掉未保存的修改
+    /// （磁盘上的文件不动），都不进「最近关闭」。没有可丢的内容时直接关，否则先确认。
     pub(super) fn close_discarding(
         &mut self,
         id: TabId,
@@ -969,20 +974,29 @@ impl Workbench {
         let Some(tab) = self.tab(id) else {
             return;
         };
-        let message_key = match tab.kind {
+        // 标题、正文、确认按钮的词条键。
+        let keys = match tab.kind {
             TabKind::File { dirty: false, .. } => None,
-            TabKind::File { dirty: true, .. } => Some("tab.discard_file"),
+            TabKind::File { dirty: true, .. } => Some((
+                "tab.discard_changes_title",
+                "tab.discard_changes_message",
+                "command.close_discard_changes",
+            )),
             TabKind::Draft if self.is_blank_text(id, cx) => None,
-            TabKind::Draft => Some("tab.discard_draft"),
+            TabKind::Draft => Some((
+                "tab.delete_draft_title",
+                "tab.delete_draft_message",
+                "command.close_delete_draft",
+            )),
         };
-        let Some(message_key) = message_key else {
+        let Some((title_key, message_key, confirm_key)) = keys else {
             self.remove_tab(id, true, window, cx);
             return;
         };
 
         let message = i18n_args(self, message_key, &[("name", self.display_title(tab))]);
-        let title = self.t("tab.discard_title");
-        let confirm = self.t("command.close_tab_discard");
+        let title = self.t(title_key);
+        let confirm = self.t(confirm_key);
         let cancel = self.t("dialog.cancel");
         // 按钮的回调不在主视图的更新里，经实体更新。
         let entity = cx.entity();
@@ -1283,6 +1297,8 @@ struct TabMenu {
     is_only: bool,
     is_active: bool,
     has_path: bool,
+    /// 「关闭并删除草稿」或「关闭并丢弃修改」；没改过的文件标签没有可丢的，不显示。
+    discard: Option<SharedString>,
     labels: Rc<TabMenuLabels>,
 }
 
@@ -1304,8 +1320,10 @@ impl TabMenu {
             .separator()
             .item(item(&labels.close, Workbench::close))
             .item(item(&labels.close_others, Workbench::close_others).disabled(self.is_only))
-            .item(item(&labels.close_right, Workbench::close_to_right).disabled(self.is_last))
-            .item(item(&labels.close_discard, Workbench::close_discarding));
+            .item(item(&labels.close_right, Workbench::close_to_right).disabled(self.is_last));
+        if let Some(discard) = &self.discard {
+            menu = menu.item(item(discard, Workbench::close_discarding));
+        }
         if !self.is_active {
             menu = menu
                 .separator()
@@ -1327,7 +1345,8 @@ struct TabMenuLabels {
     close: SharedString,
     close_others: SharedString,
     close_right: SharedString,
-    close_discard: SharedString,
+    delete_draft: SharedString,
+    discard_changes: SharedString,
     compare: SharedString,
     copy_path: SharedString,
     reveal: SharedString,
@@ -1341,7 +1360,8 @@ impl TabMenuLabels {
             close: t("command.close_tab"),
             close_others: t("command.close_other_tabs"),
             close_right: t("command.close_tabs_to_right"),
-            close_discard: t("command.close_tab_discard"),
+            delete_draft: t("command.close_delete_draft"),
+            discard_changes: t("command.close_discard_changes"),
             compare: t("command.compare_with_active"),
             copy_path: t("command.copy_path"),
             reveal: t("command.reveal"),
