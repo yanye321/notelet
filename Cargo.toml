@@ -19,6 +19,7 @@ notelet-core = { path = "crates/core" }
 notelet-shell = { path = "crates/shell", default-features = false }
 
 dirs = "6"
+encoding_rs = "0.8"
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 base64 = "0.22"
 latex-rust = "3"

@@ -867,6 +867,79 @@ fn drafts_are_saved_with_the_chosen_line_ending(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn gbk_files_open_and_are_saved_back_as_gbk(cx: &mut TestAppContext) {
+    use notelet_core::fileio::FileEncoding;
+
+    let (fixture, view, cx) = open(cx);
+    let path = fixture.data.root().join("gbk.txt");
+    // 「中文」的 GBK 编码。
+    let gbk = [0xD6, 0xD0, 0xCE, 0xC4];
+    std::fs::create_dir_all(fixture.data.root()).expect("dir");
+    std::fs::write(&path, gbk).expect("write");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_path(&path, window, cx)));
+
+    assert_eq!(active_text(&view, cx), "中文");
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    assert_eq!(
+        view.read_with(cx, |view, _| view.tab(id).map(|tab| tab.encoding())),
+        Some(FileEncoding::Gbk)
+    );
+
+    type_text(&view, "中文!", cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.save_to(id, &path, window, cx)));
+    assert_eq!(
+        std::fs::read(&path).expect("saved"),
+        [0xD6, 0xD0, 0xCE, 0xC4, b'!']
+    );
+}
+
+#[gpui_kit::test]
+fn saving_refuses_characters_the_encoding_cannot_hold(cx: &mut TestAppContext) {
+    use notelet_core::fileio::FileEncoding;
+
+    let (fixture, view, cx) = open(cx);
+    type_text(&view, "emoji 😀", cx);
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    view.update(cx, |view, cx| view.set_encoding(id, FileEncoding::Gbk, cx));
+
+    let path = fixture.data.root().join("out.txt");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.save_to(id, &path, window, cx)));
+    assert!(!path.exists(), "编码表示不了时不能写出被替换过的内容");
+    assert!(
+        view.read_with(cx, |view, _| view
+            .tab(id)
+            .is_some_and(|tab| tab.file_path().is_none())),
+        "保存失败，标签仍是草稿"
+    );
+}
+
+#[gpui_kit::test]
+fn reopening_with_another_encoding_rereads_the_file(cx: &mut TestAppContext) {
+    use notelet_core::fileio::FileEncoding;
+
+    let (fixture, view, cx) = open(cx);
+    let path = fixture.data.root().join("big5.txt");
+    // 「中文」的 Big5 编码，按 GBK 读出来是另外几个字。
+    let big5 = [0xA4, 0xA4, 0xA4, 0xE5];
+    std::fs::create_dir_all(fixture.data.root()).expect("dir");
+    std::fs::write(&path, big5).expect("write");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_path(&path, window, cx)));
+    assert_ne!(active_text(&view, cx), "中文");
+
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.reopen_with_encoding(id, FileEncoding::Big5, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(active_text(&view, cx), "中文");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.tab(id).map(|tab| tab.encoding())),
+        Some(FileEncoding::Big5)
+    );
+}
+#[gpui_kit::test]
 fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext) {
     let (_fixture, _view, cx) = open(cx);
     install_default_keys(cx);

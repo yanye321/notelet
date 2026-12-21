@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::fileio::LineEnding;
+use crate::fileio::{FileEncoding, LineEnding};
 
 /// 会话文件格式版本。
 ///
@@ -38,6 +38,9 @@ pub enum TabKind {
         /// 文件原有的换行符，保存时还原。
         #[serde(default)]
         line_ending: LineEnding,
+        /// 文件的字符编码，保存时按它编码回去。
+        #[serde(default)]
+        encoding: FileEncoding,
     },
 }
 
@@ -202,6 +205,9 @@ pub struct Tab {
     /// 草稿另存为文件时用的换行符。文件标签以 [`TabKind::File`] 里记录的为准，见 [`Tab::line_ending`]。
     #[serde(default)]
     pub line_ending: LineEnding,
+    /// 草稿另存为文件时用的编码。文件标签以 [`TabKind::File`] 里记录的为准，见 [`Tab::encoding`]。
+    #[serde(default)]
+    pub encoding: FileEncoding,
     #[serde(default = "now")]
     pub created_at: DateTime<Utc>,
     #[serde(default = "now")]
@@ -255,6 +261,7 @@ impl Tab {
             scroll: Scroll::default(),
             preview: PreviewMode::Edit,
             line_ending: LineEnding::Lf,
+            encoding: FileEncoding::Utf8,
             created_at: now,
             updated_at: now,
             summary: String::new(),
@@ -292,6 +299,27 @@ impl Tab {
             && *line_ending != value
         {
             *line_ending = value;
+            *dirty = true;
+        }
+    }
+
+    /// 保存时用的编码：文件标签用文件原有的，草稿用标签上选的。
+    pub fn encoding(&self) -> FileEncoding {
+        match &self.kind {
+            TabKind::File { encoding, .. } => *encoding,
+            TabKind::Draft => self.encoding,
+        }
+    }
+
+    /// 改保存时用的编码。文件标签因此与磁盘上的文件不一致，标记为有未保存的修改。
+    pub fn set_encoding(&mut self, value: FileEncoding) {
+        self.encoding = value;
+        if let TabKind::File {
+            encoding, dirty, ..
+        } = &mut self.kind
+            && *encoding != value
+        {
+            *encoding = value;
             *dirty = true;
         }
     }
@@ -734,6 +762,7 @@ mod tests {
             path: "a.sql".into(),
             dirty: true,
             line_ending: LineEnding::CrLf,
+            encoding: Default::default(),
         };
         tab.touch();
 
@@ -797,6 +826,7 @@ mod tests {
             path: "dir/a.sql".into(),
             dirty: false,
             line_ending: LineEnding::Lf,
+            encoding: Default::default(),
         };
         assert_eq!(tab.label(), TabLabel::File("a.sql".into()));
 
@@ -861,6 +891,7 @@ mod tests {
             path: "a.txt".into(),
             dirty: false,
             line_ending: LineEnding::Lf,
+            encoding: Default::default(),
         };
         assert_eq!(tab.line_ending(), LineEnding::Lf, "文件标签以文件为准");
         tab.set_line_ending(LineEnding::CrLf);

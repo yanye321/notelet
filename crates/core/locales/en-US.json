@@ -194,7 +194,13 @@
     "cursors": "{count} cursors",
     "selected": "{count} selected",
     "preview_markdown_only": "Only Markdown tabs can be previewed",
-    "line_ending_tooltip": "Line ending used when saving"
+    "line_ending_tooltip": "Line ending used when saving",
+    "encoding_tooltip": "File encoding",
+    "encoding_reopen": "Reopen with encoding",
+    "encoding_save": "Save with encoding",
+    "encoding_reopen_title": "Reopen the file?",
+    "encoding_reopen_message": "Unsaved changes in \"{name}\" will be lost, and the file on disk is read again as {encoding}.",
+    "encoding_reopen_confirm": "Reopen"
   },
   "mini": {
     "pin": "Keep on Top",
@@ -291,7 +297,9 @@
   "error": {
     "selection_required": "Select some text first",
     "open_failed": "Could not open the file: {path}",
-    "not_utf8": "The file is not UTF-8 encoded and is not supported yet: {path}",
+    "undecodable": "Cannot detect the file encoding, or it is not a text file: {path}",
+    "undecodable_as": "The file is not valid {encoding} text: {path}",
+    "save_unmappable": "Could not save: {encoding} cannot represent some characters in the text. Use UTF-8 instead: {path}",
     "invalid_input": "The input could not be processed",
     "random_unavailable": "The system random number source is unavailable",
     "save_failed": "Could not save: {path}",

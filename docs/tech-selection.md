@@ -91,7 +91,7 @@ M0 验证门（见[路线图](./roadmap.md)）不通过时，按下面的顺序�
 | Diff | `similar` | 行级差异与统一格式补丁 |
 | 正则 | `regex` | 与编辑器共用 |
 | 系统语言 | `sys-locale` | 只在启动时读一次 |
-| 文件编码 | v0.1 只支持 UTF-8（容忍 BOM） | 其它编码打开时明确报错，不猜测、不乱码；GBK / UTF-16 等在国内运维场景常见，是否用 `encoding_rs` 支持在 M1 结束前决定 |
+| 文件编码 | v0.5 起用 `encoding_rs` 支持 UTF-8 / UTF-16 / GBK / Big5 / Shift_JIS / Windows-1252 | 自动判断只在 UTF-8、UTF-16 BOM 与 GBK 之间选，其余由用户手动指定；解码遇到非法序列时报错，不用替换字符糊弄；保存时表示不了的字符拒绝写入 |
 | Markdown | GPUI Kit TextView | 不引入 WebView |
 | 持久化 | `serde` + `serde_json`；原子写（写临时文件后重命名） | 见 `notelet-core::fileio` |
 | 打包 | Windows 便携 zip（安装包以后再做）；macOS `.app` 签名公证后打 `.dmg` | 见[平台支持策略](./platforms.md) |

@@ -41,7 +41,9 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
     SharedString, Styled as _, Subscription, Task, Window, actions, div, px,
 };
-use notelet_core::fileio::{ReadTextError, read_text_file, write_text_file};
+use notelet_core::fileio::{
+    FileEncoding, ReadTextError, WriteTextError, read_text_file, read_text_file_as, write_text_file,
+};
 use notelet_core::i18n;
 use notelet_core::instance;
 use notelet_core::large;
@@ -357,6 +359,15 @@ impl Workbench {
         i18n::t_args(self.locale, key, &[("path", path.display().to_string())])
     }
 
+    /// 读文件失败时给用户看的消息。
+    fn read_error_message(&self, error: &ReadTextError, path: &Path) -> String {
+        let key = match error {
+            ReadTextError::Undecodable => "error.undecodable",
+            ReadTextError::Io(_) => "error.open_failed",
+        };
+        self.t_path(key, path)
+    }
+
     /// 在左下角显示一条消息，[`STATUS_DURATION`] 后自动消失。
     fn set_status(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.status = text.into();
@@ -433,14 +444,11 @@ impl Workbench {
         let TabKind::File { path, .. } = &tab.kind else {
             return String::new();
         };
-        match read_text_file(path) {
+        // 优先按标签记着的编码读（用户可能手动换过）；文件被别的程序改过导致读不了时再自动判断。
+        match read_text_file_as(path, tab.encoding()).or_else(|_| read_text_file(path)) {
             Ok(file) => file.text,
             Err(error) => {
-                let key = match error {
-                    ReadTextError::NotUtf8 => "error.not_utf8",
-                    ReadTextError::Io(_) => "error.open_failed",
-                };
-                let message = self.t_path(key, path);
+                let message = self.read_error_message(&error, path);
                 self.set_status(message, cx);
                 String::new()
             }
@@ -1011,11 +1019,7 @@ impl Workbench {
         let file = match read_text_file(path) {
             Ok(file) => file,
             Err(error) => {
-                let key = match error {
-                    ReadTextError::NotUtf8 => "error.not_utf8",
-                    ReadTextError::Io(_) => "error.open_failed",
-                };
-                let message = self.t_path(key, path);
+                let message = self.read_error_message(&error, path);
                 self.set_status(message, cx);
                 return;
             }
@@ -1026,6 +1030,7 @@ impl Workbench {
                 path: path.to_path_buf(),
                 dirty: false,
                 line_ending: file.line_ending,
+                encoding: file.encoding,
             },
             language: language_for(path).to_string(),
             carets: vec![CaretState::at(0)],
@@ -1037,6 +1042,66 @@ impl Workbench {
         self.ensure_editor(id, Some(file.text), window, cx);
         self.activate(id, window, cx);
         self.schedule_save(cx);
+    }
+
+    /// 丢掉文件标签里未保存的修改，从磁盘重新读取；`encoding` 为 `None` 时自动判断编码。
+    /// 光标与滚动回到开头：换编码后字节偏移已经对不上。
+    pub(super) fn reload_from_disk(
+        &mut self,
+        id: TabId,
+        encoding: Option<FileEncoding>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.tab(id).and_then(Tab::file_path).map(Path::to_path_buf) else {
+            return;
+        };
+
+        let read = match encoding {
+            Some(encoding) => read_text_file_as(&path, encoding),
+            None => read_text_file(&path),
+        };
+        let file = match read {
+            Ok(file) => file,
+            Err(error) => {
+                let message = match (&error, encoding) {
+                    (ReadTextError::Undecodable, Some(encoding)) => i18n::t_args(
+                        self.locale,
+                        "error.undecodable_as",
+                        &[
+                            ("encoding", encoding.label().to_string()),
+                            ("path", path.display().to_string()),
+                        ],
+                    ),
+                    _ => self.read_error_message(&error, &path),
+                };
+                self.set_status(message, cx);
+                return;
+            }
+        };
+
+        if let Some(tab) = self.tab_mut(id) {
+            tab.kind = TabKind::File {
+                path,
+                dirty: false,
+                line_ending: file.line_ending,
+                encoding: file.encoding,
+            };
+            tab.carets = vec![CaretState::at(0)];
+            tab.scroll = Default::default();
+            tab.touch();
+        }
+        self.dirty.remove(&id);
+        self.delete_draft_after_writes(id, cx);
+        self.drop_editor(id);
+        self.ensure_editor(id, Some(file.text), window, cx);
+        if self.session.active == Some(id) {
+            self.sync_preview(cx);
+            self.focus_content(window, cx);
+            self.refresh_find(false, cx);
+        }
+        self.schedule_save(cx);
+        cx.notify();
     }
 
     fn on_open_file(&mut self, _: &OpenFile, window: &mut Window, cx: &mut Context<Self>) {
@@ -1202,10 +1267,21 @@ impl Workbench {
         let text = editor.read(cx).text(cx);
         // 状态栏里选的换行符：文件标签默认是文件原有的，草稿默认 LF。另存为新文件也沿用。
         let line_ending = self.tab(id).map(Tab::line_ending).unwrap_or_default();
+        let encoding = self.tab(id).map(Tab::encoding).unwrap_or_default();
 
-        if let Err(error) = write_text_file(path, &text, line_ending) {
+        if let Err(error) = write_text_file(path, &text, line_ending, encoding) {
             log::warn!("saving {}: {error}", path.display());
-            let message = self.t_path("error.save_failed", path);
+            let message = match error {
+                WriteTextError::Unmappable => i18n::t_args(
+                    self.locale,
+                    "error.save_unmappable",
+                    &[
+                        ("encoding", encoding.label().to_string()),
+                        ("path", path.display().to_string()),
+                    ],
+                ),
+                WriteTextError::Io(_) => self.t_path("error.save_failed", path),
+            };
             self.set_status(message, cx);
             return;
         }
@@ -1221,6 +1297,7 @@ impl Workbench {
                 path: path.to_path_buf(),
                 dirty: false,
                 line_ending,
+                encoding,
             };
             if !is_large {
                 tab.language = language.to_string();

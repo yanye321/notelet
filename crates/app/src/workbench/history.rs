@@ -273,7 +273,7 @@ impl Workbench {
                     self.t("tab.delete_draft_title"),
                     message,
                     self.t("history.delete"),
-                    move |this, cx| {
+                    move |this, _, cx| {
                         if this.session.forget_closed(id).is_some() {
                             this.delete_closed_drafts(&[id], cx);
                         }
@@ -292,7 +292,7 @@ impl Workbench {
             self.t("history.clear_title"),
             self.t("history.clear_message"),
             self.t("history.clear"),
-            |this, cx| {
+            |this, _, cx| {
                 let ids: Vec<TabId> = this
                     .session
                     .recently_closed
@@ -322,12 +322,12 @@ impl Workbench {
     }
 
     /// 确认框：确认后执行 `run`。确认按钮是红色的，用于删除这类撤销不了的操作。
-    fn confirm(
+    pub(super) fn confirm(
         &mut self,
         title: String,
         message: String,
         confirm: String,
-        run: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -358,7 +358,7 @@ impl Workbench {
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
                                     let run = run.clone();
-                                    entity.update(cx, |this, cx| run(this, cx));
+                                    entity.update(cx, |this, cx| run(this, window, cx));
                                 }),
                         ),
                 )
@@ -448,7 +448,7 @@ impl Workbench {
             .iter()
             .filter(|key| matches!(key, HistoryKey::Draft(_)))
             .count();
-        let remove = move |this: &mut Self, cx: &mut Context<Self>| {
+        let remove = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
             let mut ids = Vec::new();
             for key in &keys {
                 match key {
@@ -467,7 +467,7 @@ impl Workbench {
             this.history_changed(cx);
         };
         if drafts == 0 {
-            remove(self, cx);
+            remove(self, window, cx);
             return;
         }
         let message = notelet_core::i18n::t_args(

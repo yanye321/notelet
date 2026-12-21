@@ -24,7 +24,7 @@ use gpui_kit::{
     Styled as _, Window, div, px, relative,
 };
 use notelet_core::editing;
-use notelet_core::fileio::LineEnding;
+use notelet_core::fileio::{FileEncoding, LineEnding};
 use notelet_core::language::{LanguageKind, language_kind};
 use notelet_core::session::TabId;
 use notelet_core::session::{PreviewMode, Tab, TabKind};
@@ -875,7 +875,7 @@ impl Workbench {
         let label = self.t(&format!("language.{language}")).into();
         items.push(self.render_language_button(label, cx).into_any_element());
         items.push(self.render_line_ending_button(&tab, cx).into_any_element());
-        items.push(div().px_1().child("UTF-8").into_any_element());
+        items.push(self.render_encoding_button(&tab, cx).into_any_element());
         items.push(self.render_zoom_button(cx));
 
         overlays.push(
@@ -919,6 +919,109 @@ impl Workbench {
                 }
                 menu
             })
+    }
+
+    /// 状态栏里的编码：「用编码保存」改保存时的编码，「用编码重新打开」按所选编码重新读磁盘上的文件。
+    fn render_encoding_button(
+        &self,
+        tab: &Tab,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = tab.encoding();
+        let id = tab.id;
+        let is_file = tab.file_path().is_some();
+        let entity = cx.entity();
+        let tooltip = SharedString::from(self.t("status.encoding_tooltip"));
+        let save_label = SharedString::from(self.t("status.encoding_save"));
+        let reopen_label = SharedString::from(self.t("status.encoding_reopen"));
+        Button::new("status-encoding")
+            .ghost()
+            .xsmall()
+            .label(current.label())
+            .tooltip(tooltip)
+            .dropdown_menu(move |menu, window, cx| {
+                let save_entity = entity.clone();
+                let mut menu =
+                    menu.submenu(save_label.clone(), window, cx, move |mut menu, _, _| {
+                        for value in FileEncoding::ALL {
+                            let entity = save_entity.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(value.label())
+                                    .checked(value == current)
+                                    .on_click(move |_, _, cx| {
+                                        entity.update(cx, |this, cx| {
+                                            this.set_encoding(id, value, cx)
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    });
+                if is_file {
+                    let reopen_entity = entity.clone();
+                    menu = menu.submenu(reopen_label.clone(), window, cx, move |mut menu, _, _| {
+                        for value in FileEncoding::ALL {
+                            let entity = reopen_entity.clone();
+                            menu = menu.item(PopupMenuItem::new(value.label()).on_click(
+                                move |_, window, cx| {
+                                    entity.update(cx, |this, cx| {
+                                        this.reopen_with_encoding(id, value, window, cx);
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    });
+                }
+                menu
+            })
+    }
+
+    pub(super) fn set_encoding(&mut self, id: TabId, value: FileEncoding, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab_mut(id) else {
+            return;
+        };
+        if tab.encoding() == value {
+            return;
+        }
+        tab.set_encoding(value);
+        tab.touch();
+        self.schedule_save(cx);
+        cx.notify();
+    }
+
+    /// 按所选编码重新读取磁盘上的文件。有未保存的修改时先确认，因为它们会被丢掉。
+    pub(super) fn reopen_with_encoding(
+        &mut self,
+        id: TabId,
+        value: FileEncoding,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tab(id) else {
+            return;
+        };
+        if !matches!(tab.kind, TabKind::File { dirty: true, .. }) {
+            self.reload_from_disk(id, Some(value), window, cx);
+            return;
+        }
+
+        let message = i18n_args(
+            self,
+            "status.encoding_reopen_message",
+            &[
+                ("name", self.display_title(tab)),
+                ("encoding", value.label().to_string()),
+            ],
+        );
+        self.confirm(
+            self.t("status.encoding_reopen_title"),
+            message,
+            self.t("status.encoding_reopen_confirm"),
+            move |this, window, cx| this.reload_from_disk(id, Some(value), window, cx),
+            window,
+            cx,
+        );
     }
 
     pub(super) fn set_line_ending(&mut self, id: TabId, value: LineEnding, cx: &mut Context<Self>) {

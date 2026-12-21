@@ -369,6 +369,7 @@ mod tests {
             path: "a.txt".into(),
             dirty: false,
             line_ending: Default::default(),
+            encoding: Default::default(),
         };
         data.save_session(&session).expect("save");
 

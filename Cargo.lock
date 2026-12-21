@@ -4825,6 +4825,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
+ "encoding_rs",
  "getrandom 0.4.4",
  "html-escape",
  "latex-rust",
