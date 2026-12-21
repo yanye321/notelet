@@ -1,7 +1,10 @@
 //! 「历史」页：打开过的文件与关闭了的草稿，和设置页一样是标签条最后的特殊标签，不进会话。
 //!
 //! 文件来自 `Session::recent_files`（打开过就记，按路径去重）；草稿来自「最近关闭」。
-//! 按今天 / 昨天 / 更早分组，可以筛选、搜索、重新打开、单条删除与清空。
+//! 按今天 / 昨天 / 更早分组，可以筛选、搜索、重新打开、删除与清空。
+//!
+//! 多选：点行首的复选框、按住 Ctrl（macOS 上是 ⌘）点行，或按住 Shift 点出一段。有选中项时
+//! 点行只切换选中，页头换成「打开 / 删除 / 取消选择」。
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -9,6 +12,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, Local, Utc};
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
@@ -16,9 +20,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Window, div, px,
+    AnyElement, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use notelet_core::session::{TabId, TabKind};
 
@@ -30,6 +34,10 @@ pub(super) struct HistoryView {
     filter: HistoryFilter,
     /// 打开页面时已经不存在的文件；不在每次重绘时查磁盘。
     missing: HashSet<PathBuf>,
+    /// 选中的项。
+    pub(super) selected: Vec<HistoryKey>,
+    /// Shift 点选的起点：上一次单独点选的那一行在列表里的位置。
+    anchor: Option<usize>,
     _subscription: Subscription,
 }
 
@@ -41,10 +49,19 @@ pub(super) enum HistoryFilter {
 }
 
 /// 历史里的一项指向什么。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum HistoryKey {
     File(PathBuf),
     Draft(TabId),
+}
+
+/// 一行的状态。
+struct RowState {
+    /// 文件正开着。
+    is_open: bool,
+    selected: bool,
+    /// 有选中项：点行只切换选中，复选框一直显示。
+    selecting: bool,
 }
 
 /// 列表里的一行。
@@ -72,6 +89,8 @@ impl Workbench {
                 search,
                 filter: HistoryFilter::All,
                 missing: HashSet::new(),
+                selected: Vec::new(),
+                anchor: None,
                 _subscription: subscription,
             });
         }
@@ -346,6 +365,126 @@ impl Workbench {
         });
     }
 
+    /// 点了第 `index` 行（列表当前的顺序）：Shift 选一段，Ctrl / ⌘ 或已有选中项时切换这一行，
+    /// 否则打开它。
+    pub(super) fn click_history_row(
+        &mut self,
+        index: usize,
+        toggle: bool,
+        range: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let entries = self.history_entries(cx);
+        let Some(key) = entries.get(index).map(|entry| entry.key.clone()) else {
+            return;
+        };
+        let Some(history) = self.history.as_mut() else {
+            return;
+        };
+
+        if range && let Some(anchor) = history.anchor {
+            let (from, to) = (anchor.min(index), anchor.max(index));
+            for entry in entries.iter().take(to + 1).skip(from) {
+                if !history.selected.contains(&entry.key) {
+                    history.selected.push(entry.key.clone());
+                }
+            }
+        } else if toggle || range || !history.selected.is_empty() {
+            match history
+                .selected
+                .iter()
+                .position(|selected| *selected == key)
+            {
+                Some(position) => {
+                    history.selected.remove(position);
+                }
+                None => history.selected.push(key),
+            }
+            history.anchor = Some(index);
+        } else {
+            self.reopen_history(&key, window, cx);
+            return;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn clear_history_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(history) = self.history.as_mut() {
+            history.selected.clear();
+            history.anchor = None;
+            cx.notify();
+        }
+    }
+
+    /// 选中且还在列表里的项（筛选掉或删掉了的不算），按列表顺序。
+    fn selected_history(&self, cx: &gpui_kit::App) -> Vec<HistoryKey> {
+        let Some(history) = &self.history else {
+            return Vec::new();
+        };
+        self.history_entries(cx)
+            .into_iter()
+            .map(|entry| entry.key)
+            .filter(|key| history.selected.contains(key))
+            .collect()
+    }
+
+    /// 打开选中的全部项，最后停在列表里最靠前（最近）的那一项上。
+    pub(super) fn open_selected_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = self.selected_history(cx);
+        self.clear_history_selection(cx);
+        for key in keys.iter().rev() {
+            self.reopen_history(key, window, cx);
+        }
+    }
+
+    /// 删除选中的全部项。里面有草稿时先确认一次。
+    pub(super) fn delete_selected_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = self.selected_history(cx);
+        if keys.is_empty() {
+            return;
+        }
+        let drafts = keys
+            .iter()
+            .filter(|key| matches!(key, HistoryKey::Draft(_)))
+            .count();
+        let remove = move |this: &mut Self, cx: &mut Context<Self>| {
+            let mut ids = Vec::new();
+            for key in &keys {
+                match key {
+                    HistoryKey::File(path) => {
+                        this.session.forget_recent_file(path);
+                    }
+                    HistoryKey::Draft(id) => {
+                        if this.session.forget_closed(*id).is_some() {
+                            ids.push(*id);
+                        }
+                    }
+                }
+            }
+            this.delete_closed_drafts(&ids, cx);
+            this.clear_history_selection(cx);
+            this.history_changed(cx);
+        };
+        if drafts == 0 {
+            remove(self, cx);
+            return;
+        }
+        let message = notelet_core::i18n::t_args(
+            self.locale,
+            "history.delete_selected_message",
+            &[("count", drafts.to_string())],
+        );
+        self.confirm(
+            self.t("history.delete_selected_title"),
+            message,
+            self.t("history.delete"),
+            remove,
+            window,
+            cx,
+        );
+    }
+
     fn set_history_filter(&mut self, filter: HistoryFilter, cx: &mut Context<Self>) {
         if let Some(history) = self.history.as_mut() {
             history.filter = filter;
@@ -358,11 +497,12 @@ impl Workbench {
             return div().into_any_element();
         };
         let theme = cx.theme();
-        let (border, muted, background, hover) = (
+        let (border, muted, background, hover, selection) = (
             theme.border,
             theme.muted_foreground,
             theme.background,
             super::style::hover_background(),
+            theme.list_active,
         );
         let t = |key: &str| SharedString::from(self.t(key));
 
@@ -375,6 +515,7 @@ impl Workbench {
                 .label(t(label))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_history_filter(value, cx)))
         };
+        let selected_count = self.selected_history(cx).len();
         let header = h_flex()
             .px_6()
             .py_3()
@@ -383,32 +524,73 @@ impl Workbench {
             .border_b_1()
             .border_color(border)
             .child(div().text_lg().child(t("history.title")))
-            .child(div().flex_1())
-            .child(filter_button(
-                "history-all",
-                HistoryFilter::All,
-                "history.filter_all",
-            ))
-            .child(filter_button(
-                "history-files",
-                HistoryFilter::Files,
-                "history.filter_files",
-            ))
-            .child(filter_button(
-                "history-drafts",
-                HistoryFilter::Drafts,
-                "history.filter_drafts",
-            ))
-            .child(div().w(px(220.)).child(Input::new(&history.search).small()))
-            .child(
-                Button::new("history-clear")
-                    .ghost()
-                    .small()
-                    .icon(Icon::new(Lucide::Trash))
-                    .label(t("history.clear"))
-                    .on_click(cx.listener(|this, _, window, cx| this.clear_history(window, cx))),
+            .child(div().flex_1());
+        let header = if selected_count > 0 {
+            let count = notelet_core::i18n::t_args(
+                self.locale,
+                "history.selected",
+                &[("count", selected_count.to_string())],
             );
-
+            header
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(SharedString::from(count)),
+                )
+                .child(
+                    Button::new("history-open-selected")
+                        .small()
+                        .label(t("history.open_selected"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_selected_history(window, cx)
+                        })),
+                )
+                .child(
+                    Button::new("history-delete-selected")
+                        .small()
+                        .danger()
+                        .label(t("history.delete"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.delete_selected_history(window, cx)
+                        })),
+                )
+                .child(
+                    Button::new("history-clear-selection")
+                        .ghost()
+                        .small()
+                        .label(t("history.clear_selection"))
+                        .on_click(cx.listener(|this, _, _, cx| this.clear_history_selection(cx))),
+                )
+        } else {
+            header
+                .child(filter_button(
+                    "history-all",
+                    HistoryFilter::All,
+                    "history.filter_all",
+                ))
+                .child(filter_button(
+                    "history-files",
+                    HistoryFilter::Files,
+                    "history.filter_files",
+                ))
+                .child(filter_button(
+                    "history-drafts",
+                    HistoryFilter::Drafts,
+                    "history.filter_drafts",
+                ))
+                .child(div().w(px(220.)).child(Input::new(&history.search).small()))
+                .child(
+                    Button::new("history-clear")
+                        .ghost()
+                        .small()
+                        .icon(Icon::new(Lucide::Trash))
+                        .label(t("history.clear"))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.clear_history(window, cx)),
+                        ),
+                )
+        };
         let entries = self.history_entries(cx);
         let today = Local::now().date_naive();
         let mut groups: Vec<(SharedString, Vec<AnyElement>)> = Vec::new();
@@ -431,7 +613,12 @@ impl Workbench {
             }
             let is_open =
                 matches!(&entry.key, HistoryKey::File(path) if open_paths.contains_key(path));
-            let row = self.render_history_row(index, entry, is_open, muted, hover, cx);
+            let state = RowState {
+                is_open,
+                selected: history.selected.contains(&entry.key),
+                selecting: selected_count > 0,
+            };
+            let row = self.render_history_row(index, entry, state, (muted, hover, selection), cx);
             if let Some((_, rows)) = groups.last_mut() {
                 rows.push(row);
             }
@@ -476,11 +663,15 @@ impl Workbench {
         &self,
         index: usize,
         entry: HistoryEntry,
-        is_open: bool,
-        muted: gpui_kit::Hsla,
-        hover: gpui_kit::Hsla,
+        state: RowState,
+        (muted, hover, selection): (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla),
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let RowState {
+            is_open,
+            selected,
+            selecting,
+        } = state;
         let group = SharedString::from(format!("history-row-{index}"));
         let exact = entry
             .time
@@ -494,7 +685,6 @@ impl Workbench {
         } else if is_open {
             detail = format!("{detail} · {}", self.t("history.open"));
         }
-        let open_key = entry.key.clone();
         let delete_key = entry.key.clone();
         let delete_label = SharedString::from(self.t("history.delete"));
 
@@ -508,12 +698,49 @@ impl Workbench {
             .rounded_md()
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
+            .when(selected, |row| row.bg(selection))
             .when(entry.missing, |row| row.opacity(0.55))
+            // 行首：平时是语言图标，悬停或多选时换成复选框。
             .child(
-                Icon::new(super::chrome::language_icon(&entry.language))
+                div()
+                    .relative()
                     .size(px(16.))
                     .flex_none()
-                    .text_color(muted),
+                    .child(
+                        div()
+                            .when(selecting, |icon| icon.invisible())
+                            .group_hover(group.clone(), |style| style.invisible())
+                            .child(
+                                Icon::new(super::chrome::language_icon(&entry.language))
+                                    .size(px(16.))
+                                    .text_color(muted),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .when(!selecting, |checkbox| {
+                                checkbox
+                                    .invisible()
+                                    .group_hover(group.clone(), |style| style.visible())
+                            })
+                            .child(
+                                Checkbox::new(("history-check", index))
+                                    .checked(selected)
+                                    .on_click({
+                                        let entity = cx.entity();
+                                        move |_, window, cx| {
+                                            cx.stop_propagation();
+                                            entity.update(cx, |this, cx| {
+                                                this.click_history_row(
+                                                    index, true, false, window, cx,
+                                                )
+                                            });
+                                        }
+                                    }),
+                            ),
+                    ),
             )
             .child(
                 v_flex()
@@ -559,9 +786,16 @@ impl Workbench {
                         this.delete_history(delete_key.clone(), window, cx);
                     })),
             )
-            .on_click(
-                cx.listener(move |this, _, window, cx| this.reopen_history(&open_key, window, cx)),
-            )
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                let modifiers = event.modifiers();
+                // Ctrl（macOS 上是 ⌘）点行切换选中。
+                let toggle = if cfg!(target_os = "macos") {
+                    modifiers.platform
+                } else {
+                    modifiers.control
+                };
+                this.click_history_row(index, toggle, modifiers.shift, window, cx)
+            }))
             .into_any_element()
     }
 

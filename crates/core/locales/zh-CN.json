@@ -23,7 +23,7 @@
   },
   "menu": {
     "text_processing": "文本处理",
-    "group_json": "JSON / YAML / TOML",
+    "group_json": "数据格式",
     "group_encode": "编码",
     "group_time": "时间",
     "group_lines": "行处理",
@@ -236,10 +236,15 @@
   },
   "material": {
     "none": "无",
-    "mica": "Mica（Windows 11）",
+    "mica": "Mica",
     "frosted": "磨砂"
   },
   "history": {
+    "selected": "已选 {count} 项",
+    "open_selected": "打开",
+    "clear_selection": "取消选择",
+    "delete_selected_title": "删除选中的项？",
+    "delete_selected_message": "其中 {count} 份草稿会被删除，无法恢复；文件只是不再列出。",
     "title": "历史",
     "search_placeholder": "搜索标题或路径",
     "filter_all": "全部",
@@ -379,7 +384,8 @@
     "reduce_motion_hint": "关闭标签切换、悬停与新建时的过渡动画",
     "wheel_zoom": "滚轮缩放",
     "material": "窗口材质",
-    "material_hint": "标题栏与标签栏透出桌面，编辑区保持不透明",
+    "material_hint": "标题栏与标签栏透出桌面，编辑区保持不透明。Mica 需要 Windows 11 22H2 及以上",
+    "material_hint_macos": "标题栏与标签栏透出桌面，编辑区保持不透明",
     "material_unsupported": "当前系统不支持，或系统设置里关了「透明效果」，按「无」显示",
     "group_colors": "颜色",
     "color_theme": "配色",

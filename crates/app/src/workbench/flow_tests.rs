@@ -509,6 +509,34 @@ fn history_lists_files_and_closed_drafts_and_reopens_them(cx: &mut TestAppContex
         "最近的在前；草稿用第一行当标题"
     );
 
+    // 多选：Ctrl 点第一行、Shift 点第二行，选中两项；有选中项时点行只切换选中，不打开。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.click_history_row(0, true, false, window, cx);
+            view.click_history_row(1, false, true, window, cx);
+        })
+    });
+    let selected = view.read_with(cx, |view, _| {
+        view.history.as_ref().map(|history| history.selected.len())
+    });
+    assert_eq!(selected, Some(2));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.click_history_row(1, false, false, window, cx))
+    });
+    assert!(view.read_with(cx, |view, _| view.history_open && view.tab(draft).is_none()));
+    // 选中里有草稿，删除前确认。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.click_history_row(1, false, false, window, cx);
+            view.delete_selected_history(window, cx);
+        })
+    });
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    cx.update(|window, cx| {
+        window.close_dialog(cx);
+        view.update(cx, |view, cx| view.clear_history_selection(cx));
+    });
+
     // 重新打开草稿：回到标签栏，「历史」页收起但标签还在。
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {

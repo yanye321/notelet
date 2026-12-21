@@ -804,6 +804,8 @@ impl Workbench {
         let material_hint =
             if chosen != WindowMaterial::None && self.material == WindowMaterial::None {
                 t("settings.material_unsupported")
+            } else if cfg!(target_os = "macos") {
+                t("settings.material_hint_macos")
             } else {
                 t("settings.material_hint")
             };

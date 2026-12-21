@@ -23,7 +23,7 @@
   },
   "menu": {
     "text_processing": "Text Processing",
-    "group_json": "JSON / YAML / TOML",
+    "group_json": "Data Formats",
     "group_encode": "Encode",
     "group_time": "Time",
     "group_lines": "Lines",
@@ -236,10 +236,15 @@
   },
   "material": {
     "none": "None",
-    "mica": "Mica (Windows 11)",
+    "mica": "Mica",
     "frosted": "Frosted"
   },
   "history": {
+    "selected": "{count} selected",
+    "open_selected": "Open",
+    "clear_selection": "Clear Selection",
+    "delete_selected_title": "Remove selected items?",
+    "delete_selected_message": "{count} of them are drafts and will be deleted for good; files are only removed from the list.",
     "title": "History",
     "search_placeholder": "Search titles or paths",
     "filter_all": "All",
@@ -379,7 +384,8 @@
     "reduce_motion_hint": "Turns off the transitions when switching, hovering or opening tabs",
     "wheel_zoom": "Zoom with Mouse Wheel",
     "material": "Window Material",
-    "material_hint": "The title bar and tab bar let the desktop show through; the editor stays opaque",
+    "material_hint": "The title bar and tab bar let the desktop show through; the editor stays opaque. Mica needs Windows 11 22H2 or later",
+    "material_hint_macos": "The title bar and tab bar let the desktop show through; the editor stays opaque",
     "material_unsupported": "Not supported on this system, or transparency effects are turned off in system settings; shown as None",
     "group_colors": "Colors",
     "color_theme": "Color Theme",
