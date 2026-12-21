@@ -167,7 +167,7 @@ fn run_already_running(locale: &'static str) {
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             gpui_kit::component::Theme::sync_system_appearance(None, cx);
-            workbench::apply_palette(Default::default(), Default::default(), cx);
+            workbench::apply_palette(Default::default(), Default::default(), 1., cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
 
             let bounds = Bounds::centered(None, Size::new(px(360.), px(140.)), cx);

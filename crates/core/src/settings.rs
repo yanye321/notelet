@@ -62,6 +62,18 @@ impl AccentColor {
     ];
 }
 
+/// 窗口材质：标题栏与标签栏透出桌面，编辑区保持不透明。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowMaterial {
+    #[default]
+    None,
+    /// Windows 11 的 Mica。
+    Mica,
+    /// 磨砂：Windows 上是亚克力，macOS 上是系统的毛玻璃。
+    Frosted,
+}
+
 /// 关闭窗口时的动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -94,6 +106,8 @@ pub struct Settings {
     pub color_theme: ColorTheme,
     /// 强调色，默认跟随配色。
     pub accent: AccentColor,
+    /// 窗口材质，默认不透明。
+    pub material: WindowMaterial,
     /// 界面字体；留空跟随系统（以后有主题时跟随主题）。
     pub ui_font_family: String,
     /// 编辑器的等宽字体；留空使用系统默认。字段名沿用早期的 `font_family`。
@@ -138,6 +152,7 @@ impl Default for Settings {
             theme: Theme::System,
             color_theme: ColorTheme::Blue,
             accent: AccentColor::Theme,
+            material: WindowMaterial::None,
             ui_font_family: String::new(),
             font_family: String::new(),
             font_size: 14.0,

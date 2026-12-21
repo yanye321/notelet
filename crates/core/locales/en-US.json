@@ -234,6 +234,11 @@
     "purple": "Purple",
     "slate": "Slate"
   },
+  "material": {
+    "none": "None",
+    "mica": "Mica (Windows 11)",
+    "frosted": "Frosted"
+  },
   "history": {
     "title": "History",
     "search_placeholder": "Search titles or paths",
@@ -373,6 +378,9 @@
     "reduce_motion": "Reduce Motion",
     "reduce_motion_hint": "Turns off the transitions when switching, hovering or opening tabs",
     "wheel_zoom": "Zoom with Mouse Wheel",
+    "material": "Window Material",
+    "material_hint": "The title bar and tab bar let the desktop show through; the editor stays opaque",
+    "material_unsupported": "Not supported on this system, or transparency effects are turned off in system settings; shown as None",
     "group_colors": "Colors",
     "color_theme": "Color Theme",
     "accent": "Accent Color",

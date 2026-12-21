@@ -20,6 +20,7 @@ use gpui_kit::{
 };
 use notelet_core::settings::{
     AccentColor, CloseAction, ColorTheme, Settings, TabDoubleClick, Theme as ThemeSetting,
+    WindowMaterial,
 };
 use notelet_core::textops::{
     OpEnv as _, SystemEnv, TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time,
@@ -36,6 +37,14 @@ fn color_theme_key(theme: ColorTheme) -> &'static str {
         ColorTheme::Teal => "color_theme.teal",
         ColorTheme::Paper => "color_theme.paper",
         ColorTheme::Graphite => "color_theme.graphite",
+    }
+}
+
+fn material_key(material: WindowMaterial) -> &'static str {
+    match material {
+        WindowMaterial::None => "material.none",
+        WindowMaterial::Mica => "material.mica",
+        WindowMaterial::Frosted => "material.frosted",
     }
 }
 
@@ -493,7 +502,7 @@ impl Workbench {
                         },
                     )),
             )
-            .group(self.color_group(entity.clone(), cx))
+            .group(self.color_group(entity.clone(), handle, cx))
             .group(
                 SettingGroup::new()
                     .title(t("settings.group_layout"))
@@ -662,7 +671,12 @@ impl Workbench {
 
     /// 「系统集成」：资源管理器右键菜单的添加与删除，按注册表里的实际状态显示。
     /// 配色与强调色：色卡与色块，点一下立即生效。
-    fn color_group(&self, entity: WeakEntity<Self>, cx: &App) -> SettingGroup {
+    fn color_group(
+        &self,
+        entity: WeakEntity<Self>,
+        handle: AnyWindowHandle,
+        cx: &App,
+    ) -> SettingGroup {
         let t = |key: &str| SharedString::from(self.t(key));
         let dark = cx.theme().mode.is_dark();
         let pick = |pair: (u32, u32)| -> gpui_kit::Hsla {
@@ -738,12 +752,13 @@ impl Workbench {
                 (accent, t(accent_key(accent)), color)
             })
             .collect();
+        let accent_entity = entity.clone();
         let accent_field = SettingField::render(move |_, _, _| {
             h_flex().gap_2().children(accents.iter().enumerate().map(
                 |(index, (accent, label, color))| {
                     let accent = *accent;
                     let selected = accent == current_accent;
-                    let entity = entity.clone();
+                    let entity = accent_entity.clone();
                     let label = label.clone();
                     div()
                         .id(("accent", index))
@@ -784,6 +799,35 @@ impl Workbench {
             ))
         });
 
+        let chosen = self.settings.material;
+        let material_value: SharedString = material_key(chosen).into();
+        let material_hint =
+            if chosen != WindowMaterial::None && self.material == WindowMaterial::None {
+                t("settings.material_unsupported")
+            } else {
+                t("settings.material_hint")
+            };
+        let material = SettingItem::new(
+            t("settings.material"),
+            SettingField::dropdown(
+                super::material::choices()
+                    .iter()
+                    .map(|&material| (material_key(material).into(), t(material_key(material))))
+                    .collect(),
+                move |_| material_value.clone(),
+                setter(entity, handle, |this, value: SharedString, window, cx| {
+                    let material = super::material::choices()
+                        .iter()
+                        .copied()
+                        .find(|&material| material_key(material) == value.as_ref())
+                        .unwrap_or_default();
+                    this.change_settings(window, cx, |s| s.material = material);
+                }),
+            )
+            .default_value(SharedString::from("material.none")),
+        )
+        .description(material_hint);
+
         SettingGroup::new()
             .title(t("settings.group_colors"))
             .item(SettingItem::new(t("settings.color_theme"), theme_field))
@@ -791,6 +835,7 @@ impl Workbench {
                 SettingItem::new(t("settings.accent"), accent_field)
                     .description(t(accent_key(current_accent))),
             )
+            .item(material)
     }
 
     /// 「插入当前时间」的格式：两种预设或自定义的 strftime 格式串，说明里给出现在插入的样子。

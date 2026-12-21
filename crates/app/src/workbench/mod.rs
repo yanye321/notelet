@@ -11,6 +11,7 @@ mod find;
 #[cfg(test)]
 mod flow_tests;
 mod history;
+mod material;
 mod menus;
 mod mini;
 mod motion;
@@ -34,6 +35,7 @@ use gpui_kit::component::command::CommandState;
 use gpui_kit::component::input::CursorBlink;
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
@@ -45,7 +47,7 @@ use notelet_core::instance;
 use notelet_core::large;
 use notelet_core::session::TabId;
 use notelet_core::session::{CaretState, PreviewMode, Session, Tab, TabKind, TabLabel};
-use notelet_core::settings::{CloseAction, Settings, Theme as ThemeSetting};
+use notelet_core::settings::{CloseAction, Settings, Theme as ThemeSetting, WindowMaterial};
 use notelet_core::store::DataDir;
 use notelet_core::textops::{
     OpCategory, OpInput, OpOutput, OpParams, OpScope, SystemEnv, TextLocation, TextOp, registry,
@@ -234,6 +236,8 @@ pub struct Workbench {
     find_decorated: Option<TabId>,
     /// 设置页里「插入时间格式」选了自定义：格式串恰好等于预设时也保持显示输入框。
     time_format_custom: bool,
+    /// 实际生效的窗口材质（系统不支持时是 `None`），见 [`material::effective`]。
+    material: WindowMaterial,
     /// 标签悬停与切换动画的状态。
     tab_motion: motion::TabMotionState,
     /// 小窗模式时的状态。
@@ -303,6 +307,7 @@ impl Workbench {
             find: None,
             find_decorated: None,
             time_format_custom: false,
+            material: WindowMaterial::None,
             tab_motion: motion::TabMotionState::default(),
             mini: None,
             zoom: zoom::ZoomState::new(window, cx),
@@ -320,7 +325,25 @@ impl Workbench {
         if let Some(path) = startup.open {
             this.open_path(&path, window, cx);
         }
+        // 材质要改 Root 的底色，Root 在主视图建好之后才有，推迟到这次更新结束。
+        cx.defer_in(window, |this, window, cx| this.apply_material(window, cx));
+        cx.observe_window_bounds(window, |this, window, _| {
+            material::refresh_after_resize(this.material, window);
+        })
+        .detach();
         this
+    }
+
+    /// 按设置套上窗口材质，并按材质调整标题栏的不透明度。
+    pub(super) fn apply_material(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.material = material::effective(self.settings.material);
+        let dark = Theme::global(cx).mode.is_dark();
+        material::apply(self.material, dark, window, cx);
+        apply_settings(&self.settings, Some(window), cx);
+        if self.zoom.percent != zoom::ZOOM_DEFAULT {
+            zoom::apply_editor_zoom(&self.settings, self.zoom.percent, cx);
+        }
+        cx.notify();
     }
 
     fn t(&self, key: &str) -> String {
@@ -1419,8 +1442,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let settings = &self.settings;
-        if settings.theme != before.theme
-            || settings.color_theme != before.color_theme
+        // 亮暗变了，DWM 画材质的深浅色也要跟着变；apply_material 里会重新套用整套主题，放到最后。
+        let material_changed =
+            settings.material != before.material || settings.theme != before.theme;
+        if !material_changed && settings.color_theme != before.color_theme
             || settings.accent != before.accent
             || settings.ui_font_family != before.ui_font_family
             || settings.font_family != before.font_family
@@ -1473,6 +1498,9 @@ impl Workbench {
                 self.set_status(message, cx);
             }
             cx.notify();
+        }
+        if material_changed {
+            self.apply_material(window, cx);
         }
     }
 
@@ -1620,11 +1648,14 @@ impl Render for Workbench {
         };
         let theme = cx.theme();
 
+        // 有材质时窗口底下不铺底色，标题栏透出桌面；纸面只画在正文区。
+        let translucent = self.material != WindowMaterial::None;
+        let surface = theme.background;
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.background)
+            .when(!translucent, |root| root.bg(surface))
             .text_color(theme.foreground)
             .track_focus(&self.root_focus)
             .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
@@ -1688,6 +1719,7 @@ impl Render for Workbench {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .bg(surface)
                     .child(body)
                     .children(status)
                     .children(self.render_report(cx))
@@ -1750,7 +1782,9 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
         ThemeSetting::Light => Theme::change(ThemeMode::Light, window, cx),
         ThemeSetting::Dark => Theme::change(ThemeMode::Dark, window, cx),
     }
-    style::apply_palette(settings.color_theme, settings.accent, cx);
+    let dark = Theme::global(cx).mode.is_dark();
+    let chrome_opacity = material::chrome_opacity(material::effective(settings.material), dark);
+    style::apply_palette(settings.color_theme, settings.accent, chrome_opacity, cx);
 
     let ui_family = settings.ui_font_family.trim().to_string();
     let mono_family = settings.font_family.trim().to_string();

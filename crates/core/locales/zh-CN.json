@@ -234,6 +234,11 @@
     "purple": "紫",
     "slate": "石板灰"
   },
+  "material": {
+    "none": "无",
+    "mica": "Mica（Windows 11）",
+    "frosted": "磨砂"
+  },
   "history": {
     "title": "历史",
     "search_placeholder": "搜索标题或路径",
@@ -373,6 +378,9 @@
     "reduce_motion": "减少动效",
     "reduce_motion_hint": "关闭标签切换、悬停与新建时的过渡动画",
     "wheel_zoom": "滚轮缩放",
+    "material": "窗口材质",
+    "material_hint": "标题栏与标签栏透出桌面，编辑区保持不透明",
+    "material_unsupported": "当前系统不支持，或系统设置里关了「透明效果」，按「无」显示",
     "group_colors": "颜色",
     "color_theme": "配色",
     "accent": "强调色",

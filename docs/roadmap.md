@@ -55,7 +55,7 @@
    - 四套内置主题，各有亮暗两版：默认蓝（现在的配色）、青绿、暖纸、石墨灰，在「外观」页用色卡选。每套定义底板、纸面、边框、次要文字、强调色、选区、编辑区底色与当前行，都核对对比度。
    - 强调色：「跟随配色」（默认）加 8 个预设色块，每个色块调好亮暗两版，保证主按钮上的白字看得清。不做任意取色。
    - 暂不做：导入自定义主题（以后可沿用 nomo 的「基础主题 + 覆盖」格式）。
-6. **窗口材质**：「外观」页里选「无（默认）/ Mica / 磨砂」。用 gpui 自带的 `WindowBackgroundAppearance`（`MicaBackdrop`、`Blurred`），不引入别的库；只让标题栏、标签栏与设置页侧栏透出材质，编辑区保持不透明。要自己补的地方参照 KwikPaste 的 `kwikpaste-os/src/win/material.rs`：gpui 只在 build ≥ 22621 上开 Mica；亚克力在窗口缩放后要重设，浅色下要叠一层白；窗口失活时 Mica 变成平涂；DWM 的深浅色要跟应用主题。系统关了「透明效果」时退回不透明。macOS 用 `Blurred`（`NSVisualEffectView`）。做完复测空闲 CPU 与拖动窗口是否流畅。
+6. **窗口材质**（已完成，待在开着「透明效果」的 Windows 11 与 macOS 上实测）：「外观」页里选「无（默认）/ Mica / 磨砂」。用 gpui 自带的 `WindowBackgroundAppearance`（`MicaBackdrop`、`Blurred`），不引入别的库；只让标题栏、标签栏与设置页侧栏透出材质，编辑区保持不透明。要自己补的地方参照 KwikPaste 的 `kwikpaste-os/src/win/material.rs`：gpui 只在 build ≥ 22621 上开 Mica；亚克力在窗口缩放后要重设，浅色下要叠一层白；窗口失活时 Mica 变成平涂；DWM 的深浅色要跟应用主题。系统关了「透明效果」时退回不透明。macOS 用 `Blurred`（`NSVisualEffectView`）。做完复测空闲 CPU 与拖动窗口是否流畅。
 
 ## 2.3 v0.4 计划：Markdown 增强
 

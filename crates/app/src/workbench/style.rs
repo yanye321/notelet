@@ -108,7 +108,13 @@ fn shade(color: Hsla, delta: f32) -> Hsla {
 ///
 /// 主题文件里没写的颜色（主按钮、滑块、链接等）在加载时就从 `primary` 推导好了，
 /// 这里只改 `primary` 不会带动它们，要逐个覆盖。编辑区的底色与当前行在高亮主题里，也一并改。
-pub(crate) fn apply_palette(color_theme: ColorTheme, accent: AccentColor, cx: &mut App) {
+/// `chrome_opacity` 是标题栏与标签栏底板色的不透明度，有窗口材质时小于 1。
+pub(crate) fn apply_palette(
+    color_theme: ColorTheme,
+    accent: AccentColor,
+    chrome_opacity: f32,
+    cx: &mut App,
+) {
     let dark = Theme::global(cx).mode.is_dark();
     let base = base(color_theme, dark);
     let (light_accent, dark_accent) = accent_pair(accent, color_theme);
@@ -129,7 +135,8 @@ pub(crate) fn apply_palette(color_theme: ColorTheme, accent: AccentColor, cx: &m
     } else {
         accent_active
     };
-    let (surface, chrome): (Hsla, Hsla) = (rgb(base.surface).into(), rgb(base.chrome).into());
+    let surface: Hsla = rgb(base.surface).into();
+    let chrome = Hsla::from(rgb(base.chrome)).opacity(chrome_opacity);
     let white: Hsla = rgb(0xffffff).into();
 
     Theme::update(cx, |theme| {
