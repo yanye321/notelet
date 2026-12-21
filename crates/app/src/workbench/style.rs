@@ -14,6 +14,8 @@ pub(super) const TAB_HEIGHT: f32 = 32.;
 pub(super) const TAB_RADIUS: f32 = 8.;
 pub(super) const TAB_MIN_WIDTH: f32 = 96.;
 pub(super) const TAB_MAX_WIDTH: f32 = 200.;
+/// 标签名左侧图标的大小。
+pub(super) const TAB_ICON_SIZE: f32 = 14.;
 /// 活动标签两侧向外翻的小圆角，让标签和纸面平滑相接。
 pub(super) const TAB_FLARE: f32 = 6.;
 /// 工具栏高度。

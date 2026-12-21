@@ -25,6 +25,7 @@ use gpui_kit::{
 };
 use notelet_core::editing;
 use notelet_core::fileio::LineEnding;
+use notelet_core::language::{LanguageKind, language_kind};
 use notelet_core::session::TabId;
 use notelet_core::session::{PreviewMode, Tab, TabKind};
 use notelet_core::settings::{TabDoubleClick, Theme as ThemeSetting};
@@ -190,6 +191,15 @@ impl Workbench {
                 let active = active_index == Some(index);
                 let dirty = matches!(tab.kind, TabKind::File { dirty: true, .. });
                 let title: SharedString = self.display_title(tab).into();
+                // 大文件模式不高亮，按纯文本显示图标，和状态信息里的语言一致。
+                let language = if self.large.contains(&id) {
+                    "plain"
+                } else {
+                    tab.language.as_str()
+                };
+                let icon = Icon::new(language_icon(language))
+                    .size(px(style::TAB_ICON_SIZE))
+                    .flex_none();
                 let group = SharedString::from(format!("tab-{index}"));
                 // 活动标签和它左边的标签不画分隔线，活动标签两侧本来就有色差。设置标签排在最后。
                 let next_active = if index + 1 < count {
@@ -310,6 +320,7 @@ impl Workbench {
                             .bg(border)
                             .group_hover(group.clone(), |style| style.invisible())
                     }))
+                    .child(icon)
                     .child(
                         div()
                             .flex_1()
@@ -453,7 +464,11 @@ impl Workbench {
                 chrome,
                 hover,
             }))
-            .child(Icon::new(IconName::Settings).size(px(14.)).flex_none())
+            .child(
+                Icon::new(IconName::Settings)
+                    .size(px(style::TAB_ICON_SIZE))
+                    .flex_none(),
+            )
             .child(
                 div()
                     .flex_1()
@@ -1232,4 +1247,17 @@ impl TabMenuLabels {
 
 fn i18n_args(workbench: &Workbench, key: &str, args: &[(&str, String)]) -> String {
     notelet_core::i18n::t_args(workbench.locale, key, args)
+}
+
+/// 标签名左侧的图标：按语言分类，认不出的语言是纯文本。
+fn language_icon(language: &str) -> Lucide {
+    match language_kind(language) {
+        LanguageKind::Text => Lucide::FileText,
+        LanguageKind::Markdown => Lucide::FileType,
+        LanguageKind::Json => Lucide::Braces,
+        LanguageKind::Config => Lucide::FileCog,
+        LanguageKind::Sql => Lucide::Database,
+        LanguageKind::Shell => Lucide::FileTerminal,
+        LanguageKind::Code => Lucide::FileCode,
+    }
 }
