@@ -278,6 +278,102 @@ fn text_ops_replace_the_document_and_report_errors(cx: &mut TestAppContext) {
     assert_eq!(active_text(&view, cx), "{\"a\" 1}", "出错时不改文本");
 }
 
+fn run_op(view: &Entity<Workbench>, id: &'static str, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.run_op(&RunTextOp { id }, window, cx));
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn reports_open_a_panel_that_copies_and_closes_on_escape(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "abc", cx);
+    run_op(&view, "md5", cx);
+
+    let rows = view.read_with(cx, |view, _| {
+        view.report.as_ref().map(|report| report.values())
+    });
+    assert_eq!(
+        rows,
+        Some(vec![String::from("900150983cd24fb0d6963f7d28e17f72")])
+    );
+    assert_eq!(view.read_with(cx, |view, _| view.status.to_string()), "");
+
+    view.update(cx, |view, cx| view.copy_report_row(0, cx));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(String::from("900150983cd24fb0d6963f7d28e17f72"))
+    );
+
+    // Esc 在编辑器里按下，先经过主视图的捕获阶段。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_content(window, cx)));
+    cx.simulate_keystrokes("escape");
+    assert!(view.read_with(cx, |view, _| view.report.is_none()));
+    assert_eq!(active_text(&view, cx), "abc", "哈希不改文本");
+
+    // 在浮窗里点过（焦点在浮窗上）时，Esc 关掉浮窗并把焦点交还编辑器。
+    run_op(&view, "sha1", cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.report_focus.focus(window, cx)));
+    cx.simulate_keystrokes("escape");
+    assert!(view.read_with(cx, |view, _| view.report.is_none()));
+    let (panel_focused, any_focused) = cx.update(|window, cx| {
+        (
+            view.read(cx).report_focus.is_focused(window),
+            window.focused(cx).is_some(),
+        )
+    });
+    assert!(!panel_focused && any_focused);
+
+    // 只有一句提示的结果（JSON 格式正确）仍走状态消息。
+    type_text(&view, "{}", cx);
+    run_op(&view, "json_validate", cx);
+    assert!(view.read_with(cx, |view, _| view.report.is_none()));
+    assert!(!view.read_with(cx, |view, _| view.status.is_empty()));
+}
+
+#[gpui_kit::test]
+fn converting_a_whole_draft_changes_its_language(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(
+        &view,
+        "{\"name\": \"notelet\", \"tags\": [\"a\", \"b\"]}",
+        cx,
+    );
+    run_op(&view, "json_to_yaml", cx);
+
+    let text = active_text(&view, cx);
+    assert!(text.starts_with("name: notelet"), "{text}");
+    let language = view.read_with(cx, |view, _| {
+        view.session.active_tab().expect("tab").language.clone()
+    });
+    assert_eq!(language, "yaml");
+
+    run_op(&view, "yaml_to_toml", cx);
+    assert!(active_text(&view, cx).contains("name = \"notelet\""));
+    let language = view.read_with(cx, |view, _| {
+        view.session.active_tab().expect("tab").language.clone()
+    });
+    assert_eq!(language, "toml");
+}
+
+#[gpui_kit::test]
+fn insert_time_uses_the_format_from_settings(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.time_format = "%Y".into());
+        })
+    });
+    run_op(&view, "insert_now", cx);
+    let text = active_text(&view, cx);
+    assert_eq!(text.len(), 4, "{text}");
+    assert!(text.chars().all(|c| c.is_ascii_digit()), "{text}");
+
+    type_text(&view, "", cx);
+    run_op(&view, "insert_timestamp_millis", cx);
+    assert_eq!(active_text(&view, cx).len(), 13);
+}
 #[gpui_kit::test]
 fn compare_shows_a_diff_only_when_tabs_differ(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);

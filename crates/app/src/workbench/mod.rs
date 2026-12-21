@@ -14,6 +14,7 @@ mod mini;
 mod motion;
 mod palette;
 mod preview;
+mod report;
 mod settings_page;
 mod style;
 
@@ -45,8 +46,7 @@ use notelet_core::session::{CaretState, PreviewMode, Session, Tab, TabKind, TabL
 use notelet_core::settings::{CloseAction, Settings, Theme as ThemeSetting};
 use notelet_core::store::DataDir;
 use notelet_core::textops::{
-    OpCategory, OpInput, OpOutput, OpParams, OpScope, ReportItem, SystemEnv, TextLocation, TextOp,
-    registry,
+    OpCategory, OpInput, OpOutput, OpParams, OpScope, SystemEnv, TextLocation, TextOp, registry,
 };
 use notelet_shell::{
     Edit, EditMenuLabels, EditorOptions, MarkdownPreview, MenuGroup, MenuItem, TextEditor,
@@ -214,6 +214,12 @@ pub struct Workbench {
     close_remember: bool,
     /// 到时清掉左下角消息的任务。
     status_task: Option<Task<()>>,
+    /// 结果浮窗；没有结果时为 None。
+    report: Option<report::ReportPanel>,
+    /// 在结果浮窗里按下鼠标时焦点移到这里，Ctrl+C 才复制浮窗里选中的字，而不是编辑器的选区。
+    report_focus: FocusHandle,
+    /// 设置页里「插入时间格式」选了自定义：格式串恰好等于预设时也保持显示输入框。
+    time_format_custom: bool,
     /// 标签悬停与切换动画的状态。
     tab_motion: motion::TabMotionState,
     /// 小窗模式时的状态。
@@ -275,6 +281,9 @@ impl Workbench {
             dialog_focus: None,
             close_remember: false,
             status_task: None,
+            report: None,
+            report_focus: cx.focus_handle(),
+            time_format_custom: false,
             tab_motion: motion::TabMotionState::default(),
             mini: None,
             zoom: zoom::ZoomState::new(window, cx),
@@ -628,6 +637,7 @@ impl Workbench {
         self.compare = None;
         if self.session.active != Some(id) || self.settings_open {
             self.note_tab_switch();
+            self.report = None;
         }
         self.settings_open = false;
         self.stop_shortcut_recording(cx);
@@ -1183,10 +1193,17 @@ impl Workbench {
         let Some(editor) = self.active_editor().cloned() else {
             return;
         };
+        self.close_report(cx);
         let Some(op) = self.ops.iter().find(|op| op.id() == action.id) else {
             return;
         };
         let scope = op.scope();
+        let output_language = op.output_language();
+        let title = self.t(op.label_key());
+        let params = OpParams {
+            time_format: self.settings.time_format.clone(),
+        };
+        let mut whole_document = false;
         let selections = editor.read(cx).selections(cx);
 
         let mut edits = Vec::new();
@@ -1209,8 +1226,10 @@ impl Workbench {
                 OpScope::Cursor => String::new(),
                 _ => editor.read(cx).text_in(range.clone(), cx),
             };
+            if index == 0 {
+                whole_document = range == (0..editor.read(cx).len(cx));
+            }
 
-            let params = OpParams::default();
             let input = OpInput {
                 text: &text,
                 params: &params,
@@ -1256,31 +1275,27 @@ impl Workbench {
             }
         }
 
-        let status = report
-            .map(|items| self.format_report(&items))
-            .unwrap_or_default();
-        self.set_status(status, cx);
+        self.set_status(String::new(), cx);
+        if let Some(items) = report {
+            self.show_report(title, &items, cx);
+        }
 
+        let edited = !edits.is_empty();
         editor.update(cx, |editor, cx| editor.apply_edits(edits, window, cx));
+        // 整篇草稿转成别的格式后，语言跟着改；文件标签按扩展名定语言，不动。
+        if edited
+            && whole_document
+            && let Some(language) = output_language
+            && self
+                .session
+                .active_tab()
+                .is_some_and(|tab| matches!(tab.kind, TabKind::Draft) && tab.language != language)
+        {
+            self.on_set_language(&SetLanguage { language }, window, cx);
+        }
         if let Some(text) = new_tab {
             self.new_draft(Some(text), window, cx);
         }
-    }
-
-    /// 把展示类结果拼成状态栏的一行：`标签: 值`，值为空时只显示标签。
-    fn format_report(&self, items: &[ReportItem]) -> String {
-        items
-            .iter()
-            .map(|item| {
-                let label = self.t(item.key);
-                if item.value.is_empty() {
-                    label
-                } else {
-                    format!("{label}: {}", item.value)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("  ·  ")
     }
 
     // ----- 视图与设置开关 -----
@@ -1576,7 +1591,8 @@ impl Render for Workbench {
                     .flex_1()
                     .min_h_0()
                     .child(body)
-                    .children(status),
+                    .children(status)
+                    .children(self.render_report(cx)),
             )
     }
 }

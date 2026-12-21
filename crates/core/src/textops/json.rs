@@ -14,7 +14,7 @@ use super::{
 const INDENT: usize = 2;
 
 /// 校验 JSON 语法，错误定位到行列。
-fn validate(text: &str) -> Result<(), OpError> {
+pub(super) fn validate(text: &str) -> Result<(), OpError> {
     match serde_json::from_str::<IgnoredAny>(text) {
         Ok(_) => Ok(()),
         Err(error) => {

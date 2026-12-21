@@ -609,12 +609,17 @@ impl Workbench {
     pub(super) fn on_any_key_down(
         &mut self,
         event: &KeyDownEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.alt_armed = false;
         if event.keystroke.key == "escape" {
             self.close_menu_bar(cx);
+            // 结果浮窗开着时 Esc 只关它，不再交给编辑器（如取消多光标）。
+            if self.report.is_some() {
+                self.dismiss_report(window, cx);
+                cx.stop_propagation();
+            }
         }
     }
 

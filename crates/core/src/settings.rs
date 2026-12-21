@@ -73,6 +73,8 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// 按住 Ctrl（macOS 上是 ⌘）滚动滚轮缩放编辑区字体。缩放本身只在本次运行有效，不写进设置。
     pub wheel_zoom: bool,
+    /// 「插入当前时间」的格式，strftime 写法，默认 ISO 8601（带本地时区）。
+    pub time_format: String,
     /// 改过的快捷键：命令 id → 按键（gpui 写法，如 `ctrl-shift-n`；多个按键的序列用空格隔开）。
     /// 空字符串表示不绑定。没列出的命令用默认快捷键。
     pub shortcuts: BTreeMap<String, String>,
@@ -100,6 +102,7 @@ impl Default for Settings {
             tab_double_click: TabDoubleClick::Rename,
             reduce_motion: false,
             wheel_zoom: true,
+            time_format: crate::textops::TIME_FORMAT_ISO.to_string(),
             shortcuts: BTreeMap::new(),
         }
     }

@@ -19,6 +19,9 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, px,
 };
 use notelet_core::settings::{CloseAction, Settings, TabDoubleClick, Theme as ThemeSetting};
+use notelet_core::textops::{
+    OpEnv as _, SystemEnv, TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time,
+};
 use notelet_shell::binding_label;
 
 use super::Workbench;
@@ -554,7 +557,8 @@ impl Workbench {
                         )
                         .description(t("settings.wheel_zoom_hint")),
                     ),
-            );
+            )
+            .group(self.time_format_group(entity.clone(), handle));
         let data_root = self.data.root().display().to_string();
         let open_entity = entity.clone();
         let storage = SettingPage::new(t("settings.page_storage"))
@@ -631,6 +635,79 @@ impl Workbench {
     }
 
     /// 「系统集成」：资源管理器右键菜单的添加与删除，按注册表里的实际状态显示。
+    /// 「插入当前时间」的格式：两种预设或自定义的 strftime 格式串，说明里给出现在插入的样子。
+    fn time_format_group(&self, entity: WeakEntity<Self>, handle: AnyWindowHandle) -> SettingGroup {
+        let t = |key: &str| SharedString::from(self.t(key));
+        let pattern = self.settings.time_format.clone();
+        let preset = match pattern.as_str() {
+            _ if self.time_format_custom => "custom",
+            TIME_FORMAT_ISO => "iso",
+            TIME_FORMAT_DATETIME => "datetime",
+            _ => "custom",
+        };
+        let custom = preset == "custom";
+        let preset: SharedString = preset.into();
+
+        let now = SystemEnv.now().with_timezone(&SystemEnv.local_offset());
+        let example = match format_local_time(now, &pattern) {
+            Some(example) => notelet_core::i18n::t_args(
+                self.locale,
+                "settings.time_format_example",
+                &[("example", example)],
+            ),
+            None => self.t("error.invalid_time_format"),
+        };
+
+        let format = SettingItem::new(
+            t("settings.time_format"),
+            SettingField::dropdown(
+                vec![
+                    ("iso".into(), t("settings.time_format_iso")),
+                    ("datetime".into(), t("settings.time_format_datetime")),
+                    ("custom".into(), t("settings.time_format_custom")),
+                ],
+                move |_| preset.clone(),
+                setter(
+                    entity.clone(),
+                    handle,
+                    |this, value: SharedString, window, cx| {
+                        let pattern = match value.as_ref() {
+                            "iso" => TIME_FORMAT_ISO,
+                            "datetime" => TIME_FORMAT_DATETIME,
+                            _ => {
+                                // 自定义从当前格式串改起。
+                                this.time_format_custom = true;
+                                cx.notify();
+                                return;
+                            }
+                        };
+                        this.time_format_custom = false;
+                        this.change_settings(window, cx, |s| s.time_format = pattern.to_string());
+                    },
+                ),
+            )
+            .default_value(SharedString::from("iso")),
+        )
+        .description(SharedString::from(example));
+
+        let input_value: SharedString = pattern.into();
+        let pattern_item = SettingItem::new(
+            t("settings.time_format_pattern"),
+            SettingField::input(
+                move |_| input_value.clone(),
+                setter(entity, handle, |this, value: SharedString, window, cx| {
+                    this.change_settings(window, cx, |s| s.time_format = value.to_string());
+                }),
+            ),
+        )
+        .description(t("settings.time_format_pattern_hint"));
+
+        SettingGroup::new()
+            .title(t("settings.group_insert_time"))
+            .item(format)
+            .items(custom.then_some(pattern_item))
+    }
+
     fn explorer_menu_group(&self, entity: WeakEntity<Self>) -> SettingGroup {
         let t = |key: &str| SharedString::from(self.t(key));
         let description: SharedString = match &self.explorer_menu {

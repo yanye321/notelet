@@ -23,7 +23,7 @@
   },
   "menu": {
     "text_processing": "文本处理",
-    "group_json": "JSON",
+    "group_json": "JSON / YAML / TOML",
     "group_encode": "编码",
     "group_time": "时间",
     "group_lines": "行处理",
@@ -135,7 +135,19 @@
     "uuid_v4": "插入 UUID v4",
     "uuid_v7": "插入 UUID v7",
     "random_string": "插入随机字符串",
-    "stats": "统计行数与字数"
+    "stats": "统计行数与字数",
+    "json_to_yaml": "JSON 转 YAML",
+    "json_to_toml": "JSON 转 TOML",
+    "yaml_to_json": "YAML 转 JSON",
+    "yaml_to_toml": "YAML 转 TOML",
+    "toml_to_json": "TOML 转 JSON",
+    "toml_to_yaml": "TOML 转 YAML",
+    "md5": "MD5",
+    "sha1": "SHA-1",
+    "sha256": "SHA-256",
+    "insert_now": "插入当前时间",
+    "insert_timestamp": "插入时间戳（秒）",
+    "insert_timestamp_millis": "插入时间戳（毫秒）"
   },
   "report": {
     "json_valid": "JSON 格式正确",
@@ -147,7 +159,12 @@
     "iso8601": "ISO 8601",
     "lines": "行数",
     "chars": "字符数",
-    "bytes": "字节数"
+    "bytes": "字节数",
+    "md5": "MD5",
+    "sha1": "SHA-1",
+    "sha256": "SHA-256",
+    "copy": "复制",
+    "close": "关闭"
   },
   "diff": {
     "title": "对比：{left} → {right}",
@@ -217,7 +234,14 @@
     "timestamp_out_of_range": "时间戳超出可识别的范围",
     "not_a_time": "无法识别为时间戳或时间",
     "diff_failed": "无法显示对比结果",
-    "compare_same_tab": "请选择另一个标签进行对比"
+    "compare_same_tab": "请选择另一个标签进行对比",
+    "invalid_yaml": "YAML 格式错误：第 {line} 行，第 {column} 列（{detail}）",
+    "invalid_toml": "TOML 格式错误：第 {line} 行，第 {column} 列（{detail}）",
+    "toml_null": "TOML 表示不了 null：{path}",
+    "toml_top_level": "TOML 的顶层必须是对象（键值表）",
+    "convert_failed": "转换失败",
+    "convert_failed_detail": "转换失败：{detail}",
+    "invalid_time_format": "插入时间的格式串有误，请在设置里修改"
   },
   "theme": {
     "system": "跟随系统",
@@ -290,6 +314,14 @@
     "reduce_motion": "减少动效",
     "reduce_motion_hint": "关闭标签切换、悬停与新建时的过渡动画",
     "wheel_zoom": "滚轮缩放",
+    "group_insert_time": "插入时间",
+    "time_format": "插入当前时间的格式",
+    "time_format_iso": "ISO 8601",
+    "time_format_datetime": "日期 时间",
+    "time_format_custom": "自定义",
+    "time_format_example": "插入的样子：{example}",
+    "time_format_pattern": "格式串",
+    "time_format_pattern_hint": "strftime 写法：%Y 年、%m 月、%d 日、%H 时、%M 分、%S 秒、%:z 时区，如 %Y-%m-%d %H:%M",
     "wheel_zoom_hint": "按住 Ctrl（macOS 上是 ⌘）滚动滚轮缩放编辑区字体，只在本次运行有效",
     "closed_draft_days": "关闭的草稿保留天数",
     "closed_draft_days_hint": "关闭的标签会在「最近关闭」里保留这么多天，可随时重新打开；过期后删除它的草稿文件。0 表示永久保留。打开着的标签不受影响",

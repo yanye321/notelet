@@ -9,7 +9,9 @@ gpui_kit::assets::icon_assets!(
     [
         BookOpen,
         Braces,
+        Check,
         Columns2,
+        Copy,
         Database,
         Ellipsis,
         FileCode,
@@ -84,7 +86,9 @@ mod tests {
         let lucide = [
             Lucide::BookOpen,
             Lucide::Braces,
+            Lucide::Check,
             Lucide::Columns2,
+            Lucide::Copy,
             Lucide::Database,
             Lucide::Ellipsis,
             Lucide::FileCode,

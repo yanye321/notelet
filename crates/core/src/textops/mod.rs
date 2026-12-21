@@ -6,9 +6,11 @@
 //! 多光标时每个选区独立执行一次，从文档末尾往前写回；`Report` 只取主选区。
 
 mod case;
+mod convert;
 mod encode;
 mod env;
 mod generate;
+mod hash;
 mod json;
 mod lines;
 mod time;
@@ -16,6 +18,7 @@ mod time;
 use std::ops::Range;
 
 pub use env::{OpEnv, SystemEnv};
+pub use time::{TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time};
 
 /// 算子期望的输入范围。没有选区时，由调用方按此决定取当前行还是整篇。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,9 +33,20 @@ pub enum OpScope {
     Cursor,
 }
 
-/// 算子参数，如排序方向、随机串长度。所有字段都有默认值，第一个需要参数的算子加入时补字段。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct OpParams {}
+/// 算子参数，来自设置。所有字段都有默认值。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpParams {
+    /// 「插入当前时间」的格式，strftime 写法；空串按 ISO 8601。
+    pub time_format: String,
+}
+
+impl Default for OpParams {
+    fn default() -> Self {
+        Self {
+            time_format: TIME_FORMAT_ISO.to_string(),
+        }
+    }
+}
 
 /// 算子输入。
 pub struct OpInput<'a> {
@@ -153,6 +167,10 @@ pub trait TextOp: Send + Sync {
     fn category(&self) -> OpCategory;
     /// 输入范围。
     fn scope(&self) -> OpScope;
+    /// 结果的语言，如转成 YAML 的算子是 `yaml`。整篇草稿处理后，标签的语言跟着改。
+    fn output_language(&self) -> Option<&'static str> {
+        None
+    }
     /// 执行算子。
     fn apply(&self, input: OpInput<'_>) -> OpResult;
 }
@@ -165,13 +183,25 @@ pub fn registry() -> Vec<Box<dyn TextOp>> {
         Box::new(json::JsonValidate),
         Box::new(json::JsonEscape),
         Box::new(json::JsonUnescape),
+        Box::new(convert::JsonToYaml),
+        Box::new(convert::JsonToToml),
+        Box::new(convert::YamlToJson),
+        Box::new(convert::YamlToToml),
+        Box::new(convert::TomlToJson),
+        Box::new(convert::TomlToYaml),
         Box::new(encode::UrlEncode),
         Box::new(encode::UrlDecode),
         Box::new(encode::Base64Encode),
         Box::new(encode::Base64Decode),
         Box::new(encode::HtmlEncode),
         Box::new(encode::HtmlDecode),
+        Box::new(hash::Md5Hash),
+        Box::new(hash::Sha1Hash),
+        Box::new(hash::Sha256Hash),
         Box::new(time::Timestamp),
+        Box::new(time::InsertNow),
+        Box::new(time::InsertTimestamp),
+        Box::new(time::InsertTimestampMillis),
         Box::new(lines::DedupeLines),
         Box::new(lines::SortLines),
         Box::new(lines::ReverseLines),

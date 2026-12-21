@@ -4,10 +4,35 @@
 //! - 输入是时间：接受 RFC 3339 / ISO 8601（带时区），以及不带时区的
 //!   `YYYY-MM-DD HH:MM:SS[.fff]`、`YYYY-MM-DDTHH:MM:SS[.fff]`、`YYYY-MM-DD`（按本地时区解释），
 //!   显示秒与毫秒时间戳。
+//!
+//! 另有插入当前时间（格式取自 [`OpParams::time_format`](super::OpParams::time_format)）与插入时间戳。
 
+use chrono::format::{Item, StrftimeItems};
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone as _, Utc};
 
 use super::{OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, ReportItem, TextOp};
+
+/// 插入时间的默认格式：ISO 8601，带本地时区，如 `2026-12-21T10:41:24+08:00`。
+pub const TIME_FORMAT_ISO: &str = "%Y-%m-%dT%H:%M:%S%:z";
+/// 插入时间的另一种预设：`2026-12-21 10:41:24`。
+pub const TIME_FORMAT_DATETIME: &str = "%Y-%m-%d %H:%M:%S";
+
+/// 按 strftime 写法的格式串格式化本地时间；格式串有误时返回 `None`。空串按 ISO 8601。
+pub fn format_local_time(time: DateTime<FixedOffset>, pattern: &str) -> Option<String> {
+    let pattern = if pattern.trim().is_empty() {
+        TIME_FORMAT_ISO
+    } else {
+        pattern
+    };
+    // 有误的格式串在 `to_string` 时才报错（并 panic），先检查一遍。
+    if StrftimeItems::new(pattern).any(|item| matches!(item, Item::Error)) {
+        return None;
+    }
+    Some(
+        time.format_with_items(StrftimeItems::new(pattern))
+            .to_string(),
+    )
+}
 
 /// 时间戳的单位。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,9 +162,93 @@ impl TextOp for Timestamp {
     }
 }
 
+/// 在光标处插入当前时间。
+pub struct InsertNow;
+
+impl TextOp for InsertNow {
+    fn id(&self) -> &'static str {
+        "insert_now"
+    }
+
+    fn label_key(&self) -> &'static str {
+        "op.insert_now"
+    }
+
+    fn category(&self) -> OpCategory {
+        OpCategory::Time
+    }
+
+    fn scope(&self) -> OpScope {
+        OpScope::Cursor
+    }
+
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        let now = input.env.now().with_timezone(&input.env.local_offset());
+        let text = format_local_time(now, &input.params.time_format)
+            .ok_or_else(|| OpError::new("error.invalid_time_format"))?;
+        Ok(OpOutput::Insert { text })
+    }
+}
+
+/// 在光标处插入当前的秒级时间戳。
+pub struct InsertTimestamp;
+
+impl TextOp for InsertTimestamp {
+    fn id(&self) -> &'static str {
+        "insert_timestamp"
+    }
+
+    fn label_key(&self) -> &'static str {
+        "op.insert_timestamp"
+    }
+
+    fn category(&self) -> OpCategory {
+        OpCategory::Time
+    }
+
+    fn scope(&self) -> OpScope {
+        OpScope::Cursor
+    }
+
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        Ok(OpOutput::Insert {
+            text: input.env.now().timestamp().to_string(),
+        })
+    }
+}
+
+/// 在光标处插入当前的毫秒级时间戳。
+pub struct InsertTimestampMillis;
+
+impl TextOp for InsertTimestampMillis {
+    fn id(&self) -> &'static str {
+        "insert_timestamp_millis"
+    }
+
+    fn label_key(&self) -> &'static str {
+        "op.insert_timestamp_millis"
+    }
+
+    fn category(&self) -> OpCategory {
+        OpCategory::Time
+    }
+
+    fn scope(&self) -> OpScope {
+        OpScope::Cursor
+    }
+
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        Ok(OpOutput::Insert {
+            text: input.env.now().timestamp_millis().to_string(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Timestamp;
+    use super::{
+        InsertNow, InsertTimestamp, InsertTimestampMillis, TIME_FORMAT_DATETIME, Timestamp,
+    };
     use crate::textops::testing::FixedEnv;
     use crate::textops::{OpInput, OpOutput, OpParams, ReportItem, TextOp};
 
@@ -191,6 +300,52 @@ mod tests {
 
         let items = report("2023-11-15");
         assert_eq!(value(&items, "report.unit_seconds"), "1699977600");
+    }
+
+    fn inserted(op: &dyn TextOp, time_format: &str) -> Result<String, String> {
+        let params = OpParams {
+            time_format: time_format.to_string(),
+        };
+        let output = op
+            .apply(OpInput {
+                text: "",
+                params: &params,
+                env: &FixedEnv,
+            })
+            .map_err(|error| error.key.to_string())?;
+        match output {
+            OpOutput::Insert { text } => Ok(text),
+            other => panic!("unexpected output: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn inserts_the_current_time_in_the_chosen_format() {
+        assert_eq!(
+            inserted(&InsertNow, &OpParams::default().time_format).as_deref(),
+            Ok("2023-11-15T06:13:20+08:00")
+        );
+        assert_eq!(
+            inserted(&InsertNow, TIME_FORMAT_DATETIME).as_deref(),
+            Ok("2023-11-15 06:13:20")
+        );
+        assert_eq!(
+            inserted(&InsertNow, "%Y年%m月%d日").as_deref(),
+            Ok("2023年11月15日")
+        );
+        assert_eq!(
+            inserted(&InsertNow, "%Q"),
+            Err(String::from("error.invalid_time_format"))
+        );
+    }
+
+    #[test]
+    fn inserts_timestamps() {
+        assert_eq!(inserted(&InsertTimestamp, "").as_deref(), Ok("1700000000"));
+        assert_eq!(
+            inserted(&InsertTimestampMillis, "").as_deref(),
+            Ok("1700000000000")
+        );
     }
 
     #[test]

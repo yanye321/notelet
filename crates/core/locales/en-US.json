@@ -23,7 +23,7 @@
   },
   "menu": {
     "text_processing": "Text Processing",
-    "group_json": "JSON",
+    "group_json": "JSON / YAML / TOML",
     "group_encode": "Encode",
     "group_time": "Time",
     "group_lines": "Lines",
@@ -135,7 +135,19 @@
     "uuid_v4": "Insert UUID v4",
     "uuid_v7": "Insert UUID v7",
     "random_string": "Insert random string",
-    "stats": "Count lines and characters"
+    "stats": "Count lines and characters",
+    "json_to_yaml": "JSON to YAML",
+    "json_to_toml": "JSON to TOML",
+    "yaml_to_json": "YAML to JSON",
+    "yaml_to_toml": "YAML to TOML",
+    "toml_to_json": "TOML to JSON",
+    "toml_to_yaml": "TOML to YAML",
+    "md5": "MD5",
+    "sha1": "SHA-1",
+    "sha256": "SHA-256",
+    "insert_now": "Insert current time",
+    "insert_timestamp": "Insert timestamp (seconds)",
+    "insert_timestamp_millis": "Insert timestamp (milliseconds)"
   },
   "report": {
     "json_valid": "Valid JSON",
@@ -147,7 +159,12 @@
     "iso8601": "ISO 8601",
     "lines": "Lines",
     "chars": "Characters",
-    "bytes": "Bytes"
+    "bytes": "Bytes",
+    "md5": "MD5",
+    "sha1": "SHA-1",
+    "sha256": "SHA-256",
+    "copy": "Copy",
+    "close": "Close"
   },
   "diff": {
     "title": "Compare: {left} → {right}",
@@ -217,7 +234,14 @@
     "timestamp_out_of_range": "The timestamp is out of the supported range",
     "not_a_time": "Not a recognizable timestamp or date",
     "diff_failed": "Could not show the comparison",
-    "compare_same_tab": "Pick a different tab to compare"
+    "compare_same_tab": "Pick a different tab to compare",
+    "invalid_yaml": "Invalid YAML at line {line}, column {column} ({detail})",
+    "invalid_toml": "Invalid TOML at line {line}, column {column} ({detail})",
+    "toml_null": "TOML has no null: {path}",
+    "toml_top_level": "The top level of TOML must be an object (key-value table)",
+    "convert_failed": "Conversion failed",
+    "convert_failed_detail": "Conversion failed: {detail}",
+    "invalid_time_format": "The time format for inserting is invalid; change it in Settings"
   },
   "theme": {
     "system": "System",
@@ -290,6 +314,14 @@
     "reduce_motion": "Reduce Motion",
     "reduce_motion_hint": "Turns off the transitions when switching, hovering or opening tabs",
     "wheel_zoom": "Zoom with Mouse Wheel",
+    "group_insert_time": "Insert Time",
+    "time_format": "Format for Insert Current Time",
+    "time_format_iso": "ISO 8601",
+    "time_format_datetime": "Date and time",
+    "time_format_custom": "Custom",
+    "time_format_example": "Inserts: {example}",
+    "time_format_pattern": "Format string",
+    "time_format_pattern_hint": "strftime syntax: %Y year, %m month, %d day, %H hour, %M minute, %S second, %:z offset, e.g. %Y-%m-%d %H:%M",
     "wheel_zoom_hint": "Hold Ctrl (⌘ on macOS) and scroll to zoom the editor font, for this session only",
     "closed_draft_days": "Keep Closed Drafts (days)",
     "closed_draft_days_hint": "Closed tabs stay in Recently Closed for this many days and can be reopened any time; after that their draft files are deleted. 0 keeps them forever. Open tabs are never affected",
