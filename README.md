@@ -1,12 +1,12 @@
 # Notelet
 
-**多标签的轻量文本片段暂存区，类似 Notepad 一类的记事本工具。** 存放这几天要反复查看、修改的文本：粘贴、处理、看一眼、关掉。没有工作区，没有文件树。
+**用 Rust 写的轻量多标签记事本：像 Notepad++ 一样轻快，有 VS Code 一类工具的现代界面。** 原生 GPU 绘制，不用 WebView；关掉不丢草稿，粘贴、处理、看一眼、关掉。没有工作区，没有文件树。
 
 简体中文 | [English](./README.en.md)
 
-<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
+<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-CI%20build-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> 状态：最新发布 v0.3，Windows 与 macOS 可用。Markdown 增强（图片、公式、Mermaid、网络图片）已在 `main` 上，随 v0.4 发布。
+> 状态：最新发布 v0.4，以 Windows 为主要测试平台；macOS 版由 CI 打包，尚未在真机上完整验证。
 
 ## 下载
 
@@ -19,7 +19,9 @@
 
 ## 为什么做它
 
-配置文件片段、SQL 语句、URL 和脚本片段、AI 的临时会话内容……这类文本近期会反复查看、反复修改，但还没重要到要归档进知识库。不应该为它们打开一个「项目」，更不应该为此打开一个常驻几百兆内存的编辑器。
+多数人用 Notepad++ 这类记事本，只是临时粘贴一段文本、改几行、看一眼：配置文件、SQL、URL 和脚本片段、AI 的临时会话内容。这类文本近期会反复查看、反复修改，但还没重要到要归档进知识库，更不值得为它打开 VS Code 这样的 IDE，等它启动、占几百兆内存。
+
+可现有的轻量记事本界面偏旧，界面更现代的编辑器又大多基于 WebView 或浏览器内核，体积和内存都不轻。Notelet 想两边都要：**像 Notepad++ 一样轻、一样快，同时有 VS Code 一类工具的美观与现代感**。所以只保留临时编辑用得到的功能（多标签、语法高亮、多光标、查找替换、文本处理、Markdown 预览），不做项目、文件树、插件和终端，把精力放在启动速度、内存占用，以及界面与交互的质量上。
 
 **存放内容**：配置文件片段（JSON、YAML 等）、SQL 命令行语句、URL / 脚本片段、AI 临时会话内容。
 
@@ -48,7 +50,7 @@ Notelet 的目标可以概括成一句话：**打开不用等，关掉不可惜�
 
 - **Rust + [GPUI Kit](https://gpui-kit.com/)**：Rust 原生 UI 框架，由 GPU 直接绘制，不加载浏览器内核。
 - **内核与外壳分离**：文本处理、会话、设置和文件 IO 位于不依赖 UI 框架的 `notelet-core`，可以单独测试；UI 层可整体替换。
-- **平台**：Windows 与 macOS 优先。
+- **平台**：Windows 为主要测试平台，同时提供 macOS 构建。
 - **语言**：界面提供简体中文与 English，默认跟随系统语言。
 
 ## 仓库结构

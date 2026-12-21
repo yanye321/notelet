@@ -1,12 +1,12 @@
 # Notelet
 
-**A lightweight, multi-tab stash for text snippets, in the spirit of Notepad-style editors.** For text you keep coming back to and tweaking over the next few days: paste, process, glance, close. No workspace, no file tree.
+**A lightweight multi-tab notepad written in Rust: as light and fast as Notepad++, with the modern look of tools like VS Code.** GPU-rendered, no WebView; drafts survive closing. Paste, process, glance, close. No workspace, no file tree.
 
 [简体中文](./README.md) | English
 
-<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
+<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-CI%20build-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> Status: latest release v0.3, available for Windows and macOS. The Markdown enhancements (images, math, Mermaid, network images) are on `main` and ship with v0.4.
+> Status: latest release v0.4. Windows is the main test platform; the macOS build is produced by CI and has not been fully verified on real hardware yet.
 
 ## Download
 
@@ -19,7 +19,9 @@ Each file comes with a `.sha256` checksum.
 
 ## Why
 
-Config snippets, SQL statements, URLs and script fragments, temporary AI chat content: you come back to this kind of text and edit it again over the next few days, but it is not important enough for your knowledge base. It should not require opening a "project", let alone an editor that parks hundreds of megabytes in memory.
+Most people use a Notepad++-style editor for quick jobs: paste some text, change a few lines, take a look. Config files, SQL, URL and script snippets, temporary AI chat content. You come back to this text over the next few days, but it is not important enough for your knowledge base, and certainly not worth launching an IDE like VS Code and waiting for hundreds of megabytes to load.
+
+Yet the lightweight notepads look dated, while the editors with a modern look mostly run on a WebView or browser engine and are not light. Notelet wants both: **as light and fast as Notepad++, with the polish and modern look of tools like VS Code**. It keeps only what quick editing needs (tabs, syntax highlighting, multi-cursor, find and replace, text tools, Markdown preview), leaves out projects, file trees, plugins and a terminal, and spends the effort on startup time, memory use, and the quality of the UI and interaction.
 
 **What goes in**: config snippets (JSON, YAML, etc.), SQL command-line statements, URL / script fragments, temporary AI chat content.
 
@@ -48,7 +50,7 @@ Notelet's goal fits in one sentence: **opens without waiting, closes without reg
 
 - **Rust + [GPUI Kit](https://gpui-kit.com/)**: a native Rust UI framework drawn directly by the GPU, no browser engine.
 - **Kernel / shell separation**: text processing, session, settings and file IO live in `notelet-core`, which depends on no UI framework and is tested in isolation; the UI layer can be replaced as a whole.
-- **Platforms**: Windows and macOS first.
+- **Platforms**: Windows is the main test platform; a macOS build is provided as well.
 - **Languages**: Simplified Chinese and English UI, following the system language by default.
 
 ## Repository layout
