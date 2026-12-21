@@ -720,15 +720,16 @@ fn cursor_info(state: &Entity<EditorState>, cx: &App) -> CursorInfo {
         return CursorInfo::default();
     };
 
+    // 字符序号用 ropey 的 `byte_to_char_idx`（按块统计，O(log n)）。gpui-kit 的 `offset_to_char_index`
+    // 从文档开头逐字符数，这里每次编辑器通知（包括滚动）都会调用，大文件里光标靠后时滚动会明显卡顿。
+    let char_index = |offset: usize| rope.byte_to_char_idx(offset.min(rope.len()));
     let offset = if reversed { primary.start } else { primary.end };
     let row = rope.offset_to_point(offset).row;
     let line_start = rope.line_start_offset(row);
-    let column = rope.offset_to_char_index(offset) - rope.offset_to_char_index(line_start);
+    let column = char_index(offset) - char_index(line_start);
     let selected_chars = selections
         .iter()
-        .map(|(range, _)| {
-            rope.offset_to_char_index(range.end) - rope.offset_to_char_index(range.start)
-        })
+        .map(|(range, _)| char_index(range.end) - char_index(range.start))
         .sum();
 
     CursorInfo {
@@ -927,6 +928,22 @@ mod tests {
         }
     }
 
+    #[gpui_kit::test]
+    fn cursor_info_counts_characters_not_bytes(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "ab\n中文🎉x\n", window, cx)
+        });
+
+        // 第 2 行「文」之后到「x」之后：选中「🎉x」两个字符，光标在第 2 行第 5 列。
+        let start = "ab\n中文".len();
+        let end = "ab\n中文🎉x".len();
+        editor.update(cx, |editor, cx| editor.select_range(start..end, cx));
+        cx.run_until_parked();
+        let cursor = editor.read_with(cx, |editor, _| editor.cursor());
+        assert_eq!((cursor.line, cursor.column), (2, 5));
+        assert_eq!(cursor.selected_chars, 2);
+    }
     #[gpui_kit::test]
     fn single_edit_reselects_and_undoes_in_one_step(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);

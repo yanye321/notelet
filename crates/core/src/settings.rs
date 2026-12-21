@@ -124,7 +124,7 @@ pub struct Settings {
     pub persist_drafts: bool,
     /// 关闭的标签在「最近关闭」里保留的天数，过期后删除草稿文件；0 表示永久保留。打开着的标签不受影响。
     pub closed_draft_days: u32,
-    /// 标题栏下方的工具栏，默认隐藏。
+    /// 标题栏下方的工具栏，默认显示。
     pub show_toolbar: bool,
     /// 菜单栏常驻展开；默认折叠成标题栏左侧的菜单按钮，按 Alt 临时展开。
     pub show_menu_bar: bool,
@@ -164,12 +164,12 @@ impl Default for Settings {
             font_size: 14.0,
             line_height: 1.5,
             tab_size: 4,
-            soft_wrap: false,
+            soft_wrap: true,
             show_whitespace: false,
             autosave_ms: 500,
             persist_drafts: true,
             closed_draft_days: 7,
-            show_toolbar: false,
+            show_toolbar: true,
             show_menu_bar: false,
             show_status_bar: true,
             close_action: CloseAction::Ask,
@@ -218,7 +218,8 @@ mod tests {
         assert!(settings.locale.is_empty(), "默认跟随系统语言");
         assert_eq!(settings.theme, Theme::System);
         assert_eq!(settings.autosave_ms, 500);
-        assert!(!settings.show_toolbar, "工具栏默认隐藏");
+        assert!(settings.show_toolbar, "工具栏默认显示");
+        assert!(settings.soft_wrap, "默认软换行");
         assert!(settings.show_status_bar);
     }
 

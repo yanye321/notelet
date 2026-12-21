@@ -1,7 +1,8 @@
 # M0 验证门测量（Windows）。口径见 docs/roadmap.md 第 3 节。
 #
 # 用法：
-#   powershell -File scripts/m0-bench.ps1 -Exe target/release/notelet.exe
+#   pwsh -File scripts/m0-bench.ps1 -Exe target/release/notelet.exe
+#   需要 PowerShell 7（pwsh）：Windows PowerShell 5.1 没有 ProcessStartInfo.ArgumentList。
 #
 # 测量项：
 #   冷启动       NOTELET_BENCH_EXIT=1 重复启动，取首帧耗时与进程总耗时的中位数
@@ -19,6 +20,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSVersion.Major -lt 7) { throw '请用 PowerShell 7（pwsh）运行本脚本' }
 $Exe = (Resolve-Path $Exe).Path
 
 Add-Type -Namespace M0 -Name Win32 -MemberDefinition @'

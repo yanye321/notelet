@@ -364,7 +364,7 @@
   "about": {
     "version": "版本 {version}",
     "data_dir": "数据目录：{path}",
-    "description": "轻量的多标签记事本：像 Notepad++ 一样轻快，界面更现代。草稿自动保存，关掉也不丢。"
+    "description": "轻量的多标签记事本，打开就能写，界面现代、干净。草稿自动保存，关掉也不丢。"
   },
   "settings": {
     "title": "设置",

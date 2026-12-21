@@ -364,7 +364,7 @@
   "about": {
     "version": "Version {version}",
     "data_dir": "Data folder: {path}",
-    "description": "A lightweight multi-tab notepad: as light and fast as Notepad++, with a more modern look. Drafts save themselves, so closing never loses text."
+    "description": "A lightweight multi-tab notepad: start typing the moment it opens, in a clean, modern window. Drafts save themselves, so closing never loses text."
   },
   "settings": {
     "title": "Settings",

@@ -71,11 +71,29 @@ impl Bench {
                 return;
             }
             if let (Some(frames), Some(editor)) = (self.scroll_frames, editor) {
+                start_at(&editor, window, cx);
                 draw(&editor, frames, window, cx);
                 scroll(editor, frames, frames, Instant::now(), window);
             }
         });
     }
+}
+
+/// NOTELET_BENCH_ROW=<行> 先滚到第几行，NOTELET_BENCH_CURSOR=1 时光标也放到那里，用来比较文档深处的绘制耗时。
+fn start_at(editor: &Entity<TextEditor>, window: &mut Window, cx: &mut App) {
+    let Some(row) = std::env::var("NOTELET_BENCH_ROW")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    else {
+        return;
+    };
+    editor.update(cx, |editor, cx| {
+        if std::env::var_os("NOTELET_BENCH_CURSOR").is_some() {
+            editor.go_to(row, 0, window, cx);
+        }
+        editor.scroll_to_row(row as f64, cx);
+    });
+    window.draw(cx).clear(cx);
 }
 
 /// 每帧滚动一步：多行文本纵向，单行文本横向。

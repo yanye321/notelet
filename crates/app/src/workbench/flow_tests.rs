@@ -198,8 +198,9 @@ fn view_toggles_are_saved_to_settings(cx: &mut TestAppContext) {
     });
 
     let settings = fixture.data.load_settings().expect("settings");
-    assert!(settings.show_toolbar);
-    assert!(settings.soft_wrap);
+    // 两项默认都开着，切换一次后关闭。
+    assert!(!settings.show_toolbar);
+    assert!(!settings.soft_wrap);
     assert_eq!(settings.theme, notelet_core::settings::Theme::Light);
 }
 
@@ -647,7 +648,10 @@ fn actions_dispatched_from_the_editor_reach_the_workbench(cx: &mut TestAppContex
         window.dispatch_action(Box::new(super::ToggleToolbar), cx);
     });
     cx.run_until_parked();
-    assert!(view.read_with(cx, |view, _| view.settings.show_toolbar));
+    assert!(
+        !view.read_with(cx, |view, _| view.settings.show_toolbar),
+        "默认显示，切换后隐藏"
+    );
 }
 
 #[gpui_kit::test]
@@ -820,7 +824,7 @@ fn commands_still_reach_the_workbench_when_the_editor_is_hidden(cx: &mut TestApp
     cx.run_until_parked();
     cx.update(|window, cx| window.dispatch_action(Box::new(super::ToggleToolbar), cx));
     cx.run_until_parked();
-    assert!(toolbar(&view, cx), "设置页打开时");
+    assert!(!toolbar(&view, cx), "设置页打开时");
 
     // 对比视图同理。
     type_text(&view, "a\n", cx);
@@ -832,7 +836,7 @@ fn commands_still_reach_the_workbench_when_the_editor_is_hidden(cx: &mut TestApp
     assert!(view.read_with(cx, |view, _| view.compare.is_some()));
     cx.update(|window, cx| window.dispatch_action(Box::new(super::ToggleToolbar), cx));
     cx.run_until_parked();
-    assert!(!toolbar(&view, cx), "对比视图打开时");
+    assert!(toolbar(&view, cx), "对比视图打开时");
 }
 
 #[gpui_kit::test]

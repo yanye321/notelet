@@ -1,6 +1,6 @@
 # Notelet
 
-**A lightweight multi-tab notepad written in Rust: as light and fast as Notepad++, with the modern look of tools like VS Code.** GPU-rendered, no WebView; drafts survive closing. Paste, process, glance, close. No workspace, no file tree.
+**A lightweight multi-tab notepad written in Rust: ready the moment it opens, with a clean, modern look.** GPU-rendered, no WebView; drafts survive closing. Paste, process, glance, close. No workspace, no file tree.
 
 [简体中文](./README.md) | English
 
@@ -21,7 +21,7 @@ Each file comes with a `.sha256` checksum.
 
 Most people use a Notepad++-style editor for quick jobs: paste some text, change a few lines, take a look. Config files, SQL, URL and script snippets, temporary AI chat content. You come back to this text over the next few days, but it is not important enough for your knowledge base, and certainly not worth launching an IDE like VS Code and waiting for hundreds of megabytes to load.
 
-Yet the lightweight notepads look dated, while the editors with a modern look mostly run on a WebView or browser engine and are not light. Notelet wants both: **as light and fast as Notepad++, with the polish and modern look of tools like VS Code**. It keeps only what quick editing needs (tabs, syntax highlighting, multi-cursor, find and replace, text tools, Markdown preview), leaves out projects, file trees, plugins and a terminal, and spends the effort on startup time, memory use, and the quality of the UI and interaction.
+Yet the lightweight notepads look dated, while the editors with a modern look mostly run on a WebView or browser engine and are not light. Notelet wants both: **as light and fast as a classic notepad, with the polish of a modern editor**. It keeps only what quick editing needs (tabs, syntax highlighting, multi-cursor, find and replace, text tools, Markdown preview), leaves out projects, file trees, plugins and a terminal, and spends the effort on startup time, memory use, and the quality of the UI and interaction.
 
 **What goes in**: config snippets (JSON, YAML, etc.), SQL command-line statements, URL / script fragments, temporary AI chat content.
 
