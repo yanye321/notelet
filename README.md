@@ -11,7 +11,16 @@
 <img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" />
 <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> 状态：Windows 上功能已完成（M0–M3），正在做 M4：GitHub CI 与 Windows 便携版，之后适配 macOS。尚未发布 v0.1，暂无可下载的版本，可以从源码构建。
+> 状态：v0.1，Windows 与 macOS 可用。
+
+## 下载
+
+到 [Releases](https://github.com/yanye321/notelet/releases) 下载：
+
+- **Windows（x64）**：`Notelet-<版本>-windows-x64.zip`，解压后运行 `Notelet.exe`。这是便携版：草稿、会话和设置都存在程序目录下的 `data/`，整个目录可以拷走；删掉 `portable` 文件后改存到 `%LOCALAPPDATA%\Notelet`。程序暂未签名，首次运行时 SmartScreen 若提示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
+- **macOS（Apple Silicon）**：`Notelet-<版本>-macos-arm64.dmg`，打开后把 Notelet 拖进「应用程序」。暂未用 Developer ID 签名与公证，首次打开会被拦下：到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。
+
+每个文件都附有 `.sha256` 校验值。
 
 ## 为什么做它
 
@@ -33,7 +42,7 @@ Notelet 的目标可以概括成一句话：**打开不用等，关掉不可惜�
 | --- | --- |
 | 多标签草稿 | 标签就是草稿，不绑定文件；重启后完整恢复 |
 | 文本处理工具箱 | JSON 格式化、文本对比、URL / Base64、时间戳、去重排序……处理后保持选区，可以连续处理 |
-| 编辑核心 | 语法高亮优先覆盖配置文件（JSON、YAML、TOML、INI 等）、脚本语言（Python、Shell、JavaScript 等）、SQL、Markdown；多光标、列选择、正则查找替换；注释、移动 / 复制 / 删除行、括号匹配等键位与 VS Code 一致，快捷键可在设置里改 |
+| 编辑核心 | 语法高亮优先覆盖配置文件（JSON、YAML、TOML 等）、脚本语言（Python、Shell、JavaScript 等）、SQL、Markdown；多光标、列选择、正则查找替换；注释、移动 / 复制 / 删除行、括号匹配等键位与 VS Code 一致，快捷键可在设置里改 |
 | Markdown 预览 | 分屏或切换预览，原生渲染，不嵌入 WebView |
 | 随手可用 | 单实例，再次启动唤起已有窗口；关窗可隐藏到托盘；小窗模式把窗口缩成置顶便签 |
 | 轻量 | 单个原生程序，无 WebView，无额外运行时；空闲时 CPU 为 0 |

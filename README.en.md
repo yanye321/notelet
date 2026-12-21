@@ -11,7 +11,16 @@
 <img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" />
 <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> Status: feature-complete on Windows (M0–M3). M4 is in progress: GitHub CI and the Windows portable build, then macOS. v0.1 is not released yet, so there is nothing to download; build from source.
+> Status: v0.1, available for Windows and macOS.
+
+## Download
+
+Get it from [Releases](https://github.com/yanye321/notelet/releases):
+
+- **Windows (x64)**: `Notelet-<version>-windows-x64.zip`. Unzip and run `Notelet.exe`. It is portable: drafts, session and settings live in `data/` next to the program, so the whole folder can be moved; delete the `portable` file to store them in `%LOCALAPPDATA%\Notelet` instead. The program is not signed yet; if SmartScreen says "Windows protected your PC" on first run, click "More info → Run anyway".
+- **macOS (Apple Silicon)**: `Notelet-<version>-macos-arm64.dmg`. Open it and drag Notelet into Applications. It is not signed with a Developer ID or notarized yet, so the first launch is blocked: go to System Settings → Privacy & Security and click "Open Anyway" near the bottom.
+
+Each file comes with a `.sha256` checksum.
 
 ## Why
 
@@ -33,7 +42,7 @@ Notelet's goal fits in one sentence: **opens without waiting, closes without reg
 | --- | --- |
 | Multi-tab drafts | A tab is a draft, not a file; fully restored after restart |
 | Text toolbox | JSON formatting, text diff, URL / Base64, timestamps, dedupe and sort... The selection is kept after each step so operations can be chained |
-| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, INI, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection, regex find and replace; comment, move / copy / delete line and bracket matching with VS Code key bindings, all shortcuts customizable in Settings |
+| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection, regex find and replace; comment, move / copy / delete line and bracket matching with VS Code key bindings, all shortcuts customizable in Settings |
 | Markdown preview | Split or toggle preview, rendered natively, no WebView |
 | Always at hand | Single instance: launching again brings the existing window forward; closing can hide it to the tray; a mini mode shrinks the window to a pinned sticky note |
 | Lightweight | A single native program: no WebView, no bundled runtime; zero CPU when idle |

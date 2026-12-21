@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
+第一个公开版本：Windows 便携版（zip）与 macOS 版（dmg，ad-hoc 签名）。
+
 ### Added
 
 - 项目初始化：cargo workspace、内核骨架（文本处理算子、会话模型、设置、原子写、中英文词条）与文档。
@@ -39,6 +43,8 @@
 - 打开设置时标签栏出现「设置」标签。
 - 自定义快捷键：设置页里录制新按键，改过的标「已修改」，提示冲突，可单独或全部恢复默认。
 - 应用图标：exe、任务栏与托盘使用 Notelet 图标。
+- macOS：系统菜单栏（应用菜单、窗口菜单、系统快捷键），关闭窗口可保留在程序坞，小窗用浮动层级置顶，快捷键显示为 ⌃⌥⇧⌘ 符号。
+- 打包：Windows 便携 zip（`scripts/package-windows.ps1`），macOS `.app` 与 `.dmg`（`scripts/bundle-macos.sh`，可选 Developer ID 签名与公证）；推 `v*` tag 时由 GitHub Actions 构建并建草稿 Release。
 
 ### Changed
 
