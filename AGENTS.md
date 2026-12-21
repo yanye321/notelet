@@ -77,9 +77,9 @@ scripts/bundle-macos.sh                                               # macOS：
 
 测试与性能脚本用环境变量 `NOTELET_DATA_DIR` 隔离数据目录，不要碰用户自己的草稿。
 
-## 当前阶段：v0.3
+## 当前阶段：v0.4
 
-v0.1、v0.2 已发布（Windows 便携 zip；macOS dmg 由 CI 打包，暂为 ad-hoc 签名）。v0.3 做工具、历史与外观，v0.4 做 Markdown 增强，条目与顺序见 `docs/roadmap.md` 第 2.2、2.3 节。发布流程：改根 `Cargo.toml` 的版本号、把 `CHANGELOG.md` 的 `[Unreleased]` 改成版本段，打 `v*` tag 推送，`release.yml` 建草稿 Release，确认后手动发布。
+v0.1、v0.2、v0.3（含 v0.3.1）已发布（Windows 便携 zip；macOS dmg 由 CI 打包，暂为 ad-hoc 签名）。v0.4 做 Markdown 增强：本地图片、数学公式、Mermaid 流程图与时序图已在 `main` 上，剩网络图片（开关默认关闭，缓存与清理方案见 `docs/roadmap.md` 第 2.3 节）。发布包预算 20 MB，加大依赖前先估体积。发布流程：改根 `Cargo.toml` 的版本号、把 `CHANGELOG.md` 的 `[Unreleased]` 改成版本段，打 `v*` tag 推送，`release.yml` 建草稿 Release，确认后手动发布。
 
 不做多窗口：单实例保证只有一个进程写草稿。
 

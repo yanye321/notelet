@@ -20,6 +20,7 @@
 │ 内核层 Core（纯 Rust，无 UI 依赖，可单测）                     │
 │  textops 算子注册表 │ editing 行命令 │ session 会话/草稿模型 │ settings │
 │  store 数据目录 │ fileio │ instance 单实例 │ i18n（zh-CN / en-US 词条）│
+│  search 查找替换 │ md_image 图片地址 │ math 公式排版 │ mermaid 图表排版   │
 └───────────────┬──────────────────────────────▲───────────────┘
                 │ 变更后防抖、后台线程落盘        │ 启动时同步读取
 ┌───────────────▼──────────────────────────────┴───────────────┐
@@ -40,18 +41,24 @@ notelet/
 │   │   ├── store.rs          # 数据目录：会话、草稿、设置的读写，实例锁
 │   │   ├── fileio.rs         # 原子写、读取、换行符
 │   │   ├── instance.rs       # 单实例：本机端口 + 令牌，把再次启动的请求交给已有实例
+│   │   ├── search.rs         # 查找替换：普通 / 扩展 / 正则，匹配与替换展开都是纯函数
+│   │   ├── md_image.rs       # Markdown 图片地址解析：本地、相对、file://、data:，网络图片暂不加载
+│   │   ├── math.rs           # 公式：latex-rust 把 LaTeX 转成 SVG（内嵌 STIX Two Math）
+│   │   ├── mermaid.rs        # Mermaid：merman 精简引擎把流程图与时序图转成 SVG，暗色配色替换
 │   │   ├── large.rs / diff.rs / markdown.rs
 │   │   ├── i18n.rs           # 词条加载与查找
 │   │   └── locales/          # zh-CN.json、en-US.json
 │   ├── shell/                # GPUI Kit 适配层
 │   │   ├── editor.rs         # 封装编辑器：选区读写、替换、变更事件、焦点、行命令、括号高亮
-│   │   └── mdview.rs         # Markdown 预览，按需创建
+│   │   ├── mdview.rs         # Markdown 预览，按需创建；缩放、图片来源、插件接入
+│   │   ├── math.rs           # 公式插件：行内 $…$ 与块 $$…$$，按公式缓存
+│   │   └── mermaid.rs        # Mermaid 插件：```mermaid 代码块，按源码与配色缓存
 │   └── app/
 │       ├── main.rs           # 启动流程：数据目录、单实例、读会话、开窗口
 │       ├── keymap.rs         # 可改键的命令表，按设置重建键位表
 │       ├── tray.rs           # Windows 托盘图标与菜单
 │       ├── window_ops.rs     # 置顶、摆放窗口（Win32）
-│       └── workbench/        # 主视图：标题栏与标签、工具栏、状态信息、菜单、命令面板、设置页、对比、预览、小窗、关闭询问
+│       └── workbench/        # 主视图：标题栏与标签、工具栏、状态信息、菜单、命令面板、设置页、查找替换、历史、结果浮窗、窗口材质、缩放、对比、预览、小窗、关闭询问
 ├── vendor/gpui_platform_windows/  # 打了空闲唤醒补丁的 gpui Windows 平台层（[patch.crates-io]）
 ├── scripts/                  # 验证脚本，如 idle-wakeups.ps1
 └── Cargo.toml                # workspace
@@ -200,6 +207,13 @@ struct OpError {
 段落内的单个换行按硬换行显示，不要求行尾两个空格：预览前在这些行尾补两个空格（`notelet-core::markdown`，围栏代码块内不动），并记下补的位置，滚动同步与任务框点击时把偏移换算回原文。分屏时两边双向同步滚动：以顶层块（段落、标题、列表、表格、代码块）为锚点，顶部是同一块，块内按滚过的比例对齐，所以滚动是连续的。编辑器的位置用带小数的行号表示；预览的滚动由 TextView 自己处理、不发通知，在预览每次重绘时比对列表的滚动位置。程序触发的滚动不再回传，避免两边互相拉扯。在预览里点任务框，改写原文里的 `[ ]` / `[x]`，光标不动。
 
 Markdown 标签有三种显示方式：编辑、分屏、仅预览（`PreviewMode`，存在标签的 `preview` 字段）。切换入口：状态信息里的三态按钮（只对 Markdown 标签显示）、`Ctrl` + `Shift` + `V` 循环切换、「视图 → Markdown 预览」、命令面板。预览用 gpui-kit 的 `TextView`，经 `notelet-shell` 的 `MarkdownPreview` 适配，原生渲染 GFM。
+
+预览的扩展都走 gpui-kit 的 `MarkdownPlugin`，不换渲染器，也不用 WebView：
+
+- **图片**：`TextView::image_source` 把文档里的地址交给 `notelet_core::md_image::resolve_image`。相对路径按当前文件所在目录解析（草稿没有目录，相对路径显示为破图），支持 `file://`、绝对路径与内嵌 `data:`；网络图片现在不加载。
+- **数学公式**：`$…$` 与 `$$…$$` 由 `latex-rust` 排成 SVG，颜色取周围文字的颜色，字号跟随周围文字，所以随主题与缩放变化；按（公式、字号、颜色）缓存，写错的公式显示原文。
+- **Mermaid**：围栏语言为 `mermaid` 的代码块在解析阶段（后台）由 `merman` 精简引擎排成 SVG，只支持流程图与时序图，其它图种或语法错误不接管，照常显示代码块。精简引擎输出写死的浅色配色，暗色主题下显示时换成主题色。
+- **缩放**：编辑区缩放的比例也交给预览：给预览容器设正文字号，标题、列表、表格按正文字号等比，公式与图表按同一比例缩放，代码块字号由主题的等宽字号决定。
 
 预览只为活动标签创建，切回编辑或切走标签即释放；编辑器变更后 300 ms 防抖重新解析。只显示预览时焦点放在预览上，键盘输入不会落到看不见的编辑器里。大文件模式下不提供预览。
 
