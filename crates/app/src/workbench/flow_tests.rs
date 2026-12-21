@@ -197,6 +197,34 @@ fn view_toggles_are_saved_to_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_accent_is_blue_in_both_modes_and_reaches_component_tokens(cx: &mut TestAppContext) {
+    use gpui_kit::component::Theme;
+    use notelet_core::settings::Theme as ThemeSetting;
+
+    let (_fixture, _view, cx) = open(cx);
+    for mode in [ThemeSetting::Light, ThemeSetting::Dark] {
+        let settings = Settings {
+            theme: mode,
+            ..Settings::default()
+        };
+        cx.update(|window, cx| super::apply_settings(&settings, Some(window), cx));
+
+        cx.update(|_, cx| {
+            let theme = Theme::global(cx);
+            let primary = theme.primary;
+            // 色相 215°–225°：图标的蓝，不是 gpui-kit 默认的黑白，也没偏到紫。
+            assert!(
+                (215. / 360.0..225. / 360.0).contains(&primary.h) && primary.s > 0.5,
+                "{mode:?}: {primary:?}"
+            );
+            // 开关、主按钮读的是 tokens，要和颜色一起变。
+            assert_eq!(theme.tokens.primary.background, primary.into());
+            assert_eq!(theme.tokens.button_primary.background, primary.into());
+            assert_eq!(theme.tokens.slider_bar.background, primary.into());
+        });
+    }
+}
+#[gpui_kit::test]
 fn closed_tabs_can_be_reopened_with_their_text(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
     type_text(&view, "first", cx);

@@ -16,6 +16,8 @@ mod palette;
 mod preview;
 mod settings_page;
 mod style;
+
+pub(crate) use style::apply_palette;
 mod zoom;
 
 use std::collections::{HashMap, HashSet};
