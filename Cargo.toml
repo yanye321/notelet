@@ -22,6 +22,7 @@ dirs = "6"
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 base64 = "0.22"
 latex-rust = "3"
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "win-system-proxy"] }
 merman = { version = "0.13", default-features = false, features = ["lean-flowchart", "lean-sequence", "layout-shoal", "lean-compact-svg"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 getrandom = "0.4"

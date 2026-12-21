@@ -7,6 +7,7 @@ pub mod diff;
 pub mod editing;
 pub mod fileio;
 pub mod i18n;
+pub mod imgcache;
 pub mod instance;
 pub mod language;
 pub mod large;

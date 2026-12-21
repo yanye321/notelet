@@ -8,6 +8,7 @@ mod languages;
 mod math;
 mod mdview;
 mod mermaid;
+mod netimg;
 
 // gpui-kit 的测试宏通过 `gpui::` 路径引用框架。
 #[cfg(test)]
@@ -15,6 +16,7 @@ extern crate gpui_kit as gpui;
 
 pub use languages::register_languages;
 pub use mdview::{MarkdownPreview, MarkdownPreviewEvent};
+pub use netimg::NetworkConfig;
 
 pub use editor::{
     CursorInfo, EDITOR_KEY_CONTEXT, Edit, EditMenuLabels, EditorOptions, MenuGroup, MenuItem,

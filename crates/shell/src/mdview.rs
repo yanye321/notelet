@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::math::{BlockMathPlugin, InlineMathPlugin};
 use crate::mermaid::MermaidPlugin;
+use crate::netimg::{NetworkConfig, NetworkImages};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::ActiveTheme as _;
@@ -49,6 +50,11 @@ pub struct MarkdownPreview {
     base_dir: Option<PathBuf>,
     /// 解码过的 data: 图片，按地址缓存，免得每帧重新解码。
     data_images: DataImages,
+    /// 网络图片的下载与缓存；设置里没打开时为 None，网络图片显示替代文字。
+    network: Option<NetworkImages>,
+    /// 网络图片下载完成的信号发到这里，转成重绘。
+    net_tx: mpsc::UnboundedSender<()>,
+    _net_rx: Task<()>,
     /// 上次看到的滚动位置，用来判断是否真的滚动了。
     last_top: ListOffset,
     /// 任务框点击从渲染线程外的回调送来，在这里转成事件。
@@ -89,6 +95,15 @@ impl MarkdownPreview {
             }
         });
 
+        let (net_tx, mut net_rx) = mpsc::unbounded::<()>();
+        let net_rx = cx.spawn(async move |this, cx| {
+            while net_rx.next().await.is_some() {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
+
         Self {
             state,
             source,
@@ -96,6 +111,9 @@ impl MarkdownPreview {
             scale: 1.,
             base_dir: None,
             data_images: DataImages::default(),
+            network: None,
+            net_tx,
+            _net_rx: net_rx,
             last_top: ListOffset::default(),
             task_tx,
             _task_rx: task_rx,
@@ -110,6 +128,16 @@ impl MarkdownPreview {
         }
 
         self.base_dir = dir.map(Path::to_path_buf);
+        cx.notify();
+    }
+
+    /// 设置网络图片：None 表示不加载（预览不联网），Some 为缓存位置与清理上限。设置没变时什么也不做。
+    pub fn set_network(&mut self, config: Option<NetworkConfig>, cx: &mut Context<Self>) {
+        if self.network.as_ref().map(NetworkImages::config) == config.as_ref() {
+            return;
+        }
+
+        self.network = config.map(|config| NetworkImages::new(config, self.net_tx.clone()));
         cx.notify();
     }
 
@@ -209,7 +237,12 @@ type DataImages = Arc<Mutex<HashMap<String, Option<Arc<Image>>>>>;
 
 /// 把文档里的图片地址换成 gpui 能加载的来源。网络图片与解析不了的地址指向一个不存在的文件，
 /// 预览里显示为破图。
-fn image_source(url: &str, base_dir: Option<&Path>, data_images: &DataImages) -> ImageSource {
+fn image_source(
+    url: &str,
+    base_dir: Option<&Path>,
+    data_images: &DataImages,
+    network: Option<&NetworkImages>,
+) -> ImageSource {
     let broken = || ImageSource::from(PathBuf::new());
     match resolve_image(url, base_dir) {
         ImageTarget::Local(path) => ImageSource::from(path),
@@ -234,7 +267,10 @@ fn image_source(url: &str, base_dir: Option<&Path>, data_images: &DataImages) ->
                 None => broken(),
             }
         }
-        ImageTarget::Remote | ImageTarget::Unresolved => broken(),
+        ImageTarget::Remote => network
+            .and_then(|network| network.source(url))
+            .unwrap_or_else(broken),
+        ImageTarget::Unresolved => broken(),
     }
 }
 
@@ -254,6 +290,7 @@ impl Render for MarkdownPreview {
         let scale = self.scale;
         let base_dir = self.base_dir.clone();
         let data_images = self.data_images.clone();
+        let network = self.network.clone();
         let body = cx.theme().font_size;
         div()
             .size_full()
@@ -271,7 +308,12 @@ impl Render for MarkdownPreview {
                     .plugin(BlockMathPlugin)
                     .plugin(MermaidPlugin)
                     .image_source(move |uri| {
-                        image_source(uri.as_ref(), base_dir.as_deref(), &data_images)
+                        image_source(
+                            uri.as_ref(),
+                            base_dir.as_deref(),
+                            &data_images,
+                            network.as_ref(),
+                        )
                     })
                     .on_task_toggle(move |event, _, _| {
                         // 预览已释放时发送失败，忽略即可。

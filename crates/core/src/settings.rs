@@ -140,6 +140,12 @@ pub struct Settings {
     pub wheel_zoom: bool,
     /// 「插入当前时间」的格式，strftime 写法，默认 ISO 8601（带本地时区）。
     pub time_format: String,
+    /// Markdown 预览里加载网络图片（http / https）。默认关闭：打开预览不联网。
+    pub network_images: bool,
+    /// 网络图片缓存的总大小上限，MB。
+    pub image_cache_mb: u32,
+    /// 网络图片缓存里超过这么多天没用过的图片删除。
+    pub image_cache_days: u32,
     /// 改过的快捷键：命令 id → 按键（gpui 写法，如 `ctrl-shift-n`；多个按键的序列用空格隔开）。
     /// 空字符串表示不绑定。没列出的命令用默认快捷键。
     pub shortcuts: BTreeMap<String, String>,
@@ -171,6 +177,9 @@ impl Default for Settings {
             reduce_motion: false,
             wheel_zoom: true,
             time_format: crate::textops::TIME_FORMAT_ISO.to_string(),
+            network_images: false,
+            image_cache_mb: 200,
+            image_cache_days: 30,
             shortcuts: BTreeMap::new(),
         }
     }

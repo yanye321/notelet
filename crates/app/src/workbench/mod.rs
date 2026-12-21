@@ -246,6 +246,8 @@ pub struct Workbench {
     zoom: zoom::ZoomState,
     /// 资源管理器右键菜单的状态，打开设置页时从注册表读一次。
     explorer_menu: crate::explorer_menu::MenuStatus,
+    /// 网络图片缓存占用的字节数，打开设置页和清除后刷新。
+    image_cache_bytes: u64,
 }
 
 impl Workbench {
@@ -312,6 +314,7 @@ impl Workbench {
             mini: None,
             zoom: zoom::ZoomState::new(window, cx),
             explorer_menu: crate::explorer_menu::MenuStatus::Absent,
+            image_cache_bytes: 0,
         };
         let status = this.status.clone();
         this.set_status(status, cx);
@@ -1441,6 +1444,12 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.network_images != before.network_images
+            || self.settings.image_cache_mb != before.image_cache_mb
+            || self.settings.image_cache_days != before.image_cache_days
+        {
+            self.apply_preview_network(cx);
+        }
         let settings = &self.settings;
         // 亮暗变了，DWM 画材质的深浅色也要跟着变；apply_material 里会重新套用整套主题，放到最后。
         let material_changed =

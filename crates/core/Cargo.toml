@@ -27,6 +27,7 @@ similar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+ureq.workspace = true
 uuid.workspace = true
 
 [lints]

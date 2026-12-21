@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use notelet_core::session::PreviewMode;
 use notelet_core::session::TabId;
-use notelet_shell::{Edit, MarkdownPreview, MarkdownPreviewEvent, TextEditor};
+use notelet_shell::{Edit, MarkdownPreview, MarkdownPreviewEvent, NetworkConfig, TextEditor};
 
 use super::{ChangeLanguage, CyclePreview, SetLanguage, SetPreview, Workbench};
 
@@ -105,6 +105,7 @@ impl Workbench {
             .is_some_and(|(current, _)| *current == id)
         {
             self.apply_preview_base_dir(cx);
+            self.apply_preview_network(cx);
             return;
         }
 
@@ -124,6 +125,20 @@ impl Workbench {
         self.preview_subscription = Some(subscription);
         self.apply_preview_zoom(cx);
         self.apply_preview_base_dir(cx);
+        self.apply_preview_network(cx);
+    }
+
+    /// 把「加载网络图片」的设置交给预览：关闭时传 None，预览不联网。
+    pub(super) fn apply_preview_network(&mut self, cx: &mut Context<Self>) {
+        let Some((_, preview)) = &self.preview else {
+            return;
+        };
+        let config = self.settings.network_images.then(|| NetworkConfig {
+            dir: self.data.image_cache_dir(),
+            max_bytes: u64::from(self.settings.image_cache_mb) * 1024 * 1024,
+            max_age_days: self.settings.image_cache_days,
+        });
+        preview.update(cx, |preview, cx| preview.set_network(config, cx));
     }
 
     /// 把当前文件所在目录交给预览，相对路径的图片按它解析；另存为后目录会变，所以每次同步都调用。

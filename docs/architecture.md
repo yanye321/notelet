@@ -43,6 +43,7 @@ notelet/
 │   │   ├── instance.rs       # 单实例：本机端口 + 令牌，把再次启动的请求交给已有实例
 │   │   ├── search.rs         # 查找替换：普通 / 扩展 / 正则，匹配与替换展开都是纯函数
 │   │   ├── md_image.rs       # Markdown 图片地址解析：本地、相对、file://、data:，网络图片暂不加载
+│   │   ├── imgcache.rs       # 网络图片：下载（ureq，只收真正是图片的响应）、磁盘缓存、按大小与天数清理
 │   │   ├── math.rs           # 公式：latex-rust 把 LaTeX 转成 SVG（内嵌 STIX Two Math）
 │   │   ├── mermaid.rs        # Mermaid：merman 精简引擎把流程图与时序图转成 SVG，暗色配色替换
 │   │   ├── large.rs / diff.rs / markdown.rs
@@ -51,6 +52,7 @@ notelet/
 │   ├── shell/                # GPUI Kit 适配层
 │   │   ├── editor.rs         # 封装编辑器：选区读写、替换、变更事件、焦点、行命令、括号高亮
 │   │   ├── mdview.rs         # Markdown 预览，按需创建；缩放、图片来源、插件接入
+│   │   ├── imgcache.rs       # 网络图片：下载（ureq，只收真正是图片的响应）、磁盘缓存、按大小与天数清理
 │   │   ├── math.rs           # 公式插件：行内 $…$ 与块 $$…$$，按公式缓存
 │   │   └── mermaid.rs        # Mermaid 插件：```mermaid 代码块，按源码与配色缓存
 │   └── app/
@@ -211,6 +213,8 @@ Markdown 标签有三种显示方式：编辑、分屏、仅预览（`PreviewMod
 预览的扩展都走 gpui-kit 的 `MarkdownPlugin`，不换渲染器，也不用 WebView：
 
 - **图片**：`TextView::image_source` 把文档里的地址交给 `notelet_core::md_image::resolve_image`。相对路径按当前文件所在目录解析（草稿没有目录，相对路径显示为破图），支持 `file://`、绝对路径与内嵌 `data:`；网络图片现在不加载。
+- **网络图片**：默认关闭，Settings.network_images 打开后才会联网。预览（shell::netimg）遇到 http(s) 图片时先查磁盘缓存，没有就在后台线程下载（最多 4 个并发，每个地址每次运行只试一次），下载好之前显示替代文字，完成后通过通道让预览重绘。缓存与清理在 
+otelet_core::imgcache，本次运行第一次写缓存前清理一次，没有定时器。
 - **数学公式**：`$…$` 与 `$$…$$` 由 `latex-rust` 排成 SVG，颜色取周围文字的颜色，字号跟随周围文字，所以随主题与缩放变化；按（公式、字号、颜色）缓存，写错的公式显示原文。
 - **Mermaid**：围栏语言为 `mermaid` 的代码块在解析阶段（后台）由 `merman` 精简引擎排成 SVG，只支持流程图与时序图，其它图种或语法错误不接管，照常显示代码块。精简引擎输出写死的浅色配色，暗色主题下显示时换成主题色。
 - **缩放**：编辑区缩放的比例也交给预览：给预览容器设正文字号，标题、列表、表格按正文字号等比，公式与图表按同一比例缩放，代码块字号由主题的等宽字号决定。

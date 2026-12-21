@@ -162,6 +162,8 @@ pub(super) const PAGE_SHORTCUTS: usize = 4;
 
 /// 0 表示永久保留。
 const CLOSED_DRAFT_DAYS_RANGE: (f64, f64) = (0.0, 365.0);
+const IMAGE_CACHE_MB_RANGE: (f64, f64) = (10.0, 5000.0);
+const IMAGE_CACHE_DAYS_RANGE: (f64, f64) = (1.0, 365.0);
 
 impl Workbench {
     pub(super) fn open_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -184,6 +186,7 @@ impl Workbench {
         }
         self.compare = None;
         self.explorer_menu = explorer_menu::status();
+        self.image_cache_bytes = notelet_core::imgcache::usage(&self.data.image_cache_dir());
         self.history_open = false;
         self.settings_open = true;
         self.settings_tab = true;
@@ -593,7 +596,43 @@ impl Workbench {
                         .description(t("settings.wheel_zoom_hint")),
                     ),
             )
-            .group(self.time_format_group(entity.clone(), handle));
+            .group(self.time_format_group(entity.clone(), handle))
+            .group(
+                SettingGroup::new()
+                    .title(t("settings.group_markdown"))
+                    .item(
+                        switch(
+                            "settings.network_images",
+                            s.network_images,
+                            defaults.network_images,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.network_images = value);
+                            },
+                        )
+                        .description(t("settings.network_images_hint")),
+                    )
+                    .item(number(
+                        "settings.image_cache_mb",
+                        f64::from(s.image_cache_mb),
+                        f64::from(defaults.image_cache_mb),
+                        IMAGE_CACHE_MB_RANGE,
+                        50.0,
+                        |this, value, window, cx| {
+                            this.change_settings(window, cx, |s| s.image_cache_mb = value as u32);
+                        },
+                    ))
+                    .item(number(
+                        "settings.image_cache_days",
+                        f64::from(s.image_cache_days),
+                        f64::from(defaults.image_cache_days),
+                        IMAGE_CACHE_DAYS_RANGE,
+                        1.0,
+                        |this, value, window, cx| {
+                            this.change_settings(window, cx, |s| s.image_cache_days = value as u32);
+                        },
+                    ))
+                    .item(self.image_cache_item(entity.clone())),
+            );
         let data_root = self.data.root().display().to_string();
         let open_entity = entity.clone();
         let storage = SettingPage::new(t("settings.page_storage"))
@@ -667,6 +706,45 @@ impl Workbench {
             );
 
         vec![general, appearance, editor, storage, keys, about]
+    }
+
+    /// 「清除图片缓存」按钮，说明里显示当前占用。
+    fn image_cache_item(&self, entity: WeakEntity<Self>) -> SettingItem {
+        let description = notelet_core::i18n::t_args(
+            self.locale,
+            "settings.image_cache_usage",
+            &[("size", format_bytes(self.image_cache_bytes))],
+        );
+        let label = SharedString::from(self.t("settings.image_cache_clear"));
+        let field = SettingField::render(move |_, _, _| {
+            let entity = entity.clone();
+            Button::new("image-cache-clear")
+                .small()
+                .label(label.clone())
+                .on_click(move |_, _, cx| {
+                    entity
+                        .update(cx, |this, cx| this.clear_image_cache(cx))
+                        .ok();
+                })
+        });
+
+        SettingItem::new(
+            SharedString::from(self.t("settings.image_cache_clear")),
+            field,
+        )
+        .description(SharedString::from(description))
+    }
+
+    /// 清空网络图片缓存，并刷新占用显示。
+    pub(super) fn clear_image_cache(&mut self, cx: &mut Context<Self>) {
+        let dir = self.data.image_cache_dir();
+        if let Err(error) = notelet_core::imgcache::clear(&dir) {
+            log::warn!("clearing the image cache: {error}");
+        }
+        self.image_cache_bytes = notelet_core::imgcache::usage(&dir);
+        let message = self.t("status.image_cache_cleared");
+        self.set_status(message, cx);
+        cx.notify();
     }
 
     /// 「系统集成」：资源管理器右键菜单的添加与删除，按注册表里的实际状态显示。
@@ -1307,4 +1385,17 @@ fn shortcut_labels(action: &dyn Action, cx: &App) -> Vec<String> {
 pub(super) fn shortcut_text(action: &dyn Action, cx: &App) -> Option<String> {
     let labels = shortcut_labels(action, cx);
     (!labels.is_empty()).then(|| labels.join(" / "))
+}
+
+/// 字节数显示成 KB / MB，如 "12.3 MB"。
+fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    let value = bytes as f64;
+    if value < KB {
+        format!("{bytes} B")
+    } else if value < KB * KB {
+        format!("{:.0} KB", value / KB)
+    } else {
+        format!("{:.1} MB", value / (KB * KB))
+    }
 }

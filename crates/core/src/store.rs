@@ -90,6 +90,11 @@ impl DataDir {
         self.root.join("settings.json")
     }
 
+    /// 网络图片的缓存目录，里面的文件可以随时删除。
+    pub fn image_cache_dir(&self) -> PathBuf {
+        self.root.join("cache").join("images")
+    }
+
     pub fn drafts_dir(&self) -> PathBuf {
         self.root.join("drafts")
     }
