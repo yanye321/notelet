@@ -77,17 +77,12 @@ scripts/bundle-macos.sh                                               # macOS：
 
 测试与性能脚本用环境变量 `NOTELET_DATA_DIR` 隔离数据目录，不要碰用户自己的草稿。
 
-## 当前阶段：M4 打包发布
+## 当前阶段：v0.3
 
-M0–M3 已在 Windows 上完成。M4 按顺序：
-
-1. GitHub Actions CI（`.github/workflows/ci.yml`）：Windows 与 macOS 上跑 fmt、clippy、test，两端都必须通过。
-2. release 分包调 `opt-level`，重测包体（< 20 MB）与冷启动（< 300 ms）。
-3. Windows 便携 zip（程序 + 空的 `portable` 文件 + README + 许可证），打 tag 时由 CI 构建并附到 GitHub Release。安装包 v0.1 不做。
-4. macOS 适配：处理代码里的 `TODO(macOS)`，补测 `docs/roadmap.md` 的验证门，`.app` 签名公证后打 `.dmg`。
-5. 发布 v0.1。
+v0.1、v0.2 已发布（Windows 便携 zip；macOS dmg 由 CI 打包，暂为 ad-hoc 签名）。v0.3 做工具、历史与外观，v0.4 做 Markdown 增强，条目与顺序见 `docs/roadmap.md` 第 2.2、2.3 节。发布流程：改根 `Cargo.toml` 的版本号、把 `CHANGELOG.md` 的 `[Unreleased]` 改成版本段，打 `v*` tag 推送，`release.yml` 建草稿 Release，确认后手动发布。
 
 不做多窗口：单实例保证只有一个进程写草稿。
+
 ## Rust 约定
 
 - 依赖版本只写主版本号，如 `"2"`；确需收窄时最多写到 minor。例外：`gpui-kit` 必须在根 `Cargo.toml` 用 `=` 精确钉版，且 `default-features = false`；不单独依赖 gpui、gpui-base、gpui-component、gpui-fast，它们由提交进仓库的 `Cargo.lock` 锁定。升级只在专门的提交中做（一起更新版本与 `Cargo.lock`），升级后重跑性能基线，并顺带用 `gpui-fast` 测一遍；切回 `gpui-fast` 的条件见 `docs/tech-selection.md` 第 3 节。
