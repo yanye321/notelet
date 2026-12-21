@@ -15,17 +15,34 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Subscription, Task, Window, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Task, Window, div, px,
 };
-use notelet_core::search::{SearchError, SearchMode, SearchOptions, SearchQuery};
+use notelet_core::i18n::t_args;
+use notelet_core::large;
+use notelet_core::search::{
+    LineHit, SearchError, SearchMode, SearchOptions, SearchQuery, line_hits,
+};
+use notelet_core::session::TabId;
 use notelet_shell::Edit;
 
 use super::{Workbench, style};
 
 /// 最多标出这么多个匹配，再多只显示「N+」。
 const MATCH_LIMIT: usize = 10_000;
+/// 「在所有标签中查找」每个标签最多列出这么多处。
+const ALL_TABS_PER_TAB: usize = 200;
+/// 「在所有标签中查找」最多列出这么多处。
+const ALL_TABS_LIMIT: usize = 1_000;
 /// 输入查找词、编辑文档后多久重新查找。
 const REFRESH_DELAY: Duration = Duration::from_millis(120);
+
+/// 一个标签里的全部匹配。
+pub(super) struct TabHits {
+    pub(super) id: TabId,
+    title: String,
+    pub(super) hits: Vec<LineHit>,
+}
 
 /// 查找栏的状态。关闭后保留，下次打开时查找词和选项还在。
 pub(super) struct FindBar {
@@ -41,6 +58,10 @@ pub(super) struct FindBar {
     current: Option<usize>,
     error: Option<SharedString>,
     refresh_task: Option<Task<()>>,
+    /// 「在所有标签中查找」：结果列在查找栏下面，点一条跳到那个标签。
+    all_tabs: bool,
+    pub(super) all_hits: Vec<TabHits>,
+    all_truncated: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -120,6 +141,9 @@ impl Workbench {
             current: None,
             error: None,
             refresh_task: None,
+            all_tabs: false,
+            all_hits: Vec::new(),
+            all_truncated: false,
             _subscriptions: [on_query, on_replacement],
         }
     }
@@ -226,6 +250,86 @@ impl Workbench {
             }
         });
         self.find_decorated = Some(id);
+        self.refresh_find_all(cx);
+        cx.notify();
+    }
+
+    /// 在所有标签里找：没打开编辑器的标签从草稿或磁盘读取正文；超过大文件阈值的标签跳过。
+    fn refresh_find_all(&mut self, cx: &mut Context<Self>) {
+        let Some(find) = self.find.as_mut().filter(|find| find.open) else {
+            return;
+        };
+        find.all_hits.clear();
+        find.all_truncated = false;
+        if !find.all_tabs {
+            return;
+        }
+        let Ok(query) = SearchQuery::new(&find.query.read(cx).value(), find.options) else {
+            return;
+        };
+
+        let tabs: Vec<TabId> = self.session.tabs.iter().map(|tab| tab.id).collect();
+        let mut groups = Vec::new();
+        let mut total = 0;
+        let mut truncated = false;
+        for id in tabs {
+            if total >= ALL_TABS_LIMIT {
+                truncated = true;
+                break;
+            }
+            let text = match self.editors.get(&id) {
+                Some(editor) => editor.read(cx).text(cx),
+                None => self.load_text(id, cx),
+            };
+            if large::is_large(&text) {
+                continue;
+            }
+            let limit = ALL_TABS_PER_TAB.min(ALL_TABS_LIMIT - total);
+            let matches = query.find_all(&text, 0..text.len(), limit + 1);
+            if matches.is_empty() {
+                continue;
+            }
+            truncated |= matches.len() > limit;
+            let matches = &matches[..matches.len().min(limit)];
+            total += matches.len();
+            let Some(tab) = self.tab(id) else {
+                continue;
+            };
+            groups.push(TabHits {
+                id,
+                title: self.display_title(tab),
+                hits: line_hits(&text, matches),
+            });
+        }
+
+        if let Some(find) = self.find.as_mut() {
+            find.all_hits = groups;
+            find.all_truncated = truncated;
+        }
+    }
+
+    pub(super) fn toggle_find_all_tabs(&mut self, cx: &mut Context<Self>) {
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        find.all_tabs = !find.all_tabs;
+        self.refresh_find_all(cx);
+        cx.notify();
+    }
+
+    /// 点了「在所有标签中查找」里的一条：切到那个标签并选中匹配。
+    pub(super) fn open_find_hit(
+        &mut self,
+        id: TabId,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.activate(id, window, cx);
+        let Some(editor) = self.editors.get(&id).cloned() else {
+            return;
+        };
+        editor.update(cx, |editor, cx| editor.select_range(range, cx));
         cx.notify();
     }
 
@@ -525,6 +629,15 @@ impl Workbench {
             }))
             .child(
                 toggle(
+                    "find-all-tabs",
+                    Toggle::Icon(Lucide::Files),
+                    find.all_tabs,
+                    "find.all_tabs",
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_find_all_tabs(cx))),
+            )
+            .child(
+                toggle(
                     "find-in-selection",
                     Toggle::Icon(Lucide::SquareDashedText),
                     find.in_selection.is_some(),
@@ -605,12 +718,123 @@ impl Workbench {
             .occlude()
             .child(search_row)
             .children(replace_row)
+            .children(self.render_find_all_results(find, cx))
             .children(
                 find.error
                     .clone()
                     .map(|error| div().pl(px(26.)).text_xs().text_color(danger).child(error)),
             );
         Some(panel.into_any_element())
+    }
+}
+
+impl Workbench {
+    /// 「在所有标签中查找」的结果：按标签分组，每条是行号加该行内容。
+    fn render_find_all_results(
+        &self,
+        find: &FindBar,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !find.all_tabs || find.query.read(cx).value().is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let (muted, accent, border) = (theme.muted_foreground, theme.accent, theme.border);
+
+        let total: usize = find.all_hits.iter().map(|group| group.hits.len()).sum();
+        let summary = if total == 0 {
+            self.t("find.no_results")
+        } else if find.all_truncated {
+            t_args(
+                self.locale,
+                "find.all_truncated",
+                &[("count", total.to_string())],
+            )
+        } else {
+            t_args(
+                self.locale,
+                "find.all_summary",
+                &[
+                    ("count", total.to_string()),
+                    ("tabs", find.all_hits.len().to_string()),
+                ],
+            )
+        };
+
+        let mut rows = Vec::new();
+        for (group_index, group) in find.all_hits.iter().enumerate() {
+            rows.push(
+                div()
+                    .px_1()
+                    .pt_1()
+                    .text_xs()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(SharedString::from(format!(
+                        "{} ({})",
+                        group.title,
+                        group.hits.len()
+                    )))
+                    .into_any_element(),
+            );
+            for (hit_index, hit) in group.hits.iter().enumerate() {
+                let (id, range) = (group.id, hit.range.clone());
+                rows.push(
+                    h_flex()
+                        .id(("find-hit", group_index * ALL_TABS_PER_TAB + hit_index))
+                        .gap_2()
+                        .px_1()
+                        .py_0p5()
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(accent))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_find_hit(id, range.clone(), window, cx)
+                        }))
+                        .child(
+                            div()
+                                .w(px(40.))
+                                .flex_none()
+                                .text_xs()
+                                .text_right()
+                                .text_color(muted)
+                                .child(hit.line.to_string()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_xs()
+                                .whitespace_nowrap()
+                                .child(SharedString::from(hit.preview.clone())),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
+
+        Some(
+            v_flex()
+                .gap_1()
+                .pt_1()
+                .border_t_1()
+                .border_color(border)
+                .child(
+                    div()
+                        .px_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(SharedString::from(summary)),
+                )
+                .child(
+                    v_flex()
+                        .id("find-all-results")
+                        .max_h(px(260.))
+                        .overflow_y_scroll()
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
     }
 }
 

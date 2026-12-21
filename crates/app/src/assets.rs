@@ -25,6 +25,7 @@ gpui_kit::assets::icon_assets!(
         FileTerminal,
         FileText,
         FileType,
+        Files,
         FolderOpen,
         Info,
         Keyboard,

@@ -1032,6 +1032,84 @@ fn deleted_files_are_marked_and_keep_their_text(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |view, _| !view.missing_files.contains(&id)));
 }
 #[gpui_kit::test]
+fn find_in_all_tabs_lists_hits_from_every_tab_and_jumps_to_them(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "alpha\nneedle one\n", cx);
+    let first = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.new_draft(Some("zzz\nx\nneedle two\nNEEDLE three".into()), window, cx)
+        })
+    });
+    cx.run_until_parked();
+    let second = view.read_with(cx, |view, _| view.session.active.expect("active"));
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.open_find(false, window, cx);
+            view.toggle_find_all_tabs(cx);
+            view.set_find_text("needle", "", window, cx);
+        })
+    });
+    let groups = view.read_with(cx, |view, _| {
+        view.find
+            .as_ref()
+            .map(|find| {
+                find.all_hits
+                    .iter()
+                    .map(|group| {
+                        (
+                            group.id,
+                            group
+                                .hits
+                                .iter()
+                                .map(|hit| (hit.line, hit.preview.clone()))
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    });
+    assert_eq!(
+        groups,
+        vec![
+            (first, vec![(2, "needle one".to_string())]),
+            (
+                second,
+                vec![
+                    (3, "needle two".to_string()),
+                    (4, "NEEDLE three".to_string())
+                ]
+            ),
+        ]
+    );
+
+    // 点第一个标签里的那一条：切回去并选中匹配。
+    let range = view.read_with(cx, |view, _| {
+        view.find.as_ref().expect("find").all_hits[0].hits[0]
+            .range
+            .clone()
+    });
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.open_find_hit(first, range.clone(), window, cx)
+        })
+    });
+    assert_eq!(
+        view.read_with(cx, |view, _| view.session.active),
+        Some(first)
+    );
+    let selection = view.read_with(cx, |view, cx| {
+        view.active_editor()
+            .expect("editor")
+            .read(cx)
+            .selections(cx)[0]
+            .clone()
+    });
+    assert_eq!(selection, range);
+}
+#[gpui_kit::test]
 fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext) {
     let (_fixture, _view, cx) = open(cx);
     install_default_keys(cx);

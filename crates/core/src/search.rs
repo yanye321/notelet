@@ -211,9 +211,65 @@ fn unescape(input: &str, for_regex: bool) -> String {
     out
 }
 
+/// 一处匹配所在的行，供「在所有标签中查找」的结果列表显示。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineHit {
+    pub range: Range<usize>,
+    /// 行号，从 1 开始。
+    pub line: usize,
+    /// 匹配所在行的内容：去掉首尾空白，过长时只留匹配附近的一段。
+    pub preview: String,
+}
+
+/// 预览里匹配之前最多保留的字节数；单行很长（压缩后的 JSON）时不扫整行。
+const PREVIEW_BEFORE: usize = 60;
+/// 预览里匹配之后最多保留的字节数。
+const PREVIEW_AFTER: usize = 120;
+
+/// 给一批匹配（按位置升序）算出行号与所在行的预览。整篇文本只扫一遍换行符。
+pub fn line_hits(text: &str, matches: &[Range<usize>]) -> Vec<LineHit> {
+    let mut hits = Vec::with_capacity(matches.len());
+    let (mut line, mut counted) = (1, 0);
+    for range in matches {
+        let start = range.start.min(text.len());
+        if start > counted {
+            line += text[counted..start].matches('\n').count();
+            counted = start;
+        }
+
+        let from = floor_boundary(text, start.saturating_sub(PREVIEW_BEFORE));
+        let line_start = text[from..start]
+            .rfind('\n')
+            .map_or(from, |index| from + index + 1);
+        let to = floor_boundary(text, (start + PREVIEW_AFTER).min(text.len()));
+        let line_end = text[start..to].find('\n').map_or(to, |index| start + index);
+        let mut preview = text[line_start..line_end].trim().to_string();
+        if line_start > 0 && !text[..line_start].ends_with('\n') {
+            preview.insert(0, '…');
+        }
+        if line_end < text.len() && !text[line_end..].starts_with('\n') {
+            preview.push('…');
+        }
+        hits.push(LineHit {
+            range: range.clone(),
+            line,
+            preview,
+        });
+    }
+    hits
+}
+
+/// 不大于 `offset` 的最近字符边界。
+fn floor_boundary(text: &str, mut offset: usize) -> usize {
+    offset = offset.min(text.len());
+    while !text.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    offset
+}
 #[cfg(test)]
 mod tests {
-    use super::{SearchError, SearchMode, SearchOptions, SearchQuery, unescape};
+    use super::{SearchError, SearchMode, SearchOptions, SearchQuery, line_hits, unescape};
 
     fn options(mode: SearchMode) -> SearchOptions {
         SearchOptions {
@@ -306,5 +362,30 @@ mod tests {
         ));
         // 普通模式下的 `(` 只是一个字符。
         assert!(SearchQuery::new("(", options(SearchMode::Normal)).is_ok());
+    }
+
+    #[test]
+    fn line_hits_report_line_numbers_and_previews() {
+        let text = "alpha\n  beta foo\ngamma\nfoo end\n";
+        let query = SearchQuery::new("foo", SearchOptions::default()).expect("query");
+        let matches = query.find_all(text, 0..text.len(), 10);
+        let hits = line_hits(text, &matches);
+
+        assert_eq!(hits.len(), 2);
+        assert_eq!((hits[0].line, hits[0].preview.as_str()), (2, "beta foo"));
+        assert_eq!((hits[1].line, hits[1].preview.as_str()), (4, "foo end"));
+        assert_eq!(&text[hits[1].range.clone()], "foo");
+    }
+
+    #[test]
+    fn line_hits_trim_very_long_lines_on_char_boundaries() {
+        let text = format!("{}needle{}", "中".repeat(100), "文".repeat(200));
+        let start = text.find("needle").expect("needle");
+        let hits = line_hits(&text, &[start..start + 6]);
+
+        assert_eq!(hits[0].line, 1);
+        assert!(hits[0].preview.starts_with('…') && hits[0].preview.ends_with('…'));
+        assert!(hits[0].preview.contains("needle"));
+        assert!(hits[0].preview.len() < 300);
     }
 }
