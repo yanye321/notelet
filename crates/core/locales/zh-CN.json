@@ -18,6 +18,7 @@
     "discard_changes_message": "「{name}」未保存的修改会丢失，磁盘上的文件不变。",
     "tooltip_draft": "草稿",
     "tooltip_unsaved": "{path} · 未保存",
+    "tooltip_missing": "{path} · 文件已不存在",
     "go_to_line_title": "转到行",
     "go_to_line_placeholder": "行号，或 行:列（1 – {count}）"
   },
@@ -293,6 +294,16 @@
   "dialog": {
     "ok": "确定",
     "cancel": "取消"
+  },
+  "external": {
+    "reloaded": "文件已被其他程序修改，已重新载入：{path}",
+    "missing": "文件已不存在：{path}",
+    "changed_title": "文件已被修改",
+    "changed_message": "「{name}」在磁盘上被其他程序修改了，而这里还有未保存的修改。重新载入会丢掉这里的修改；取消则保留当前内容。",
+    "reload": "重新载入",
+    "overwrite_title": "覆盖磁盘上的修改？",
+    "overwrite_message": "「{name}」在磁盘上被其他程序修改了，保存会覆盖那些修改。",
+    "overwrite": "覆盖保存"
   },
   "error": {
     "selection_required": "请先选中文本",

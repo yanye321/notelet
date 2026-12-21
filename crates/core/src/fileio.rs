@@ -250,6 +250,24 @@ pub fn encode_text(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, WriteT
     }
 }
 
+/// 文件在磁盘上的状态（修改时间与大小），用来发现文件被别的程序改过。
+/// 不读文件内容，一次 `stat` 的开销。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskStamp {
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+}
+
+impl DiskStamp {
+    /// 读取文件当前的状态；文件不存在时错误类型为 [`io::ErrorKind::NotFound`]。
+    pub fn of(path: &Path) -> io::Result<Self> {
+        let meta = fs::metadata(path)?;
+        Ok(Self {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+        })
+    }
+}
 /// 读取用户文件，自动判断编码。
 pub fn read_text_file(path: &Path) -> Result<TextFile, ReadTextError> {
     decode_text(&fs::read(path)?)
@@ -275,8 +293,9 @@ pub fn write_text_file(
 #[cfg(test)]
 mod tests {
     use super::{
-        FileEncoding, LineEnding, ReadTextError, WriteTextError, atomic_write, decode_as,
-        decode_text, detect_encoding, encode_text, read_optional, read_text_file, write_text_file,
+        DiskStamp, FileEncoding, LineEnding, ReadTextError, WriteTextError, atomic_write,
+        decode_as, decode_text, detect_encoding, encode_text, read_optional, read_text_file,
+        write_text_file,
     };
     use std::path::Path;
 
@@ -404,6 +423,24 @@ mod tests {
             read_optional(&path).expect("read"),
             Some(b"second-and-longer".to_vec())
         );
+    }
+
+    #[test]
+    fn disk_stamp_changes_when_the_file_is_rewritten() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        assert!(matches!(
+            DiskStamp::of(&path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        ));
+
+        std::fs::write(&path, "one").expect("write");
+        let before = DiskStamp::of(&path).expect("stamp");
+        assert_eq!(before, DiskStamp::of(&path).expect("stamp"));
+
+        // 大小不同，不依赖文件系统的时间精度。
+        std::fs::write(&path, "three").expect("write");
+        assert_ne!(before, DiskStamp::of(&path).expect("stamp"));
     }
 
     #[test]

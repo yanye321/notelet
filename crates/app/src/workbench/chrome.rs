@@ -1002,7 +1002,7 @@ impl Workbench {
             return;
         };
         if !matches!(tab.kind, TabKind::File { dirty: true, .. }) {
-            self.reload_from_disk(id, Some(value), window, cx);
+            self.reload_from_disk(id, Some(value), false, window, cx);
             return;
         }
 
@@ -1018,7 +1018,7 @@ impl Workbench {
             self.t("status.encoding_reopen_title"),
             message,
             self.t("status.encoding_reopen_confirm"),
-            move |this, window, cx| this.reload_from_disk(id, Some(value), window, cx),
+            move |this, window, cx| this.reload_from_disk(id, Some(value), false, window, cx),
             window,
             cx,
         );
@@ -1183,7 +1183,9 @@ impl Workbench {
         match &tab.kind {
             TabKind::File { path, dirty, .. } => {
                 let path = path.display().to_string();
-                if *dirty {
+                if self.missing_files.contains(&tab.id) {
+                    i18n_args(self, "tab.tooltip_missing", &[("path", path)])
+                } else if *dirty {
                     i18n_args(self, "tab.tooltip_unsaved", &[("path", path)])
                 } else {
                     path

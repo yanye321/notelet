@@ -939,6 +939,98 @@ fn reopening_with_another_encoding_rereads_the_file(cx: &mut TestAppContext) {
         Some(FileEncoding::Big5)
     );
 }
+/// 打开 `name` 文件（内容 `text`），返回路径与标签 id。
+fn open_file_tab(
+    fixture: &Fixture,
+    view: &Entity<Workbench>,
+    name: &str,
+    text: &str,
+    cx: &mut VisualTestContext,
+) -> (std::path::PathBuf, notelet_core::session::TabId) {
+    std::fs::create_dir_all(fixture.data.root()).expect("dir");
+    let path = fixture.data.root().join(name);
+    std::fs::write(&path, text).expect("write");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_path(&path, window, cx)));
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    (path, id)
+}
+
+fn check_external(view: &Entity<Workbench>, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| view.update(cx, |view, cx| view.check_external_changes(window, cx)));
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn clean_file_tabs_reload_when_the_file_changes_on_disk(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, id) = open_file_tab(&fixture, &view, "a.txt", "one\n", cx);
+    check_external(&view, cx);
+    assert_eq!(active_text(&view, cx), "one\n", "没改过就不动");
+
+    std::fs::write(&path, "changed by someone else\n").expect("write");
+    check_external(&view, cx);
+    assert_eq!(active_text(&view, cx), "changed by someone else\n");
+    assert!(view.read_with(cx, |view, _| {
+        view.tab(id).is_some_and(|tab| {
+            matches!(
+                tab.kind,
+                notelet_core::session::TabKind::File { dirty: false, .. }
+            )
+        })
+    }));
+}
+
+#[gpui_kit::test]
+fn dirty_file_tabs_keep_their_text_until_the_user_decides(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, id) = open_file_tab(&fixture, &view, "a.txt", "one\n", cx);
+    type_text(&view, "mine\n", cx);
+
+    std::fs::write(&path, "theirs, longer\n").expect("write");
+    check_external(&view, cx);
+    assert_eq!(
+        active_text(&view, cx),
+        "mine\n",
+        "有未保存的修改时先问，不自己重新载入"
+    );
+
+    // 保存前发现磁盘上的文件又被改过：先问，磁盘上的内容保持原样。
+    std::fs::write(&path, "theirs again, even longer\n").expect("write");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.save_checked(id, &path, window, cx)));
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read"),
+        "theirs again, even longer\n"
+    );
+}
+
+#[gpui_kit::test]
+fn saving_without_outside_changes_just_saves(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, id) = open_file_tab(&fixture, &view, "a.txt", "one\n", cx);
+    type_text(&view, "mine\n", cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.save_checked(id, &path, window, cx)));
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "mine\n");
+
+    // 自己保存不算外部修改。
+    check_external(&view, cx);
+    assert_eq!(active_text(&view, cx), "mine\n");
+}
+
+#[gpui_kit::test]
+fn deleted_files_are_marked_and_keep_their_text(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, id) = open_file_tab(&fixture, &view, "a.txt", "one\n", cx);
+    std::fs::remove_file(&path).expect("remove");
+    check_external(&view, cx);
+    assert!(view.read_with(cx, |view, _| view.missing_files.contains(&id)));
+    assert_eq!(active_text(&view, cx), "one\n");
+
+    // 保存会重新创建文件，标记随之消失。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.save_checked(id, &path, window, cx)));
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "one\n");
+    assert!(view.read_with(cx, |view, _| !view.missing_files.contains(&id)));
+}
 #[gpui_kit::test]
 fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext) {
     let (_fixture, _view, cx) = open(cx);

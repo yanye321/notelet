@@ -7,6 +7,7 @@
 mod chrome;
 mod closing;
 mod compare;
+mod external;
 mod find;
 #[cfg(test)]
 mod flow_tests;
@@ -42,7 +43,8 @@ use gpui_kit::{
     SharedString, Styled as _, Subscription, Task, Window, actions, div, px,
 };
 use notelet_core::fileio::{
-    FileEncoding, ReadTextError, WriteTextError, read_text_file, read_text_file_as, write_text_file,
+    DiskStamp, FileEncoding, ReadTextError, WriteTextError, read_text_file, read_text_file_as,
+    write_text_file,
 };
 use notelet_core::i18n;
 use notelet_core::instance;
@@ -165,6 +167,10 @@ pub struct Workbench {
     large: HashSet<TabId>,
     /// 正文改过、还没写盘的标签。
     dirty: HashSet<TabId>,
+    /// 文件标签对应的磁盘文件上次读写后的状态，用来发现文件被别的程序改过，见 [`external`]。
+    disk_stamps: HashMap<TabId, DiskStamp>,
+    /// 打开后在磁盘上消失了的文件标签。
+    missing_files: HashSet<TabId>,
     ops: Vec<Box<dyn TextOp>>,
     status: SharedString,
     /// 防抖中的自动保存。
@@ -264,6 +270,8 @@ impl Workbench {
             editor_subscriptions: HashMap::new(),
             large: HashSet::new(),
             dirty: HashSet::new(),
+            disk_stamps: HashMap::new(),
+            missing_files: HashSet::new(),
             ops: registry(),
             status: startup.status.unwrap_or_default().into(),
             save_task: None,
@@ -299,6 +307,8 @@ impl Workbench {
                 // 「修饰键已松开」，不在这里取消就会被当成单独按了 Alt，菜单栏自己展开。
                 if !active {
                     this.alt_armed = false;
+                } else {
+                    this.check_external_changes(window, cx);
                 }
             }),
             tab_scroll: gpui_kit::ScrollHandle::new(),
@@ -506,6 +516,7 @@ impl Workbench {
         });
         self.editors.insert(id, editor);
         self.editor_subscriptions.insert(id, subscription);
+        self.record_disk_stamp(id);
         // 旧版本存的草稿没有摘要，第一次加载时补上。
         self.update_summary(id, cx);
     }
@@ -556,6 +567,8 @@ impl Workbench {
         self.editors.remove(&id);
         self.editor_subscriptions.remove(&id);
         self.large.remove(&id);
+        self.disk_stamps.remove(&id);
+        self.missing_files.remove(&id);
     }
 
     fn on_text_changed(&mut self, id: TabId, cx: &mut Context<Self>) {
@@ -753,6 +766,7 @@ impl Workbench {
         self.set_status(status, cx);
         self.schedule_save(cx);
         cx.notify();
+        self.check_external_change(id, window, cx);
     }
 
     fn activate_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1045,11 +1059,12 @@ impl Workbench {
     }
 
     /// 丢掉文件标签里未保存的修改，从磁盘重新读取；`encoding` 为 `None` 时自动判断编码。
-    /// 光标与滚动回到开头：换编码后字节偏移已经对不上。
+    /// keep_view 时尽量保留光标与滚动位置（文件被外部改过的重新载入），否则回到开头（换编码后字节偏移已经对不上）。
     pub(super) fn reload_from_disk(
         &mut self,
         id: TabId,
         encoding: Option<FileEncoding>,
+        keep_view: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1057,6 +1072,14 @@ impl Workbench {
             return;
         };
 
+        let view = keep_view
+            .then(|| {
+                self.editors.get(&id).map(|editor| {
+                    let editor = editor.read(cx);
+                    (editor.carets(cx), editor.top_line(cx))
+                })
+            })
+            .flatten();
         let read = match encoding {
             Some(encoding) => read_text_file_as(&path, encoding),
             None => read_text_file(&path),
@@ -1087,8 +1110,22 @@ impl Workbench {
                 line_ending: file.line_ending,
                 encoding: file.encoding,
             };
-            tab.carets = vec![CaretState::at(0)];
-            tab.scroll = Default::default();
+            match &view {
+                Some((carets, top_line)) => {
+                    tab.carets = carets
+                        .iter()
+                        .map(|&(anchor, offset)| CaretState {
+                            anchor: external::clamp_to_boundary(&file.text, anchor),
+                            offset: external::clamp_to_boundary(&file.text, offset),
+                        })
+                        .collect();
+                    tab.scroll.top_line = *top_line;
+                }
+                None => {
+                    tab.carets = vec![CaretState::at(0)];
+                    tab.scroll = Default::default();
+                }
+            }
             tab.touch();
         }
         self.dirty.remove(&id);
@@ -1220,7 +1257,7 @@ impl Workbench {
             .tab(id)
             .and_then(|tab| tab.file_path().map(Path::to_path_buf));
         match path {
-            Some(path) => self.save_to(id, &path, window, cx),
+            Some(path) => self.save_checked(id, &path, window, cx),
             None => self.prompt_save_as(id, window, cx),
         }
     }
@@ -1307,6 +1344,7 @@ impl Workbench {
             editor.update(cx, |editor, cx| editor.set_language(language, cx));
         }
         self.dirty.remove(&id);
+        self.record_disk_stamp(id);
         self.session.note_recent_file(path, Utc::now());
         if self.persist
             && let Err(error) = self.data.delete_draft(id)

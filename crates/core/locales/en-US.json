@@ -18,6 +18,7 @@
     "discard_changes_message": "Unsaved changes to “{name}” will be lost. The file on disk stays as it is.",
     "tooltip_draft": "Draft",
     "tooltip_unsaved": "{path} · unsaved",
+    "tooltip_missing": "{path} · file no longer exists",
     "go_to_line_title": "Go to Line",
     "go_to_line_placeholder": "Line, or line:column (1 – {count})"
   },
@@ -293,6 +294,16 @@
   "dialog": {
     "ok": "OK",
     "cancel": "Cancel"
+  },
+  "external": {
+    "reloaded": "The file was changed by another program and has been reloaded: {path}",
+    "missing": "The file no longer exists: {path}",
+    "changed_title": "File changed on disk",
+    "changed_message": "\"{name}\" was changed by another program, and it also has unsaved changes here. Reloading discards the changes made here; Cancel keeps the current content.",
+    "reload": "Reload",
+    "overwrite_title": "Overwrite changes on disk?",
+    "overwrite_message": "\"{name}\" was changed by another program. Saving overwrites those changes.",
+    "overwrite": "Overwrite"
   },
   "error": {
     "selection_required": "Select some text first",
