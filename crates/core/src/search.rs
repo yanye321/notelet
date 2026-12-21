@@ -381,7 +381,8 @@ mod tests {
     fn line_hits_trim_very_long_lines_on_char_boundaries() {
         let text = format!("{}needle{}", "中".repeat(100), "文".repeat(200));
         let start = text.find("needle").expect("needle");
-        let hits = line_hits(&text, &[start..start + 6]);
+        let found = vec![start..start + 6];
+        let hits = line_hits(&text, &found);
 
         assert_eq!(hits[0].line, 1);
         assert!(hits[0].preview.starts_with('…') && hits[0].preview.ends_with('…'));
