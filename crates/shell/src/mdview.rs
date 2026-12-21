@@ -7,7 +7,10 @@
 //!
 //! 预览按需创建：只有切到分屏或预览时才建，切回编辑即释放。
 
+use std::collections::HashMap;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -15,10 +18,12 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListOffset, ParentElement as _, Render, Styled as _, Subscription, Task, Window, div, px,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Image,
+    ImageFormat, ImageSource, IntoElement, ListOffset, ParentElement as _, Render, Styled as _,
+    Subscription, Task, Window, div, px,
 };
 use notelet_core::markdown::{HardBreaks, with_hard_breaks};
+use notelet_core::md_image::{ImageTarget, resolve_image};
 
 /// 预览发出的事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +43,10 @@ pub struct MarkdownPreview {
     blocks: Vec<usize>,
     /// 正文缩放倍数，1.0 为默认大小。标题、列表、间距都按正文字号等比，代码块字号由主题的等宽字号决定。
     scale: f32,
+    /// 当前文件所在目录，相对路径的图片按它解析。草稿为 None。
+    base_dir: Option<PathBuf>,
+    /// 解码过的 data: 图片，按地址缓存，免得每帧重新解码。
+    data_images: DataImages,
     /// 上次看到的滚动位置，用来判断是否真的滚动了。
     last_top: ListOffset,
     /// 任务框点击从渲染线程外的回调送来，在这里转成事件。
@@ -83,11 +92,23 @@ impl MarkdownPreview {
             source,
             blocks,
             scale: 1.,
+            base_dir: None,
+            data_images: DataImages::default(),
             last_top: ListOffset::default(),
             task_tx,
             _task_rx: task_rx,
             _scrolled: scrolled,
         }
+    }
+
+    /// 设置相对路径图片的基准目录（当前文件所在目录，草稿传 None）。
+    pub fn set_base_dir(&mut self, dir: Option<&Path>, cx: &mut Context<Self>) {
+        if self.base_dir.as_deref() == dir {
+            return;
+        }
+
+        self.base_dir = dir.map(Path::to_path_buf);
+        cx.notify();
     }
 
     /// 设置正文缩放倍数（1.0 为默认大小）。
@@ -181,6 +202,40 @@ fn block_starts(text: &str) -> Vec<usize> {
     if starts.is_empty() { vec![0] } else { starts }
 }
 
+/// 解码过的 `data:` 图片缓存。解码失败也记下，不重复尝试。
+type DataImages = Arc<Mutex<HashMap<String, Option<Arc<Image>>>>>;
+
+/// 把文档里的图片地址换成 gpui 能加载的来源。网络图片与解析不了的地址指向一个不存在的文件，
+/// 预览里显示为破图。
+fn image_source(url: &str, base_dir: Option<&Path>, data_images: &DataImages) -> ImageSource {
+    let broken = || ImageSource::from(PathBuf::new());
+    match resolve_image(url, base_dir) {
+        ImageTarget::Local(path) => ImageSource::from(path),
+        ImageTarget::Data { extension, bytes } => {
+            let Ok(mut cache) = data_images.lock() else {
+                return broken();
+            };
+            let image = cache.entry(url.to_string()).or_insert_with(|| {
+                let format = match extension.as_str() {
+                    "png" => ImageFormat::Png,
+                    "jpg" => ImageFormat::Jpeg,
+                    "gif" => ImageFormat::Gif,
+                    "webp" => ImageFormat::Webp,
+                    "bmp" => ImageFormat::Bmp,
+                    "svg" => ImageFormat::Svg,
+                    _ => return None,
+                };
+                Some(Arc::new(Image::from_bytes(format, bytes)))
+            });
+            match image {
+                Some(image) => ImageSource::Image(image.clone()),
+                None => broken(),
+            }
+        }
+        ImageTarget::Remote | ImageTarget::Unresolved => broken(),
+    }
+}
+
 impl Focusable for MarkdownPreview {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.state.read(cx).focus_handle().clone()
@@ -195,6 +250,8 @@ impl Render for MarkdownPreview {
         self.report_scroll(cx);
         // 容器限定高度并裁剪，预览在自己的列表里滚动，不会撑出去压住状态栏。
         let scale = self.scale;
+        let base_dir = self.base_dir.clone();
+        let data_images = self.data_images.clone();
         let body = cx.theme().font_size;
         div()
             .size_full()
@@ -208,6 +265,9 @@ impl Render for MarkdownPreview {
                     .size_full()
                     .px_6()
                     .py_4()
+                    .image_source(move |uri| {
+                        image_source(uri.as_ref(), base_dir.as_deref(), &data_images)
+                    })
                     .on_task_toggle(move |event, _, _| {
                         // 预览已释放时发送失败，忽略即可。
                         let _ = task_tx.unbounded_send((event.marker_range(), event.checked()));

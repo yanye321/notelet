@@ -104,6 +104,7 @@ impl Workbench {
             .as_ref()
             .is_some_and(|(current, _)| *current == id)
         {
+            self.apply_preview_base_dir(cx);
             return;
         }
 
@@ -122,6 +123,19 @@ impl Workbench {
         self.preview = Some((id, preview));
         self.preview_subscription = Some(subscription);
         self.apply_preview_zoom(cx);
+        self.apply_preview_base_dir(cx);
+    }
+
+    /// 把当前文件所在目录交给预览，相对路径的图片按它解析；另存为后目录会变，所以每次同步都调用。
+    fn apply_preview_base_dir(&mut self, cx: &mut Context<Self>) {
+        let Some((id, preview)) = &self.preview else {
+            return;
+        };
+        let dir = self
+            .tab(*id)
+            .and_then(|tab| tab.file_path())
+            .and_then(|path| path.parent());
+        preview.update(cx, |preview, cx| preview.set_base_dir(dir, cx));
     }
 
     /// 分屏时的编辑器与预览，以及每个顶层块在编辑器里的起始行。不在分屏时为 `None`。
