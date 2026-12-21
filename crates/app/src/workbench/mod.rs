@@ -667,6 +667,17 @@ impl Workbench {
 
     fn close(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
         let discard = self.is_blank_draft(id, cx);
+        self.remove_tab(id, discard, window, cx);
+    }
+
+    /// 关闭标签；`discard` 时不进「最近关闭」，草稿文件（文件标签是未保存修改的副本）随之删除。
+    pub(super) fn remove_tab(
+        &mut self,
+        id: TabId,
+        discard: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if discard {
             self.dirty.remove(&id);
         }
@@ -688,15 +699,23 @@ impl Workbench {
 
     /// 没起过名字、内容为空（只有空白也算）的草稿。关闭它时不进「最近关闭」，草稿文件直接删掉。
     fn is_blank_draft(&self, id: TabId, cx: &App) -> bool {
-        /// 超过这个长度不可能是被清空的草稿，不用把正文复制出来看。
-        const BLANK_SCAN_LIMIT: usize = 64 * 1024;
-
         let Some(tab) = self.tab(id) else {
             return false;
         };
         if !matches!(tab.kind, TabKind::Draft) || !tab.title.trim().is_empty() {
             return false;
         }
+        self.is_blank_text(id, cx)
+    }
+
+    /// 标签正文为空或只有空白。读不到草稿文件时按不为空处理。
+    pub(super) fn is_blank_text(&self, id: TabId, cx: &App) -> bool {
+        /// 超过这个长度不可能是空白，不用把正文复制出来看。
+        const BLANK_SCAN_LIMIT: usize = 64 * 1024;
+
+        let Some(tab) = self.tab(id) else {
+            return false;
+        };
 
         // 没加载过的标签（启动后没点开过）去读草稿文件。
         let text = match self.editors.get(&id) {
@@ -731,7 +750,7 @@ impl Workbench {
                 previous.await;
             }
             if let Err(error) = data.delete_draft(id) {
-                log::warn!("deleting blank draft {id}: {error}");
+                log::warn!("deleting draft {id}: {error}");
             }
         }));
     }

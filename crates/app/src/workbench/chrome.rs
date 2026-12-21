@@ -958,6 +958,65 @@ impl Workbench {
         }
     }
 
+    /// 关闭标签且不保存：草稿连同草稿文件删掉，文件标签丢掉未保存的修改（磁盘上的文件不动），
+    /// 都不进「最近关闭」。没有可丢的内容时直接关，否则先确认。
+    pub(super) fn close_discarding(
+        &mut self,
+        id: TabId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tab(id) else {
+            return;
+        };
+        let message_key = match tab.kind {
+            TabKind::File { dirty: false, .. } => None,
+            TabKind::File { dirty: true, .. } => Some("tab.discard_file"),
+            TabKind::Draft if self.is_blank_text(id, cx) => None,
+            TabKind::Draft => Some("tab.discard_draft"),
+        };
+        let Some(message_key) = message_key else {
+            self.remove_tab(id, true, window, cx);
+            return;
+        };
+
+        let message = i18n_args(self, message_key, &[("name", self.display_title(tab))]);
+        let title = self.t("tab.discard_title");
+        let confirm = self.t("command.close_tab_discard");
+        let cancel = self.t("dialog.cancel");
+        // 按钮的回调不在主视图的更新里，经实体更新。
+        let entity = cx.entity();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let entity = entity.clone();
+            dialog
+                .w(px(380.))
+                .title(title.clone())
+                .child(message.clone())
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("discard-cancel")
+                                .label(cancel.clone())
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(
+                            Button::new("discard-confirm")
+                                .danger()
+                                .label(confirm.clone())
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    entity.update(cx, |this, cx| {
+                                        this.remove_tab(id, true, window, cx);
+                                    });
+                                }),
+                        ),
+                )
+        });
+    }
+
     /// 标签对应的磁盘文件：文件标签是它打开的文件，草稿是 `drafts/` 下的草稿文件；草稿不落盘时为 `None`。
     /// 标签悬停提示的第二行：文件标签是完整路径（有未保存的修改时注明），草稿注明是草稿。
     /// 标签名可能是起的别名，这一行让人知道它对应哪个文件。
@@ -1245,7 +1304,8 @@ impl TabMenu {
             .separator()
             .item(item(&labels.close, Workbench::close))
             .item(item(&labels.close_others, Workbench::close_others).disabled(self.is_only))
-            .item(item(&labels.close_right, Workbench::close_to_right).disabled(self.is_last));
+            .item(item(&labels.close_right, Workbench::close_to_right).disabled(self.is_last))
+            .item(item(&labels.close_discard, Workbench::close_discarding));
         if !self.is_active {
             menu = menu
                 .separator()
@@ -1267,6 +1327,7 @@ struct TabMenuLabels {
     close: SharedString,
     close_others: SharedString,
     close_right: SharedString,
+    close_discard: SharedString,
     compare: SharedString,
     copy_path: SharedString,
     reveal: SharedString,
@@ -1280,6 +1341,7 @@ impl TabMenuLabels {
             close: t("command.close_tab"),
             close_others: t("command.close_other_tabs"),
             close_right: t("command.close_tabs_to_right"),
+            close_discard: t("command.close_tab_discard"),
             compare: t("command.compare_with_active"),
             copy_path: t("command.copy_path"),
             reveal: t("command.reveal"),

@@ -424,6 +424,46 @@ fn turning_off_draft_persistence_deletes_drafts(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn closing_without_saving_asks_first_and_leaves_nothing_behind(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+
+    let (fixture, view, cx) = open(cx);
+    type_text(&view, "throw away", cx);
+    flush(&view, cx);
+    let tab = view.read_with(cx, |view, _| view.session.tabs[0].clone());
+    assert!(fixture.data.read_draft(&tab).expect("read").is_some());
+
+    // 有内容的草稿先确认，确认前标签还在。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close_discarding(tab.id, window, cx)));
+    cx.run_until_parked();
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(view.read_with(cx, |view, _| view.tab(tab.id).is_some()));
+
+    // 确认后标签、草稿文件都没了，也不进「最近关闭」。
+    cx.update(|window, cx| {
+        window.close_dialog(cx);
+        view.update(cx, |view, cx| view.remove_tab(tab.id, true, window, cx));
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.tab(tab.id).is_none()));
+    assert!(view.read_with(cx, |view, _| view.session.recently_closed.is_empty()));
+    assert_eq!(fixture.data.read_draft(&tab).expect("read"), None);
+
+    // 空草稿（哪怕起过名字）不用确认，直接关。
+    let blank = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.rename(blank, "named".into(), cx);
+            view.new_draft(None, window, cx);
+            view.close_discarding(blank, window, cx);
+        })
+    });
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(view.read_with(cx, |view, _| view.tab(blank).is_none()));
+    assert!(view.read_with(cx, |view, _| view.session.recently_closed.is_empty()));
+}
+#[gpui_kit::test]
 fn markdown_preview_cycles_and_is_released_when_leaving_the_tab(cx: &mut TestAppContext) {
     use notelet_core::session::PreviewMode;
 
