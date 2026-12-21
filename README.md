@@ -1,15 +1,10 @@
 # Notelet
 
-**文本片段暂存区。** 存放这几天要反复查看、修改的文本：粘贴、处理、看一眼、关掉。没有工作区，没有文件树。
+**多标签的轻量文本片段暂存区，类似 Notepad 一类的记事本工具。** 存放这几天要反复查看、修改的文本：粘贴、处理、看一眼、关掉。没有工作区，没有文件树。
 
 简体中文 | [English](./README.en.md)
 
-<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" />
-<img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" />
-<img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" />
-<img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" />
-<img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" />
-<img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
+<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
 > 状态：v0.1，Windows 与 macOS 可用。
 

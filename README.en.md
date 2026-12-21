@@ -1,15 +1,10 @@
 # Notelet
 
-**A stash for text snippets.** For text you keep coming back to and tweaking over the next few days: paste, process, glance, close. No workspace, no file tree.
+**A lightweight, multi-tab stash for text snippets, in the spirit of Notepad-style editors.** For text you keep coming back to and tweaking over the next few days: paste, process, glance, close. No workspace, no file tree.
 
 [简体中文](./README.md) | English
 
-<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" />
-<img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" />
-<img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" />
-<img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" />
-<img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" />
-<img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
+<img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-priority-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
 > Status: v0.1, available for Windows and macOS.
 
