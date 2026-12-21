@@ -1406,6 +1406,12 @@ fn double_clicking_a_tab_renames_or_closes_it(cx: &mut TestAppContext) {
     use notelet_core::settings::TabDoubleClick;
 
     let (_fixture, view, cx) = open(cx);
+    // 新标签展开的动画按真实时间走，CI 机器慢时取到的标签位置和画出来的对不上。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.reduce_motion = true)
+        })
+    });
     open_tabs(&view, 2, cx);
     let double_click = |index: usize, cx: &mut VisualTestContext| {
         let position = view.read_with(cx, |view, _| {
