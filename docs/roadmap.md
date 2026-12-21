@@ -8,9 +8,9 @@
 | M1 骨架 | 标签栏、会话恢复、自动保存、实例锁、打开 / 另存为、字体与主题 | 重启后标签、光标、滚动位置完整恢复 | 完成 |
 | M2 工具箱 | 算子注册表接入右键菜单与命令面板，第一梯队全部算子，两标签 Diff | 场景 S1 / S2 / S3 可完整走通 | 完成 |
 | M3 界面打磨 | Markdown 预览；自绘标题栏（不用系统原生标题栏）、可折叠的菜单栏、工具栏、设置页、右键菜单与亮暗主题切换的交互打磨；IDE 行命令、单实例、托盘、小窗、自定义快捷键 | 场景 S4 / S5 可完整走通；主路径不需要手改 `settings.json` | 完成（Windows） |
-| M4 打包发布 | Windows 便携 zip、GitHub Actions CI、release 分包调 `opt-level`（见 [M0 验证报告](./m0-report.md)第 9 节）；之后 macOS 适配与 `.dmg`；发布 v0.1 | Windows 便携版解压即用；macOS 安装包可装可用 | 完成（v0.1.0；macOS 暂为 ad-hoc 签名） |
+| M4 打包发布 | Windows 便携 zip、GitHub Actions CI、release 分包调 `opt-level`（见 [M0 验证报告](./archive/m0-report.md)第 9 节）；之后 macOS 适配与 `.dmg`；发布 v0.1 | Windows 便携版解压即用；macOS 安装包可装可用 | 完成（v0.1.0；macOS 暂为 ad-hoc 签名） |
 
-## 2. M4 任务清单
+## 2. M4 任务清单（已完成）
 
 1. 推到 GitHub，GitHub Actions 在 Windows 与 macOS 上跑 fmt、clippy、test，两端都必须通过。
 2. release 分包调 `opt-level`，重测包体与冷启动。
@@ -59,7 +59,7 @@
    - 暂不做：导入自定义主题（以后可沿用 nomo 的「基础主题 + 覆盖」格式）。
 6. **窗口材质**（已完成，待在开着「透明效果」的 Windows 11 与 macOS 上实测）：「外观」页里选「无（默认）/ Mica / 磨砂」。用 gpui 自带的 `WindowBackgroundAppearance`（`MicaBackdrop`、`Blurred`），不引入别的库；只让标题栏、标签栏与设置页侧栏透出材质，编辑区保持不透明。要自己补的地方参照 KwikPaste 的 `kwikpaste-os/src/win/material.rs`：gpui 只在 build ≥ 22621 上开 Mica；亚克力在窗口缩放后要重设，浅色下要叠一层白；窗口失活时 Mica 变成平涂；DWM 的深浅色要跟应用主题。系统关了「透明效果」时退回不透明。macOS 用 `Blurred`（`NSVisualEffectView`）。做完复测空闲 CPU 与拖动窗口是否流畅。
 
-## 2.3 v0.4（开发中）：Markdown 增强
+## 2.3 v0.4（已发布）：Markdown 增强
 
 经 gpui-kit 预览控件的 `MarkdownPlugin` 扩展，不换渲染器。发布包预算 20 MB（v0.2 是 10.4 MB）：数学公式与 Mermaid 会引入较大的依赖，加之前先估一下体积，明显变大时再实测；小改动不必每次都测。按顺序：
 
@@ -91,24 +91,16 @@
    - 保存前也检查一次，避免覆盖别人刚写的内容。
 3. **缩进与行操作核对**（已核对）：`Tab` / `Shift+Tab`（多行缩进与反缩进）、`Ctrl+[` 反缩进由 gpui-kit 编辑器提供，复制行 / 移动行 / 删除行 / 切换注释 / 跳转行已有。与 Notepad++ 的差异记在这里，不改默认键位（键位对齐 VS Code）：`Ctrl+D` 是「选中下一个相同的词」（Notepad++ 里是复制行，对应本应用的 `Shift+Alt+Down`，可在设置里改键）；`Home` 回到行首而不是首个非空白字符（智能 Home 要在编辑器适配层自己实现，软换行下还要处理视觉行，暂不做）。
 4. **标签右键菜单补全**（已核对，无缺项）：关闭其它标签、关闭右侧标签、复制路径、在资源管理器中显示、重命名、关闭并删除草稿都已有。固定标签需求不明确，不做。5. **在已打开标签中查找**（已完成）：查找面板里加「所有标签」范围，结果列表按标签分组，点击跳转；只搜已打开的标签，不搜目录，仍然没有工作区概念。
-6. **大文件复测**（冷启动已测：首帧 233 ms，通过 < 300 ms；大文本部分 m0-bench.ps1 在 -SkipIdle 下报空引用，待查脚本，滚动手感需人工确认）：按第 3 节验证门重测 10 MB 多行与单行文本，记录到 `docs/m0-report.md`；有回归再处理。
+6. **大文件复测**（冷启动已测：首帧 233 ms，通过 < 300 ms；大文本部分 m0-bench.ps1 在 -SkipIdle 下报空引用，待查脚本，滚动手感需人工确认）：按第 3 节验证门重测 10 MB 多行与单行文本，记录到 `docs/archive/m0-report.md`；有回归再处理。
 
 暂不做，有明确需求再评估：
 
 - 迷你地图（minimap）：额外的绘制与重绘成本，与「空闲时 CPU ≈ 0、内存尽量小」冲突，且对临时编辑价值有限。
 - 实时跟踪日志（tail）：需要文件监视，与空闲零活动冲突；真要做就是显式开关、默认关闭。
 - 十六进制查看、JWT 解码、CSV 与 JSON 互转：见需求第二梯队，不在 v0.5 内。
-## 2.5 M0 任务清单（已完成）
+## 3. 性能与体验验证门
 
-1. 在根 `Cargo.toml` 加入 `gpui-kit`，用 `=` 精确钉版，`default-features = false` 并显式开启所需 feature（见[技术选型](./tech-selection.md)第 4 节），提交 `Cargo.lock`。
-2. 在 `notelet-shell` 建立编辑器适配器；在 `notelet-app` 打开窗口并接入 `notelet_core::textops::registry()`。
-3. 分别用 `gpui-pre` 与 `gpui-fast` 两个后端逐项测量验证门，记录数据，选定后端。
-4. 对比 release profile 的 `opt-level = 3` 与 `"s"`、`"z"`，选定一档。
-5. 任一项不通过，按[技术选型](./tech-selection.md)第 5 节的退路顺序处理。
-
-## 3. M0 验证门
-
-两个平台（Windows x64、macOS Apple Silicon）各测一遍，release 构建。
+最初在 M0 阶段定下的门槛，之后每次发布前对照复测（脚本见 `scripts/`）。两个平台（Windows x64、macOS Apple Silicon）各测一遍，release 构建；macOS 暂缺真机。
 
 | 项目 | 通过线 | 不通过怎么办 |
 | --- | --- | --- |

@@ -1,5 +1,7 @@
 # 技术选型
 
+> 归档文档：记录项目早期（v0.1 之前）的技术选型与实测数据，不再随版本更新。需要重新评估 GPUI 后端、升级 gpui-kit 或排查性能退化时再参考。
+
 ## 1. 候选路线
 
 | 维度 | Go + Viva | Rust + GPUI Kit |
@@ -22,7 +24,7 @@
 
 对冲方式：
 
-- 内核 `notelet-core` 不依赖任何 UI 框架，编辑器与 Markdown 预览经 `notelet-shell` 适配层隔离（见[架构设计](./architecture.md)）。
+- 内核 `notelet-core` 不依赖任何 UI 框架，编辑器与 Markdown 预览经 `notelet-shell` 适配层隔离（见[架构设计](../architecture.md)）。
 - 这层隔离只在 **Rust UI 框架之间**有效：换成另一个 Rust UI 框架时 core 不动；换成 Go 等其它语言时 core 需要重写。
 
 ## 3. GPUI 后端
@@ -64,7 +66,7 @@ gpui-kit 通过 feature 选择 GPUI 后端，应用代码的导入路径不变�
 
 ## 5. 退路
 
-M0 验证门（见[路线图](./roadmap.md)）不通过时，按下面的顺序处理，前一步解决不了再走下一步：
+M0 验证门（见[路线图](../roadmap.md)）不通过时，按下面的顺序处理，前一步解决不了再走下一步：
 
 1. **换后端**：在 `gpui-pre` 与 `gpui-fast` 之间切换，重测。
 2. **修上游**：向 gpui-kit / GPUI 提 issue；能定位的问题自己打补丁，用 `[patch]` 指向自己的分支，同时提 PR，合并后去掉补丁。
@@ -94,7 +96,7 @@ M0 验证门（见[路线图](./roadmap.md)）不通过时，按下面的顺序�
 | 文件编码 | v0.5 起用 `encoding_rs` 支持 UTF-8 / UTF-16 / GBK / Big5 / Shift_JIS / Windows-1252 | 自动判断只在 UTF-8、UTF-16 BOM 与 GBK 之间选，其余由用户手动指定；解码遇到非法序列时报错，不用替换字符糊弄；保存时表示不了的字符拒绝写入 |
 | Markdown | GPUI Kit TextView | 不引入 WebView |
 | 持久化 | `serde` + `serde_json`；原子写（写临时文件后重命名） | 见 `notelet-core::fileio` |
-| 打包 | Windows 便携 zip（安装包以后再做）；macOS `.app` 签名公证后打 `.dmg` | 见[平台支持策略](./platforms.md) |
+| 打包 | Windows 便携 zip（安装包以后再做）；macOS `.app` 签名公证后打 `.dmg` | 见[平台支持策略](../platforms.md) |
 | CI | GitHub Actions：Windows 与 macOS 上跑 fmt、clippy、test，两端都必须通过 | 工具链版本与 `rust-toolchain.toml` 一致 |
 
 ## 7. 排除的路线

@@ -364,7 +364,7 @@
   "about": {
     "version": "Version {version}",
     "data_dir": "Data folder: {path}",
-    "description": "For text you keep coming back to over the next few days: paste, process, glance, close."
+    "description": "A lightweight multi-tab notepad: as light and fast as Notepad++, with a more modern look. Drafts save themselves, so closing never loses text."
   },
   "settings": {
     "title": "Settings",

@@ -1,5 +1,7 @@
 # M0 技术验证报告（Windows）
 
+> 归档文档：记录项目早期（v0.1 之前）的技术选型与实测数据，不再随版本更新。需要重新评估 GPUI 后端、升级 gpui-kit 或排查性能退化时再参考。
+
 macOS 部分待补，统一在 Windows 之后处理。
 
 ## 1. 环境
@@ -14,7 +16,7 @@ macOS 部分待补，统一在 Windows 之后处理。
 | 依赖 | gpui-kit 1.0.0；`gpui-pre` = gpui 0.3.0，`gpui-fast` = gpui-fast 0.1.23 |
 | 构建 | release，`lto = "thin"`、`codegen-units = 1`、`strip = true`；对比时 `opt-level` 见第 4 节 |
 
-测量脚本：`scripts/m0-data.ps1` 生成样例，`scripts/m0-bench.ps1` 测量，`scripts/m0-shot.ps1` 截图，`scripts/m0-ime.ps1` 检查输入法组合时的出帧。口径见[路线图](./roadmap.md)第 3 节。
+测量脚本：`scripts/m0-data.ps1` 生成样例，`scripts/m0-bench.ps1` 测量，`scripts/m0-shot.ps1` 截图，`scripts/m0-ime.ps1` 检查输入法组合时的出帧。口径见[路线图](../roadmap.md)第 3 节。
 
 样例文件：
 

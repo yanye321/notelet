@@ -39,8 +39,9 @@ Notelet's goal fits in one sentence: **opens without waiting, closes without reg
 | --- | --- |
 | Multi-tab drafts | A tab is a draft, not a file; fully restored after restart |
 | Text toolbox | JSON formatting, JSON / YAML / TOML conversion, text diff, URL / Base64, time and timestamps, MD5 / SHA hashes, dedupe and sort... The selection is kept after each step so operations can be chained; read-only results (timestamp conversion, hashes, word count) appear in a floating panel you can select and copy from |
-| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, INI / conf, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection; find and replace with extended escapes (`\n`, `\t`, `\xHH`...) and regex, all matches highlighted, replace-all is one undo step; comment, move / copy / delete line and bracket matching with VS Code key bindings, all shortcuts customizable in Settings |
+| Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, INI / conf, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection; find and replace with extended escapes (`\n`, `\t`, `\xHH`...) and regex, all matches highlighted, replace-all is one undo step, `Ctrl+Shift+F` searches every open tab; comment, move / copy / delete line and bracket matching with VS Code key bindings, all shortcuts customizable in Settings |
 | Markdown preview | Split or toggle preview, rendered natively, no WebView; follows the editor zoom; from v0.4 also local images (relative paths resolve against the file's folder) and network images (off by default, cache cleans itself up), `$…$` math and Mermaid flowcharts / sequence diagrams |
+| Files | Detects UTF-8, UTF-16 and GBK automatically; switch the encoding or reopen with another one from the status bar; files are saved back in their original encoding; files changed by another program are reloaded or you are asked, with no timers or file watchers |
 | History | Opened files and closed drafts on one page; filter, search, multi-select to open or delete in bulk |
 | Appearance | Four color themes (each with light and dark), eight preset accent colors, window materials (Mica on Windows 11, frosted glass on macOS and Windows) |
 | Always at hand | Single instance: launching again brings the existing window forward; closing can hide it to the tray; a mini mode shrinks the window to a pinned sticky note |
@@ -62,8 +63,8 @@ crates/
   app/       # Application shell: window, tab bar, menus, command palette, settings, tray, mini mode, startup
 vendor/      # gpui Windows platform layer patched to stop idle wakeups
 assets/      # Brand sources and exported icons
-scripts/     # Validation scripts (idle wakeups, M0 baseline) and the macOS bundling script
-docs/        # Requirements, tech selection, architecture, roadmap, i18n and platform policies
+scripts/     # Validation scripts (idle wakeups, performance baseline) and the macOS bundling script
+docs/        # Requirements, architecture, roadmap, i18n and platform policies (early tech selection and measurements are in archive/)
 ```
 
 ## Development
@@ -83,7 +84,7 @@ Coding conventions live in [AGENTS.md](./AGENTS.md), the single source of truth 
 ## Documentation (Chinese)
 
 - [Requirements](./docs/requirements.md)
-- [Tech selection](./docs/tech-selection.md)
+- [Tech selection (archived)](./docs/archive/tech-selection.md)
 - [Architecture](./docs/architecture.md)
 - [Roadmap and validation gates](./docs/roadmap.md)
 - [i18n policy](./docs/i18n.md)

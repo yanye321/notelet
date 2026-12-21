@@ -58,7 +58,7 @@ crates/
 vendor/              # 打了补丁的 gpui_platform_windows（空闲时不出帧），经 [patch.crates-io] 使用；升级 gpui-kit 时要重新对比上游
 scripts/             # 验证脚本：idle-wakeups.ps1（空闲唤醒）、m0-*.ps1（M0 基线）；打包脚本：bundle-macos.sh（.app 与 .dmg）
 .github/workflows/   # GitHub Actions CI
-docs/                # 需求、选型、架构、路线图、国际化、平台策略
+docs/                # 需求、架构、路线图、国际化、平台策略；archive/ 是早期选型与 M0 实测，不再更新
 assets/
   brand/             # 品牌源文件：SVG 母版与生成脚本 build.py（规格见其中的 README.md）
   icons/             # build.py 导出的 ico / icns / png，不手改；Windows 图标由 crates/app/build.rs 编进 exe
@@ -84,7 +84,7 @@ v0.1 到 v0.4（含 v0.3.1）已发布（Windows 便携 zip；macOS dmg 由 CI �
 不做多窗口：单实例保证只有一个进程写草稿。
 ## Rust 约定
 
-- 依赖版本只写主版本号，如 `"2"`；确需收窄时最多写到 minor。例外：`gpui-kit` 必须在根 `Cargo.toml` 用 `=` 精确钉版，且 `default-features = false`；不单独依赖 gpui、gpui-base、gpui-component、gpui-fast，它们由提交进仓库的 `Cargo.lock` 锁定。升级只在专门的提交中做（一起更新版本与 `Cargo.lock`），升级后重跑性能基线，并顺带用 `gpui-fast` 测一遍；切回 `gpui-fast` 的条件见 `docs/tech-selection.md` 第 3 节。
+- 依赖版本只写主版本号，如 `"2"`；确需收窄时最多写到 minor。例外：`gpui-kit` 必须在根 `Cargo.toml` 用 `=` 精确钉版，且 `default-features = false`；不单独依赖 gpui、gpui-base、gpui-component、gpui-fast，它们由提交进仓库的 `Cargo.lock` 锁定。升级只在专门的提交中做（一起更新版本与 `Cargo.lock`），升级后重跑性能基线，并顺带用 `gpui-fast` 测一遍；切回 `gpui-fast` 的条件见 `docs/archive/tech-selection.md` 第 3 节。
 - 错误处理用 `thiserror` 定义可恢复的错误类型。渲染与事件回调里不得 `panic!`、不得 `unwrap()`；可失败的路径返回 `Result` 并记录日志。
 - 平台代码用 `#[cfg(target_os = "macos")]` / `#[cfg(target_os = "windows")]` 隔离；新增能力两端同步实现，或显式标注 TODO。
 - 非显然函数上方写 `///` 文档注释；函数体内只解释隐藏约束、反直觉行为或规避原因，不写历史残留注释。
