@@ -7,6 +7,7 @@ mod editor;
 mod languages;
 mod math;
 mod mdview;
+mod mermaid;
 
 // gpui-kit 的测试宏通过 `gpui::` 路径引用框架。
 #[cfg(test)]

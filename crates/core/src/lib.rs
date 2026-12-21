@@ -13,6 +13,7 @@ pub mod large;
 pub mod markdown;
 pub mod math;
 pub mod md_image;
+pub mod mermaid;
 pub mod search;
 pub mod session;
 pub mod settings;

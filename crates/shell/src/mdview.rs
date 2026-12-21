@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::math::{BlockMathPlugin, InlineMathPlugin};
+use crate::mermaid::MermaidPlugin;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::ActiveTheme as _;
@@ -268,6 +269,7 @@ impl Render for MarkdownPreview {
                     .py_4()
                     .plugin(InlineMathPlugin)
                     .plugin(BlockMathPlugin)
+                    .plugin(MermaidPlugin)
                     .image_source(move |uri| {
                         image_source(uri.as_ref(), base_dir.as_deref(), &data_images)
                     })
