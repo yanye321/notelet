@@ -77,6 +77,8 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# 资源管理器右键菜单写当前用户的注册表；与 gpui 用的同一版本。
+windows-registry = "0.6"
 # 构建期把图标编进 Windows exe 的资源（调用 Windows SDK 的 rc.exe）。
 embed-resource = "3"
 

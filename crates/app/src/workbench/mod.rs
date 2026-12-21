@@ -218,6 +218,8 @@ pub struct Workbench {
     mini: Option<mini::MiniState>,
     /// 编辑区缩放，只在本次运行有效。
     zoom: zoom::ZoomState,
+    /// 资源管理器右键菜单的状态，打开设置页时从注册表读一次。
+    explorer_menu: crate::explorer_menu::MenuStatus,
 }
 
 impl Workbench {
@@ -274,6 +276,7 @@ impl Workbench {
             tab_motion: motion::TabMotionState::default(),
             mini: None,
             zoom: zoom::ZoomState::new(window, cx),
+            explorer_menu: crate::explorer_menu::MenuStatus::Absent,
         };
         let status = this.status.clone();
         this.set_status(status, cx);

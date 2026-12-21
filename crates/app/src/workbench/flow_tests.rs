@@ -877,6 +877,23 @@ fn tab_tooltips_show_the_file_path_even_when_renamed(cx: &mut TestAppContext) {
     type_text(&view, "# changed\n", cx);
     assert_eq!(detail(cx), format!("{} · unsaved", path.display()));
 }
+/// 只读注册表看状态，不添加也不删除，不碰真正的右键菜单。
+#[gpui_kit::test]
+fn the_storage_page_draws_the_explorer_menu_status(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    // 页序：外观、编辑器、草稿与存储、快捷键、关于。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.test_settings_page = 2;
+            view.on_open_settings(&super::OpenSettings, window, cx);
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let status = view.read_with(cx, |view, _| view.explorer_menu.clone());
+    assert_eq!(status, crate::explorer_menu::status());
+}
 #[gpui_kit::test]
 fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
     use notelet_core::session::PreviewMode;

@@ -161,6 +161,7 @@
     "shortcut_invalid": "这些快捷键设置无效，已改用默认值：{commands}",
     "zoom": "编辑区缩放",
     "zoom_tooltip": "编辑区缩放（只在本次运行有效）",
+    "explorer_menu_failed": "修改资源管理器右键菜单失败：{error}",
     "diff_identical": "两个标签的内容相同",
     "cursor": "行 {line}，列 {column}",
     "cursors": "{count} 个光标",
@@ -173,6 +174,9 @@
     "unpin": "取消置顶",
     "exit": "退出小窗",
     "close": "关闭"
+  },
+  "explorer": {
+    "open_with": "用 Notelet 打开"
   },
   "tray": {
     "show": "显示 Notelet"
@@ -283,6 +287,14 @@
     "closed_draft_days": "关闭的草稿保留天数",
     "closed_draft_days_hint": "关闭的标签会在「最近关闭」里保留这么多天，可随时重新打开；过期后删除它的草稿文件。0 表示永久保留。打开着的标签不受影响",
     "data_dir": "数据目录",
+    "group_system": "系统集成",
+    "explorer_menu": "资源管理器右键菜单",
+    "explorer_menu_hint_off": "在文件的右键菜单里加上「用 Notelet 打开」，只对当前用户生效。Windows 11 上在「显示更多选项」里。",
+    "explorer_menu_hint_on": "已添加：右键文件可以「用 Notelet 打开」。Windows 11 上在「显示更多选项」里。",
+    "explorer_menu_hint_stale": "已添加，但指向的程序不是现在这个（{path}），程序挪过位置时会这样。重新添加后才能用。",
+    "explorer_menu_add": "添加",
+    "explorer_menu_readd": "重新添加",
+    "explorer_menu_remove": "删除",
     "ui_font": "界面字体",
     "ui_font_hint": "标签、菜单、设置页等界面文字；跟随系统时使用系统界面字体",
     "font_system": "跟随系统",

@@ -22,6 +22,7 @@ use notelet_core::settings::{CloseAction, Settings, TabDoubleClick, Theme as The
 use notelet_shell::binding_label;
 
 use super::Workbench;
+use crate::explorer_menu::{self, MenuStatus};
 use crate::keymap;
 
 /// 源代码仓库地址，取自 `Cargo.toml` 的 `repository`。
@@ -139,6 +140,7 @@ impl Workbench {
             self.note_tab_switch();
         }
         self.compare = None;
+        self.explorer_menu = explorer_menu::status();
         self.settings_open = true;
         self.settings_tab = true;
         // 设置标签排在会话标签后面。
@@ -595,6 +597,12 @@ impl Workbench {
                         .description(SharedString::from(data_root)),
                     ),
             );
+        // TODO(macOS)：Finder 的「打开方式」另做，见 `explorer_menu`。
+        let storage = if cfg!(target_os = "windows") {
+            storage.group(self.explorer_menu_group(entity.clone()))
+        } else {
+            storage
+        };
 
         let keys = self.shortcuts_page(cx);
         let about_text = self.about_text();
@@ -608,6 +616,78 @@ impl Workbench {
             );
 
         vec![appearance, editor, storage, keys, about]
+    }
+
+    /// 「系统集成」：资源管理器右键菜单的添加与删除，按注册表里的实际状态显示。
+    fn explorer_menu_group(&self, entity: WeakEntity<Self>) -> SettingGroup {
+        let t = |key: &str| SharedString::from(self.t(key));
+        let description: SharedString = match &self.explorer_menu {
+            MenuStatus::Absent => self.t("settings.explorer_menu_hint_off"),
+            MenuStatus::Installed => self.t("settings.explorer_menu_hint_on"),
+            MenuStatus::Stale(path) => notelet_core::i18n::t_args(
+                self.locale,
+                "settings.explorer_menu_hint_stale",
+                &[("path", path.clone())],
+            ),
+        }
+        .into();
+        let (add, readd, remove) = (
+            t("settings.explorer_menu_add"),
+            t("settings.explorer_menu_readd"),
+            t("settings.explorer_menu_remove"),
+        );
+        let status = self.explorer_menu.clone();
+
+        let field = SettingField::render(move |_, _, _| {
+            let button = |id: &'static str, label: &SharedString, install: bool| {
+                let entity = entity.clone();
+                Button::new(id)
+                    .small()
+                    .label(label.clone())
+                    .on_click(move |_, _, cx| {
+                        entity
+                            .update(cx, |this, cx| this.set_explorer_menu(install, cx))
+                            .ok();
+                    })
+            };
+            let mut buttons = h_flex().gap_2();
+            match &status {
+                MenuStatus::Absent => buttons = buttons.child(button("explorer-add", &add, true)),
+                MenuStatus::Installed => {
+                    buttons = buttons.child(button("explorer-remove", &remove, false));
+                }
+                MenuStatus::Stale(_) => {
+                    buttons = buttons
+                        .child(button("explorer-readd", &readd, true))
+                        .child(button("explorer-remove", &remove, false));
+                }
+            }
+            buttons
+        });
+
+        SettingGroup::new()
+            .title(t("settings.group_system"))
+            .item(SettingItem::new(t("settings.explorer_menu"), field).description(description))
+    }
+
+    /// 添加或删除资源管理器右键菜单，然后按注册表重新读状态；失败时在状态信息里提示。
+    pub(super) fn set_explorer_menu(&mut self, install: bool, cx: &mut Context<Self>) {
+        let result = if install {
+            explorer_menu::install(&self.t("explorer.open_with"))
+        } else {
+            explorer_menu::uninstall()
+        };
+        if let Err(error) = result {
+            log::warn!("updating the Explorer context menu: {error}");
+            let message = notelet_core::i18n::t_args(
+                self.locale,
+                "status.explorer_menu_failed",
+                &[("error", error)],
+            );
+            self.set_status(message, cx);
+        }
+        self.explorer_menu = explorer_menu::status();
+        cx.notify();
     }
 
     /// 快捷键页：每个命令一行，点击快捷键录制新的；改过的标「已修改」，可以单独或全部恢复默认。

@@ -11,6 +11,7 @@ extern crate gpui_kit as gpui;
 
 mod assets;
 mod bench;
+mod explorer_menu;
 mod keymap;
 mod tray;
 mod window_ops;

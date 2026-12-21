@@ -53,7 +53,7 @@ crates/
     src/instance.rs  # 单实例：本机端口 + 令牌
     src/store.rs     # 数据目录：会话、草稿、设置、实例锁
   shell/             # gpui-kit 适配层：编辑器控件、Markdown 预览、补充的语法（languages.rs，如 INI）。业务只经这里使用这两个控件
-  app/               # 应用外壳：启动流程、键位表（keymap.rs）、托盘（tray.rs）、窗口操作（window_ops.rs）
+  app/               # 应用外壳：启动流程、键位表（keymap.rs）、托盘（tray.rs）、窗口操作（window_ops.rs）、资源管理器右键菜单（explorer_menu.rs）
     src/workbench/   # 主视图：标题栏与标签、工具栏、状态信息、菜单、命令面板、设置页、对比、预览、小窗、关闭询问
 vendor/              # 打了补丁的 gpui_platform_windows（空闲时不出帧），经 [patch.crates-io] 使用；升级 gpui-kit 时要重新对比上游
 scripts/             # 验证脚本：idle-wakeups.ps1（空闲唤醒）、m0-*.ps1（M0 基线）；打包脚本：bundle-macos.sh（.app 与 .dmg）

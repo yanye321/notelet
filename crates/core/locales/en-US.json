@@ -161,6 +161,7 @@
     "shortcut_invalid": "These shortcut settings are invalid and use the defaults: {commands}",
     "zoom": "Editor Zoom",
     "zoom_tooltip": "Editor zoom (this session only)",
+    "explorer_menu_failed": "Could not update the Explorer context menu: {error}",
     "diff_identical": "The two tabs are identical",
     "cursor": "Ln {line}, Col {column}",
     "cursors": "{count} cursors",
@@ -173,6 +174,9 @@
     "unpin": "Stop Keeping on Top",
     "exit": "Exit Mini Window",
     "close": "Close"
+  },
+  "explorer": {
+    "open_with": "Open with Notelet"
   },
   "tray": {
     "show": "Show Notelet"
@@ -283,6 +287,14 @@
     "closed_draft_days": "Keep Closed Drafts (days)",
     "closed_draft_days_hint": "Closed tabs stay in Recently Closed for this many days and can be reopened any time; after that their draft files are deleted. 0 keeps them forever. Open tabs are never affected",
     "data_dir": "Data Folder",
+    "group_system": "System Integration",
+    "explorer_menu": "Explorer Context Menu",
+    "explorer_menu_hint_off": "Adds \"Open with Notelet\" to the right-click menu of files, for the current user only. On Windows 11 it is under \"Show more options\".",
+    "explorer_menu_hint_on": "Added: right-click a file to \"Open with Notelet\". On Windows 11 it is under \"Show more options\".",
+    "explorer_menu_hint_stale": "Added, but it points to another copy of the program ({path}), which happens after the program folder moves. Add it again to use it.",
+    "explorer_menu_add": "Add",
+    "explorer_menu_readd": "Add Again",
+    "explorer_menu_remove": "Remove",
     "ui_font": "Interface Font",
     "ui_font_hint": "Text in tabs, menus and settings; System uses the system UI font",
     "font_system": "System",
