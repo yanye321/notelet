@@ -5,6 +5,7 @@
 
 mod editor;
 mod languages;
+mod math;
 mod mdview;
 
 // gpui-kit 的测试宏通过 `gpui::` 路径引用框架。

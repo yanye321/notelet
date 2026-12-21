@@ -11,6 +11,7 @@ pub mod instance;
 pub mod language;
 pub mod large;
 pub mod markdown;
+pub mod math;
 pub mod md_image;
 pub mod search;
 pub mod session;

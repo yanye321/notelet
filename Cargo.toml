@@ -21,6 +21,7 @@ notelet-shell = { path = "crates/shell", default-features = false }
 dirs = "6"
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 base64 = "0.22"
+latex-rust = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 getrandom = "0.4"
 futures = "0.3"

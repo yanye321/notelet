@@ -32,7 +32,7 @@ New-Item -ItemType Directory -Path $staging -Force | Out-Null
 Copy-Item $exe (Join-Path $staging 'Notelet.exe')
 # 空文件即可：程序只看它在不在。
 New-Item -ItemType File -Path (Join-Path $staging 'portable') | Out-Null
-Copy-Item LICENSE, README.md, README.en.md, CHANGELOG.md $staging
+Copy-Item LICENSE, THIRD-PARTY-NOTICES.md, README.md, README.en.md, CHANGELOG.md $staging
 
 # zip 里带一层同名目录，解压后不会把文件散在当前目录。
 Compress-Archive -Path $staging -DestinationPath $zip -CompressionLevel Optimal
