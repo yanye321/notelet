@@ -579,42 +579,19 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .child(Input::new(&find.query).small()),
-            )
-            .child(
-                div()
-                    .min_w(px(56.))
-                    .text_xs()
-                    .text_color(muted)
-                    .child(count),
-            )
-            .child(
-                Button::new("find-prev")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(Lucide::ChevronUp))
-                    .tooltip(t("find.previous"))
-                    .disabled(find.matches.is_empty())
-                    .on_click(cx.listener(|this, _, window, cx| this.find_step(false, window, cx))),
-            )
-            .child(
-                Button::new("find-next")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(Lucide::ChevronDown))
-                    .tooltip(t("find.next"))
-                    .disabled(find.matches.is_empty())
-                    .on_click(cx.listener(|this, _, window, cx| this.find_step(true, window, cx))),
-            )
-            .child(
-                Button::new("find-close")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(IconName::Close))
-                    .tooltip(t("find.close"))
-                    .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
             );
 
-        // 选项另起一行，和输入框左对齐，避免一行里挤太多小按钮。
+        // 替换输入框与查找输入框同宽：两行都只放输入框，其余按钮放在下面。
+        let replace_row = find.replace_mode.then(|| {
+            h_flex().gap_1().items_center().pl(px(26.)).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&find.replacement).small()),
+            )
+        });
+
+        // 选项一行，右端是关闭按钮。
         let options_row = h_flex()
             .gap_1()
             .items_center()
@@ -688,36 +665,70 @@ impl Workbench {
                     "find.in_selection",
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_in_selection(cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                Button::new("find-close")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(IconName::Close))
+                    .tooltip(t("find.close"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
             );
 
-        let replace_row = find.replace_mode.then(|| {
-            h_flex()
-                .gap_1()
-                .items_center()
-                .pl(px(26.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(&find.replacement).small()),
-                )
-                .child(
-                    Button::new("find-replace-one")
-                        .xsmall()
-                        .label(t("find.replace_one"))
-                        .disabled(find.matches.is_empty())
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.replace_current(window, cx)),
-                        ),
-                )
-                .child(
-                    Button::new("find-replace-all")
-                        .xsmall()
-                        .label(t("find.replace_all"))
-                        .disabled(find.matches.is_empty())
-                        .on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))),
-                )
-        });
+        // 最后一行：匹配计数与上一个 / 下一个，替换模式下再加替换按钮。
+        let action_row = h_flex()
+            .gap_1()
+            .items_center()
+            .pl(px(26.))
+            .child(
+                div()
+                    .min_w(px(56.))
+                    .text_xs()
+                    .text_color(muted)
+                    .child(count),
+            )
+            .child(
+                Button::new("find-prev")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(Lucide::ChevronUp))
+                    .tooltip(t("find.previous"))
+                    .disabled(find.matches.is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| this.find_step(false, window, cx))),
+            )
+            .child(
+                Button::new("find-next")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(Lucide::ChevronDown))
+                    .tooltip(t("find.next"))
+                    .disabled(find.matches.is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| this.find_step(true, window, cx))),
+            )
+            .child(div().flex_1())
+            .children(find.replace_mode.then(|| {
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("find-replace-one")
+                            .xsmall()
+                            .label(t("find.replace_one"))
+                            .disabled(find.matches.is_empty())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.replace_current(window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("find-replace-all")
+                            .xsmall()
+                            .label(t("find.replace_all"))
+                            .disabled(find.matches.is_empty())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.replace_all(window, cx)),
+                            ),
+                    )
+            }));
 
         let panel = v_flex()
             .id("find-bar")
@@ -735,8 +746,9 @@ impl Workbench {
             .shadow_lg()
             .occlude()
             .child(search_row)
-            .child(options_row)
             .children(replace_row)
+            .child(options_row)
+            .child(action_row)
             .children(self.render_find_all_results(find, cx))
             .children(
                 find.error
