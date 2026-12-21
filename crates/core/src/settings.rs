@@ -15,6 +15,53 @@ pub enum Theme {
     Dark,
 }
 
+/// 配色：底板、纸面、边框与默认强调色，各有亮暗两版。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorTheme {
+    /// 取自图标的蓝。
+    #[default]
+    Blue,
+    Teal,
+    /// 暖色纸面。
+    Paper,
+    Graphite,
+}
+
+impl ColorTheme {
+    pub const ALL: [Self; 4] = [Self::Blue, Self::Teal, Self::Paper, Self::Graphite];
+}
+
+/// 强调色：跟随配色，或从预设里选一个。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentColor {
+    #[default]
+    Theme,
+    Blue,
+    Teal,
+    Green,
+    Amber,
+    Red,
+    Rose,
+    Purple,
+    Slate,
+}
+
+impl AccentColor {
+    pub const ALL: [Self; 9] = [
+        Self::Theme,
+        Self::Blue,
+        Self::Teal,
+        Self::Green,
+        Self::Amber,
+        Self::Red,
+        Self::Rose,
+        Self::Purple,
+        Self::Slate,
+    ];
+}
+
 /// 关闭窗口时的动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,6 +90,10 @@ pub struct Settings {
     /// 界面语言：`zh-CN` 或 `en-US`；为空表示跟随系统，由 [`crate::i18n::resolve`] 决定实际语言。
     pub locale: String,
     pub theme: Theme,
+    /// 配色，见 [`ColorTheme`]。
+    pub color_theme: ColorTheme,
+    /// 强调色，默认跟随配色。
+    pub accent: AccentColor,
     /// 界面字体；留空跟随系统（以后有主题时跟随主题）。
     pub ui_font_family: String,
     /// 编辑器的等宽字体；留空使用系统默认。字段名沿用早期的 `font_family`。
@@ -85,6 +136,8 @@ impl Default for Settings {
         Self {
             locale: String::new(),
             theme: Theme::System,
+            color_theme: ColorTheme::Blue,
+            accent: AccentColor::Theme,
             ui_font_family: String::new(),
             font_family: String::new(),
             font_size: 14.0,

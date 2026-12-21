@@ -217,6 +217,23 @@
     "message_macos": "关闭窗口后，要退出 Notelet 还是保留在程序坞？草稿都已保存。",
     "tray_macos": "保留在程序坞"
   },
+  "color_theme": {
+    "blue": "默认蓝",
+    "teal": "青绿",
+    "paper": "暖纸",
+    "graphite": "石墨灰"
+  },
+  "accent": {
+    "theme": "跟随配色",
+    "blue": "蓝",
+    "teal": "青",
+    "green": "绿",
+    "amber": "琥珀",
+    "red": "红",
+    "rose": "玫红",
+    "purple": "紫",
+    "slate": "石板灰"
+  },
   "history": {
     "title": "历史",
     "search_placeholder": "搜索标题或路径",
@@ -356,6 +373,9 @@
     "reduce_motion": "减少动效",
     "reduce_motion_hint": "关闭标签切换、悬停与新建时的过渡动画",
     "wheel_zoom": "滚轮缩放",
+    "group_colors": "颜色",
+    "color_theme": "配色",
+    "accent": "强调色",
     "group_insert_time": "插入时间",
     "time_format": "插入当前时间的格式",
     "time_format_iso": "ISO 8601",

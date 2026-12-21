@@ -228,8 +228,33 @@ fn the_accent_is_blue_in_both_modes_and_reaches_component_tokens(cx: &mut TestAp
             assert_eq!(theme.tokens.primary.background, primary.into());
             assert_eq!(theme.tokens.button_primary.background, primary.into());
             assert_eq!(theme.tokens.slider_bar.background, primary.into());
+            // 编辑区底色和纸面一致，不用高亮主题里更深的底色。
+            assert_eq!(
+                theme.highlight_theme.style.editor_background,
+                Some(theme.background)
+            );
         });
     }
+
+    // 换配色与强调色：暖纸的纸面，紫色的强调色。
+    let settings = Settings {
+        theme: ThemeSetting::Light,
+        color_theme: notelet_core::settings::ColorTheme::Paper,
+        accent: notelet_core::settings::AccentColor::Purple,
+        ..Settings::default()
+    };
+    cx.update(|window, cx| super::apply_settings(&settings, Some(window), cx));
+    cx.update(|_, cx| {
+        let theme = Theme::global(cx);
+        let surface: gpui_kit::Hsla = gpui_kit::rgb(0xfbf8f2).into();
+        assert_eq!(theme.background, surface);
+        assert!(
+            (250. / 360.0..265. / 360.0).contains(&theme.primary.h),
+            "{:?}",
+            theme.primary
+        );
+        assert_eq!(theme.tokens.button_primary.background, theme.primary.into());
+    });
 }
 #[gpui_kit::test]
 fn closed_tabs_can_be_reopened_with_their_text(cx: &mut TestAppContext) {
@@ -963,7 +988,7 @@ fn the_shortcuts_page_draws_every_command(cx: &mut TestAppContext) {
     });
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
-            view.test_settings_page = super::settings_page::PAGE_SHORTCUTS;
+            view.settings_start_page = super::settings_page::PAGE_SHORTCUTS;
             view.on_open_settings(&super::OpenSettings, window, cx);
             view.toggle_shortcut_recording("new_tab", window, cx);
         })
@@ -1175,7 +1200,7 @@ fn the_general_page_draws_the_explorer_menu_status(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
-            view.test_settings_page = super::settings_page::PAGE_GENERAL;
+            view.settings_start_page = super::settings_page::PAGE_GENERAL;
             view.on_open_settings(&super::OpenSettings, window, cx);
         })
     });

@@ -18,7 +18,9 @@ use gpui_kit::{
     Keystroke, Modifiers, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, px,
 };
-use notelet_core::settings::{CloseAction, Settings, TabDoubleClick, Theme as ThemeSetting};
+use notelet_core::settings::{
+    AccentColor, CloseAction, ColorTheme, Settings, TabDoubleClick, Theme as ThemeSetting,
+};
 use notelet_core::textops::{
     OpEnv as _, SystemEnv, TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time,
 };
@@ -27,6 +29,29 @@ use notelet_shell::binding_label;
 use super::Workbench;
 use crate::explorer_menu::{self, MenuStatus};
 use crate::keymap;
+
+fn color_theme_key(theme: ColorTheme) -> &'static str {
+    match theme {
+        ColorTheme::Blue => "color_theme.blue",
+        ColorTheme::Teal => "color_theme.teal",
+        ColorTheme::Paper => "color_theme.paper",
+        ColorTheme::Graphite => "color_theme.graphite",
+    }
+}
+
+fn accent_key(accent: AccentColor) -> &'static str {
+    match accent {
+        AccentColor::Theme => "accent.theme",
+        AccentColor::Blue => "accent.blue",
+        AccentColor::Teal => "accent.teal",
+        AccentColor::Green => "accent.green",
+        AccentColor::Amber => "accent.amber",
+        AccentColor::Red => "accent.red",
+        AccentColor::Rose => "accent.rose",
+        AccentColor::Purple => "accent.purple",
+        AccentColor::Slate => "accent.slate",
+    }
+}
 
 /// 源代码仓库地址，取自 `Cargo.toml` 的 `repository`。
 const REPOSITORY_URL: &str = env!("CARGO_PKG_REPOSITORY");
@@ -237,9 +262,8 @@ impl Workbench {
             .searchable(false)
             .sidebar_width(px(200.))
             .pages(pages);
-        #[cfg(test)]
         let view = view.default_selected_index(gpui_kit::component::setting::SelectIndex {
-            page_ix: self.test_settings_page,
+            page_ix: self.settings_start_page,
             group_ix: None,
         });
         v_flex()
@@ -469,6 +493,7 @@ impl Workbench {
                         },
                     )),
             )
+            .group(self.color_group(entity.clone(), cx))
             .group(
                 SettingGroup::new()
                     .title(t("settings.group_layout"))
@@ -636,6 +661,138 @@ impl Workbench {
     }
 
     /// 「系统集成」：资源管理器右键菜单的添加与删除，按注册表里的实际状态显示。
+    /// 配色与强调色：色卡与色块，点一下立即生效。
+    fn color_group(&self, entity: WeakEntity<Self>, cx: &App) -> SettingGroup {
+        let t = |key: &str| SharedString::from(self.t(key));
+        let dark = cx.theme().mode.is_dark();
+        let pick = |pair: (u32, u32)| -> gpui_kit::Hsla {
+            gpui_kit::rgb(if dark { pair.1 } else { pair.0 }).into()
+        };
+        let current_theme = self.settings.color_theme;
+        let current_accent = self.settings.accent;
+        let ring = cx.theme().primary;
+        let border = cx.theme().border;
+
+        let themes: Vec<(
+            ColorTheme,
+            SharedString,
+            gpui_kit::Hsla,
+            gpui_kit::Hsla,
+            gpui_kit::Hsla,
+        )> = ColorTheme::ALL
+            .iter()
+            .map(|&theme| {
+                let (chrome, surface) = super::style::preview_colors(theme, dark);
+                let accent = pick(super::style::accent_pair(AccentColor::Theme, theme));
+                (theme, t(color_theme_key(theme)), chrome, surface, accent)
+            })
+            .collect();
+        let theme_entity = entity.clone();
+        let theme_field = SettingField::render(move |_, _, _| {
+            h_flex().gap_3().children(themes.iter().enumerate().map(
+                |(index, (theme, label, chrome, surface, accent))| {
+                    let theme = *theme;
+                    let selected = theme == current_theme;
+                    let entity = theme_entity.clone();
+                    v_flex()
+                        .id(("color-theme", index))
+                        .gap_1()
+                        .items_center()
+                        .cursor_pointer()
+                        .child(
+                            v_flex()
+                                .w(px(64.))
+                                .h(px(42.))
+                                .rounded_md()
+                                .overflow_hidden()
+                                .border_2()
+                                .border_color(if selected { ring } else { border })
+                                .child(div().h(px(12.)).bg(*chrome))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .bg(*surface)
+                                        .flex()
+                                        .justify_end()
+                                        .items_end()
+                                        .p_1()
+                                        .child(div().size(px(10.)).rounded_full().bg(*accent)),
+                                ),
+                        )
+                        .child(div().text_xs().child(label.clone()))
+                        .on_click(move |_, window, cx| {
+                            entity
+                                .update(cx, |this, cx| {
+                                    this.change_settings(window, cx, |s| s.color_theme = theme)
+                                })
+                                .ok();
+                        })
+                },
+            ))
+        });
+
+        let accents: Vec<(AccentColor, SharedString, gpui_kit::Hsla)> = AccentColor::ALL
+            .iter()
+            .map(|&accent| {
+                let color = pick(super::style::accent_pair(accent, current_theme));
+                (accent, t(accent_key(accent)), color)
+            })
+            .collect();
+        let accent_field = SettingField::render(move |_, _, _| {
+            h_flex().gap_2().children(accents.iter().enumerate().map(
+                |(index, (accent, label, color))| {
+                    let accent = *accent;
+                    let selected = accent == current_accent;
+                    let entity = entity.clone();
+                    let label = label.clone();
+                    div()
+                        .id(("accent", index))
+                        .size(px(24.))
+                        .rounded_full()
+                        .p(px(2.))
+                        .border_2()
+                        .border_color(if selected {
+                            *color
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .cursor_pointer()
+                        .child(
+                            div()
+                                .size_full()
+                                .rounded_full()
+                                .bg(*color)
+                                // 「跟随配色」画成空心，和具体的颜色区分开。
+                                .when(accent == AccentColor::Theme, |dot| {
+                                    dot.bg(gpui_kit::transparent_black())
+                                        .border_2()
+                                        .border_color(*color)
+                                }),
+                        )
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(label.clone())
+                                .build(window, cx)
+                        })
+                        .on_click(move |_, window, cx| {
+                            entity
+                                .update(cx, |this, cx| {
+                                    this.change_settings(window, cx, |s| s.accent = accent)
+                                })
+                                .ok();
+                        })
+                },
+            ))
+        });
+
+        SettingGroup::new()
+            .title(t("settings.group_colors"))
+            .item(SettingItem::new(t("settings.color_theme"), theme_field))
+            .item(
+                SettingItem::new(t("settings.accent"), accent_field)
+                    .description(t(accent_key(current_accent))),
+            )
+    }
+
     /// 「插入当前时间」的格式：两种预设或自定义的 strftime 格式串，说明里给出现在插入的样子。
     fn time_format_group(&self, entity: WeakEntity<Self>, handle: AnyWindowHandle) -> SettingGroup {
         let t = |key: &str| SharedString::from(self.t(key));

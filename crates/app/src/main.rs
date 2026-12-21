@@ -167,7 +167,7 @@ fn run_already_running(locale: &'static str) {
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             gpui_kit::component::Theme::sync_system_appearance(None, cx);
-            workbench::apply_palette(cx);
+            workbench::apply_palette(Default::default(), Default::default(), cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
 
             let bounds = Bounds::centered(None, Size::new(px(360.), px(140.)), cx);
@@ -336,6 +336,7 @@ fn main() {
             .detach();
 
             if bench.open_settings {
+                view.update(cx, |view, _| view.settings_start_page = bench.settings_page);
                 window.dispatch_action(Box::new(OpenSettings), cx);
             }
             if bench.open_history {

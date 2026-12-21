@@ -182,9 +182,8 @@ pub struct Workbench {
     alt_ignored_until: Option<std::time::Instant>,
     /// 正在显示设置页；显示时代替编辑器。
     settings_open: bool,
-    /// 测试里打开设置页时先显示第几页。
-    #[cfg(test)]
-    test_settings_page: usize,
+    /// 打开设置页时先显示第几页；测试与截图脚本（`NOTELET_BENCH_VIEW=settings:N`）用。
+    pub(crate) settings_start_page: usize,
     /// 设置页正在录制这个命令的新快捷键。
     shortcut_recording: Option<&'static str>,
     /// 录制时拦截按键，在快捷键生效之前拿到它；不录制时不存在。
@@ -270,8 +269,7 @@ impl Workbench {
             alt_ignored_until: None,
             settings_open: false,
             settings_tab: false,
-            #[cfg(test)]
-            test_settings_page: 0,
+            settings_start_page: 0,
             shortcut_recording: None,
             shortcut_recorder: None,
             settings_focus: cx.focus_handle(),
@@ -1422,6 +1420,8 @@ impl Workbench {
     ) {
         let settings = &self.settings;
         if settings.theme != before.theme
+            || settings.color_theme != before.color_theme
+            || settings.accent != before.accent
             || settings.ui_font_family != before.ui_font_family
             || settings.font_family != before.font_family
             || settings.font_size != before.font_size
@@ -1750,7 +1750,7 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
         ThemeSetting::Light => Theme::change(ThemeMode::Light, window, cx),
         ThemeSetting::Dark => Theme::change(ThemeMode::Dark, window, cx),
     }
-    style::apply_palette(cx);
+    style::apply_palette(settings.color_theme, settings.accent, cx);
 
     let ui_family = settings.ui_font_family.trim().to_string();
     let mono_family = settings.font_family.trim().to_string();

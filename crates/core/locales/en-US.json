@@ -217,6 +217,23 @@
     "message_macos": "Quit Notelet or keep it in the Dock? Your drafts are saved either way.",
     "tray_macos": "Keep in Dock"
   },
+  "color_theme": {
+    "blue": "Default Blue",
+    "teal": "Teal",
+    "paper": "Warm Paper",
+    "graphite": "Graphite"
+  },
+  "accent": {
+    "theme": "Follow color theme",
+    "blue": "Blue",
+    "teal": "Teal",
+    "green": "Green",
+    "amber": "Amber",
+    "red": "Red",
+    "rose": "Rose",
+    "purple": "Purple",
+    "slate": "Slate"
+  },
   "history": {
     "title": "History",
     "search_placeholder": "Search titles or paths",
@@ -356,6 +373,9 @@
     "reduce_motion": "Reduce Motion",
     "reduce_motion_hint": "Turns off the transitions when switching, hovering or opening tabs",
     "wheel_zoom": "Zoom with Mouse Wheel",
+    "group_colors": "Colors",
+    "color_theme": "Color Theme",
+    "accent": "Accent Color",
     "group_insert_time": "Insert Time",
     "time_format": "Format for Insert Current Time",
     "time_format_iso": "ISO 8601",
