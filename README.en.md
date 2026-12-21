@@ -1,6 +1,6 @@
 # Notelet
 
-**A snippet stash for developers and operators.** A place for text you look at and tweak every day: paste, process, glance, close. No workspace, no file tree.
+**A stash for text snippets.** For text you keep coming back to and tweaking over the next few days: paste, process, glance, close. No workspace, no file tree.
 
 [简体中文](./README.md) | English
 

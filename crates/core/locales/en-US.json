@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Notelet",
-    "tagline": "A snippet stash for developers and operators"
+    "tagline": "A stash for text snippets"
   },
   "tab": {
     "untitled": "Untitled",
