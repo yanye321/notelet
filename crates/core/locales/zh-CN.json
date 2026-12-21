@@ -11,6 +11,9 @@
     "untitled_n": "未命名 {n}",
     "rename_title": "重命名标签",
     "rename_placeholder": "留空恢复默认名称",
+    "rename_file_hint": "只改标签名，不改文件名；留空恢复为文件名",
+    "tooltip_draft": "草稿",
+    "tooltip_unsaved": "{path} · 未保存",
     "go_to_line_title": "转到行",
     "go_to_line_placeholder": "行号，或 行:列（1 – {count}）"
   },

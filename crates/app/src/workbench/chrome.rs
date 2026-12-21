@@ -191,6 +191,7 @@ impl Workbench {
                 let active = active_index == Some(index);
                 let dirty = matches!(tab.kind, TabKind::File { dirty: true, .. });
                 let title: SharedString = self.display_title(tab).into();
+                let detail: SharedString = self.tab_tooltip_detail(tab).into();
                 // 大文件模式不高亮，按纯文本显示图标，和状态信息里的语言一致。
                 let language = if self.large.contains(&id) {
                     "plain"
@@ -331,7 +332,22 @@ impl Workbench {
                             .child(title.clone()),
                     )
                     .child(close_slot)
-                    .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+                    .tooltip(move |window, cx| {
+                        let (title, detail) = (title.clone(), detail.clone());
+                        Tooltip::element(move |_, cx| {
+                            gpui_kit::component::v_flex()
+                                .max_w(px(480.))
+                                .gap_0p5()
+                                .child(title.clone())
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(detail.clone()),
+                                )
+                        })
+                        .build(window, cx)
+                    })
                     .on_click(move |event, window, cx| {
                         click_entity.update(cx, |this, cx| {
                             if event.click_count() == 2 {
@@ -943,6 +959,22 @@ impl Workbench {
     }
 
     /// 标签对应的磁盘文件：文件标签是它打开的文件，草稿是 `drafts/` 下的草稿文件；草稿不落盘时为 `None`。
+    /// 标签悬停提示的第二行：文件标签是完整路径（有未保存的修改时注明），草稿注明是草稿。
+    /// 标签名可能是起的别名，这一行让人知道它对应哪个文件。
+    pub(super) fn tab_tooltip_detail(&self, tab: &Tab) -> String {
+        match &tab.kind {
+            TabKind::File { path, dirty, .. } => {
+                let path = path.display().to_string();
+                if *dirty {
+                    i18n_args(self, "tab.tooltip_unsaved", &[("path", path)])
+                } else {
+                    path
+                }
+            }
+            TabKind::Draft => self.t("tab.tooltip_draft"),
+        }
+    }
+
     pub(super) fn tab_path(&self, tab: &Tab) -> Option<std::path::PathBuf> {
         if let Some(path) = tab.file_path() {
             return Some(path.to_path_buf());
@@ -978,6 +1010,11 @@ impl Workbench {
             return;
         };
         let current = self.display_title(tab);
+        // 文件标签的名字只是别名，说清楚不会改文件名。
+        let hint = tab
+            .file_path()
+            .is_some()
+            .then(|| SharedString::from(self.t("tab.rename_file_hint")));
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(self.t("tab.rename_placeholder"))
@@ -1012,13 +1049,18 @@ impl Workbench {
         let ok = self.t("dialog.ok");
         let cancel = self.t("dialog.cancel");
         let dialog_input = input.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let ok_input = dialog_input.clone();
             let submit = submit.clone();
+            let muted = cx.theme().muted_foreground;
             dialog
                 .w(px(360.))
                 .title(title.clone())
                 .child(Input::new(&dialog_input))
+                .children(
+                    hint.clone()
+                        .map(|hint| div().pt_2().text_xs().text_color(muted).child(hint)),
+                )
                 .footer(
                     h_flex()
                         .w_full()

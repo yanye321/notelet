@@ -11,6 +11,9 @@
     "untitled_n": "Untitled {n}",
     "rename_title": "Rename Tab",
     "rename_placeholder": "Leave empty to restore the default name",
+    "rename_file_hint": "Renames the tab only, not the file; leave empty to use the file name",
+    "tooltip_draft": "Draft",
+    "tooltip_unsaved": "{path} · unsaved",
     "go_to_line_title": "Go to Line",
     "go_to_line_placeholder": "Line, or line:column (1 – {count})"
   },

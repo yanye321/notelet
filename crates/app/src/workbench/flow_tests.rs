@@ -853,6 +853,31 @@ fn config_files_open_with_ini_highlighting(cx: &mut TestAppContext) {
     });
 }
 #[gpui_kit::test]
+fn tab_tooltips_show_the_file_path_even_when_renamed(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let detail = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.tab_tooltip_detail(view.session.active_tab().expect("tab"))
+        })
+    };
+    assert_eq!(detail(cx), "Draft");
+
+    let path = fixture.data.root().with_file_name("readme.md");
+    std::fs::write(&path, "# hi\n").expect("write");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_path(&path, window, cx)));
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|_, cx| view.update(cx, |view, cx| view.rename(id, "aaa".into(), cx)));
+
+    view.read_with(cx, |view, _| {
+        let tab = view.session.active_tab().expect("tab");
+        assert_eq!(view.display_title(tab), "aaa");
+    });
+    assert_eq!(detail(cx), path.display().to_string());
+
+    type_text(&view, "# changed\n", cx);
+    assert_eq!(detail(cx), format!("{} · unsaved", path.display()));
+}
+#[gpui_kit::test]
 fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
     use notelet_core::session::PreviewMode;
 
