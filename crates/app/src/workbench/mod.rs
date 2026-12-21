@@ -92,6 +92,7 @@ actions!(
         CyclePreview,
         ChangeLanguage,
         GoToLine,
+        FindInAllTabs,
         ToggleMini,
         ToggleMiniPin,
         ZoomIn,
@@ -1824,6 +1825,9 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_change_language))
             .on_action(cx.listener(Self::on_set_language))
             .on_action(cx.listener(Self::on_go_to_line))
+            .on_action(cx.listener(|this, _: &FindInAllTabs, window, cx| {
+                this.open_find_all_tabs(window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &Search, window, cx| this.open_find(false, window, cx)),
             )

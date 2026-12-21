@@ -16,9 +16,9 @@ use notelet_shell::actions::{
 use notelet_shell::binding_label;
 
 use crate::workbench::{
-    CloseTab, CommandPalette, CyclePreview, GoToLine, NewTab, NextTab, OpenFile, OpenHistory,
-    OpenSettings, PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, ToggleMini, ZoomIn, ZoomOut,
-    ZoomReset,
+    CloseTab, CommandPalette, CyclePreview, FindInAllTabs, GoToLine, NewTab, NextTab, OpenFile,
+    OpenHistory, OpenSettings, PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, ToggleMini,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
@@ -190,6 +190,14 @@ pub static COMMANDS: &[Command] = &[
         GoToLine,
         None,
         Some(&["ctrl-g"])
+    ),
+    // 与 VS Code 的「在文件中查找」同键；这里搜的是所有已打开的标签。
+    command!(
+        "find_in_all_tabs",
+        "command.find_in_all_tabs",
+        FindInAllTabs,
+        None,
+        Some(&[primary!("shift-f")])
     ),
     command!(
         "toggle_comment",

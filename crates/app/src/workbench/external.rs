@@ -9,6 +9,8 @@
 
 use std::path::Path;
 
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use notelet_core::fileio::DiskStamp;
 use notelet_core::i18n::t_args;
@@ -77,9 +79,9 @@ impl Workbench {
         let current = match DiskStamp::of(&path) {
             Ok(current) => current,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if self.missing_files.insert(id) && is_active {
-                    let message = self.t_path("external.missing", &path);
-                    self.set_status(message, cx);
+                if self.missing_files.insert(id) {
+                    let message = self.external_message("external.missing", id, &path);
+                    window.push_notification(Notification::warning(message), cx);
                 }
                 cx.notify();
                 return;
@@ -100,10 +102,8 @@ impl Workbench {
         if !dirty {
             self.disk_stamps.insert(id, current);
             self.reload_from_disk(id, None, true, window, cx);
-            if is_active {
-                let message = self.t_path("external.reloaded", &path);
-                self.set_status(message, cx);
-            }
+            let message = self.external_message("external.reloaded", id, &path);
+            window.push_notification(Notification::info(message), cx);
             return;
         }
         // 有未保存的修改：只问当前标签；其它标签留着旧状态，切过去时再问。
@@ -124,6 +124,19 @@ impl Workbench {
             window,
             cx,
         );
+    }
+
+    /// 提示里用的消息：带标签名与文件路径。
+    fn external_message(&self, key: &str, id: TabId, path: &Path) -> String {
+        let name = self
+            .tab(id)
+            .map(|tab| self.display_title(tab))
+            .unwrap_or_default();
+        t_args(
+            self.locale,
+            key,
+            &[("name", name), ("path", path.display().to_string())],
+        )
     }
 
     /// 保存文件标签：磁盘上的文件在上次读写之后被改过时，先问是否覆盖。

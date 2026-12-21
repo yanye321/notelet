@@ -308,6 +308,17 @@ impl Workbench {
         }
     }
 
+    /// 打开查找栏并切到「在所有标签中查找」。
+    pub(super) fn open_find_all_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_find(false, window, cx);
+        let Some(find) = self.find.as_mut().filter(|find| find.open) else {
+            return;
+        };
+        find.all_tabs = true;
+        self.refresh_find_all(cx);
+        cx.notify();
+    }
+
     pub(super) fn toggle_find_all_tabs(&mut self, cx: &mut Context<Self>) {
         let Some(find) = self.find.as_mut() else {
             return;
@@ -577,6 +588,38 @@ impl Workbench {
                     .child(count),
             )
             .child(
+                Button::new("find-prev")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(Lucide::ChevronUp))
+                    .tooltip(t("find.previous"))
+                    .disabled(find.matches.is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| this.find_step(false, window, cx))),
+            )
+            .child(
+                Button::new("find-next")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(Lucide::ChevronDown))
+                    .tooltip(t("find.next"))
+                    .disabled(find.matches.is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| this.find_step(true, window, cx))),
+            )
+            .child(
+                Button::new("find-close")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(IconName::Close))
+                    .tooltip(t("find.close"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
+            );
+
+        // 选项另起一行，和输入框左对齐，避免一行里挤太多小按钮。
+        let options_row = h_flex()
+            .gap_1()
+            .items_center()
+            .pl(px(26.))
+            .child(
                 toggle(
                     "find-case",
                     Toggle::Icon(Lucide::CaseSensitive),
@@ -634,6 +677,7 @@ impl Workbench {
                     find.all_tabs,
                     "find.all_tabs",
                 )
+                .label(t("find.all_tabs_short"))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_find_all_tabs(cx))),
             )
             .child(
@@ -644,32 +688,6 @@ impl Workbench {
                     "find.in_selection",
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_in_selection(cx))),
-            )
-            .child(
-                Button::new("find-prev")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(Lucide::ChevronUp))
-                    .tooltip(t("find.previous"))
-                    .disabled(find.matches.is_empty())
-                    .on_click(cx.listener(|this, _, window, cx| this.find_step(false, window, cx))),
-            )
-            .child(
-                Button::new("find-next")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(Lucide::ChevronDown))
-                    .tooltip(t("find.next"))
-                    .disabled(find.matches.is_empty())
-                    .on_click(cx.listener(|this, _, window, cx| this.find_step(true, window, cx))),
-            )
-            .child(
-                Button::new("find-close")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(IconName::Close))
-                    .tooltip(t("find.close"))
-                    .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
             );
 
         let replace_row = find.replace_mode.then(|| {
@@ -717,6 +735,7 @@ impl Workbench {
             .shadow_lg()
             .occlude()
             .child(search_row)
+            .child(options_row)
             .children(replace_row)
             .children(self.render_find_all_results(find, cx))
             .children(

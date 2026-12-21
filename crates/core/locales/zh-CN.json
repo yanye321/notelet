@@ -102,6 +102,7 @@
     "select_next_occurrence": "选中下一个匹配项",
     "select_all_occurrences": "选中所有匹配项",
     "go_to_line": "转到行…",
+    "find_in_all_tabs": "在所有标签中查找",
     "toggle_mini": "小窗模式（置顶便签）",
     "zoom_in": "放大",
     "zoom_out": "缩小",
@@ -284,6 +285,7 @@
     "dot_matches_newline": ". 匹配换行",
     "in_selection": "仅在选区内",
     "all_tabs": "在所有标签中查找",
+    "all_tabs_short": "所有标签",
     "all_summary": "共 {count} 处，分布在 {tabs} 个标签",
     "all_truncated": "结果太多，只列出前 {count} 处",
     "previous": "上一个（Shift+Enter）",
@@ -299,8 +301,8 @@
     "cancel": "取消"
   },
   "external": {
-    "reloaded": "文件已被其他程序修改，已重新载入：{path}",
-    "missing": "文件已不存在：{path}",
+    "reloaded": "「{name}」已被其他程序修改，已重新载入。",
+    "missing": "「{name}」对应的文件已不存在：{path}。内容仍保留，保存会重新创建文件。",
     "changed_title": "文件已被修改",
     "changed_message": "「{name}」在磁盘上被其他程序修改了，而这里还有未保存的修改。重新载入会丢掉这里的修改；取消则保留当前内容。",
     "reload": "重新载入",

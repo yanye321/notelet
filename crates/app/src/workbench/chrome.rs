@@ -66,6 +66,17 @@ impl Workbench {
                 .child(element)
         };
 
+        // 右侧的小窗与主题按钮和系统的最小化 / 最大化 / 关闭按钮在同一条水平中线上：它们按整条标题栏高度居中，
+        // 不能像标签那样贴底，否则会低 (TITLE_BAR_HEIGHT - TAB_HEIGHT) / 2。
+        let centered = |element: AnyElement| {
+            h_flex()
+                .occlude()
+                .h(px(style::TITLE_BAR_HEIGHT))
+                .flex_none()
+                .items_center()
+                .child(element)
+        };
+
         // TitleBar 的内容条按内容撑宽，标签一多就把窗口按钮挤出窗口。内容放进绝对定位的一层，
         // 不参与内容条的尺寸计算，宽度跟随标题栏，标签条才会在放不下时滚动。
         TitleBar::new()
@@ -91,8 +102,8 @@ impl Workbench {
                         .child(slot(new_tab.into_any_element()))
                         // 空白处不挡拖动区：拖动窗口、双击最大化。
                         .child(div().flex_1().h_full().min_w(px(48.)))
-                        .child(slot(self.render_mini_button(cx)))
-                        .child(slot(self.render_theme_button(cx).into_any_element()).pr_1()),
+                        .child(centered(self.render_mini_button(cx)))
+                        .child(centered(self.render_theme_button(cx).into_any_element()).pr_1()),
                 ),
             )
     }

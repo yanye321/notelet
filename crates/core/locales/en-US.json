@@ -102,6 +102,7 @@
     "select_next_occurrence": "Add Next Occurrence",
     "select_all_occurrences": "Select All Occurrences",
     "go_to_line": "Go to Line…",
+    "find_in_all_tabs": "Find in All Tabs",
     "toggle_mini": "Mini Window (Sticky Note)",
     "zoom_in": "Zoom In",
     "zoom_out": "Zoom Out",
@@ -284,6 +285,7 @@
     "dot_matches_newline": ". matches newline",
     "in_selection": "Find in selection",
     "all_tabs": "Find in all tabs",
+    "all_tabs_short": "All tabs",
     "all_summary": "{count} matches in {tabs} tabs",
     "all_truncated": "Too many results, showing the first {count}",
     "previous": "Previous (Shift+Enter)",
@@ -299,8 +301,8 @@
     "cancel": "Cancel"
   },
   "external": {
-    "reloaded": "The file was changed by another program and has been reloaded: {path}",
-    "missing": "The file no longer exists: {path}",
+    "reloaded": "\"{name}\" was changed by another program and has been reloaded.",
+    "missing": "The file behind \"{name}\" no longer exists: {path}. The content is kept; saving recreates the file.",
     "changed_title": "File changed on disk",
     "changed_message": "\"{name}\" was changed by another program, and it also has unsaved changes here. Reloading discards the changes made here; Cancel keeps the current content.",
     "reload": "Reload",

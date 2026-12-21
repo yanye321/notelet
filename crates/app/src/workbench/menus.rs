@@ -20,8 +20,8 @@ use notelet_shell::actions::{
 };
 
 use super::{
-    About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, GoToLine,
-    HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFile, OpenHistory,
+    About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, FindInAllTabs,
+    GoToLine, HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFile, OpenHistory,
     OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme,
     ShowAllApps, ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar,
     ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
@@ -233,6 +233,7 @@ impl Workbench {
             ),
             Entry::action(t("command.select_next_occurrence"), SelectNextOccurrence),
             Entry::action(t("command.select_all_occurrences"), SelectAllOccurrences),
+            Entry::action(t("command.find_in_all_tabs"), FindInAllTabs),
             Entry::action(t("command.go_to_line"), GoToLine),
             Entry::Separator,
             Entry::action(t("command.palette"), CommandPalette),
