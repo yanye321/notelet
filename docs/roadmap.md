@@ -18,7 +18,18 @@
 4. macOS 适配：代码里的 `TODO(macOS)`（右键菜单显示快捷键要改上游 `NativeMenu`；红绿灯、系统菜单栏、关窗保留在程序坞、小窗置顶、⌃⌥⇧⌘ 符号已完成，不做菜单栏图标），补测 M0 验证门，`.app` 签名公证后打 `.dmg`。
 5. 发布 v0.1。
 
-## 2.1 M0 任务清单（已完成）
+## 2.1 v0.2 计划
+
+按顺序：
+
+1. **缩放**：`Ctrl` + `=` / `Ctrl` + `-` / `Ctrl` + `0` 与命令面板，设置里可开关 `Ctrl` + 滚轮；只缩放编辑区字体，只在本次运行有效，不写回设置。
+2. **INI / conf 高亮**：经 gpui-kit 的 `LanguageRegistry::register` 注册 `tree-sitter-ini` 与自写的高亮规则，覆盖 `.ini`、`.cfg`、`.conf`、`.properties`、`.env`；先确认它依赖的 tree-sitter 版本与 gpui-kit 一致。
+3. **标签图标**：标签名左侧按语言显示图标，默认纯文本。语言到图标类别的映射是 core 里的纯函数，UI 只负责画；图标用打包进程序的 Lucide 图标，单色、跟随标签文字颜色。
+4. **资源管理器右键「用 Notelet 打开」**：设置里添加 / 删除，写当前用户的注册表（`HKCU\Software\Classes\*\shell\Notelet`），按注册表实际状态显示；便携版挪了位置时提示重新添加。Windows 11 上出现在「显示更多选项」里。TODO(macOS)：Finder 的「打开方式」。
+
+不做：Markdown 所见即所得（gpui-kit 的编辑器只编辑纯文本，要自写编辑器）；外挂语法包（加载外部原生库等于插件机制，见 AGENTS.md）。语法继续编进程序，每加一种都测 zip 大小。
+
+## 2.2 M0 任务清单（已完成）
 
 1. 在根 `Cargo.toml` 加入 `gpui-kit`，用 `=` 精确钉版，`default-features = false` 并显式开启所需 feature（见[技术选型](./tech-selection.md)第 4 节），提交 `Cargo.lock`。
 2. 在 `notelet-shell` 建立编辑器适配器；在 `notelet-app` 打开窗口并接入 `notelet_core::textops::registry()`。
