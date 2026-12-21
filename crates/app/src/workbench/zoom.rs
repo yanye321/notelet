@@ -81,11 +81,21 @@ impl Workbench {
 
         self.zoom.percent = percent;
         apply_editor_zoom(&self.settings, percent, cx);
+        self.apply_preview_zoom(cx);
         self.zoom.slider.update(cx, |slider, cx| {
             slider.set_value(percent as f32, window, cx)
         });
         window.refresh();
         cx.notify();
+    }
+
+    /// 把当前缩放比例交给预览。新建的预览也要调用，否则会回到 100%。
+    pub(super) fn apply_preview_zoom(&mut self, cx: &mut Context<Self>) {
+        let Some((_, preview)) = &self.preview else {
+            return;
+        };
+        let scale = self.zoom.percent as f32 / 100.;
+        preview.update(cx, |preview, cx| preview.set_scale(scale, cx));
     }
 
     /// 按档缩放：正数放大，负数缩小。不在档上时（如拖到 155%）先对齐到档。

@@ -11,7 +11,9 @@ use std::ops::Range;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     ListOffset, ParentElement as _, Render, Styled as _, Subscription, Task, Window, div, px,
@@ -34,6 +36,8 @@ pub struct MarkdownPreview {
     source: HardBreaks,
     /// 每个顶层块在预览源文本里的起点，升序。
     blocks: Vec<usize>,
+    /// 正文缩放倍数，1.0 为默认大小。标题、列表、间距都按正文字号等比，代码块字号由主题的等宽字号决定。
+    scale: f32,
     /// 上次看到的滚动位置，用来判断是否真的滚动了。
     last_top: ListOffset,
     /// 任务框点击从渲染线程外的回调送来，在这里转成事件。
@@ -78,11 +82,22 @@ impl MarkdownPreview {
             state,
             source,
             blocks,
+            scale: 1.,
             last_top: ListOffset::default(),
             task_tx,
             _task_rx: task_rx,
             _scrolled: scrolled,
         }
+    }
+
+    /// 设置正文缩放倍数（1.0 为默认大小）。
+    pub fn set_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if scale == self.scale {
+            return;
+        }
+
+        self.scale = scale;
+        cx.notify();
     }
 
     /// 替换预览的 Markdown 源文本，重新解析。
@@ -179,18 +194,25 @@ impl Render for MarkdownPreview {
         // 在这里比对滚动位置。
         self.report_scroll(cx);
         // 容器限定高度并裁剪，预览在自己的列表里滚动，不会撑出去压住状态栏。
-        div().size_full().min_h_0().overflow_hidden().child(
-            TextView::new(&self.state)
-                .scrollable(true)
-                .selectable(true)
-                .size_full()
-                .px_6()
-                .py_4()
-                .on_task_toggle(move |event, _, _| {
-                    // 预览已释放时发送失败，忽略即可。
-                    let _ = task_tx.unbounded_send((event.marker_range(), event.checked()));
-                }),
-        )
+        let scale = self.scale;
+        let body = cx.theme().font_size;
+        div()
+            .size_full()
+            .min_h_0()
+            .overflow_hidden()
+            .when(scale != 1., |this| this.text_size(body * scale))
+            .child(
+                TextView::new(&self.state)
+                    .scrollable(true)
+                    .selectable(true)
+                    .size_full()
+                    .px_6()
+                    .py_4()
+                    .on_task_toggle(move |event, _, _| {
+                        // 预览已释放时发送失败，忽略即可。
+                        let _ = task_tx.unbounded_send((event.marker_range(), event.checked()));
+                    }),
+            )
     }
 }
 
@@ -206,6 +228,15 @@ mod tests {
         let preview = cx.new(|cx| MarkdownPreview::new("# a", cx));
         preview.update(cx, |preview, cx| preview.set_text("# b\n\n- [ ] task", cx));
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn preview_scale_can_be_changed(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let preview = cx.new(|cx| MarkdownPreview::new("# a", cx));
+        preview.update(cx, |preview, cx| preview.set_scale(1.5, cx));
+        cx.run_until_parked();
+        assert_eq!(preview.read_with(cx, |preview, _| preview.scale), 1.5);
     }
 
     #[gpui_kit::test]

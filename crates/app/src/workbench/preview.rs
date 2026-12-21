@@ -121,6 +121,7 @@ impl Workbench {
         });
         self.preview = Some((id, preview));
         self.preview_subscription = Some(subscription);
+        self.apply_preview_zoom(cx);
     }
 
     /// 分屏时的编辑器与预览，以及每个顶层块在编辑器里的起始行。不在分屏时为 `None`。

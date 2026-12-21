@@ -36,7 +36,9 @@ use notelet_core::store::{DataDir, StoreError};
 
 use assets::AppAssets;
 use bench::Bench;
-use workbench::{OpenHistory, OpenSettings, Startup, ToggleMini, Workbench, apply_settings};
+use workbench::{
+    OpenHistory, OpenSettings, Startup, ToggleMini, Workbench, ZoomIn, ZoomOut, apply_settings,
+};
 
 /// 数据目录，按优先级：环境变量 `NOTELET_DATA_DIR`；便携模式（程序目录下有 `portable`
 /// 文件或 `data` 目录）；平台默认位置；都拿不到时用临时目录。
@@ -341,6 +343,13 @@ fn main() {
             }
             if bench.open_history {
                 window.dispatch_action(Box::new(OpenHistory), cx);
+            }
+            for _ in 0..bench.zoom_steps.unsigned_abs() {
+                if bench.zoom_steps > 0 {
+                    window.dispatch_action(Box::new(ZoomIn), cx);
+                } else {
+                    window.dispatch_action(Box::new(ZoomOut), cx);
+                }
             }
             if bench.open_mini {
                 // 等窗口显示出来再切，SetWindowPos 才作用在可见的窗口上。

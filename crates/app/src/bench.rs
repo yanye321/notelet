@@ -24,6 +24,8 @@ pub struct Bench {
     pub open_mini: bool,
     /// 启动后直接打开「历史」页。
     pub open_history: bool,
+    /// 启动后放大（正）或缩小（负）几档，NOTELET_BENCH_ZOOM=5。
+    pub zoom_steps: i32,
 }
 
 impl Bench {
@@ -49,6 +51,10 @@ impl Bench {
                 .unwrap_or(0),
             open_mini: std::env::var("NOTELET_BENCH_VIEW").as_deref() == Ok("mini"),
             open_history: std::env::var("NOTELET_BENCH_VIEW").as_deref() == Ok("history"),
+            zoom_steps: std::env::var("NOTELET_BENCH_ZOOM")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0),
         }
     }
 
