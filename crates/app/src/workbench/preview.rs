@@ -315,17 +315,32 @@ impl Workbench {
     pub(super) fn render_editor_area(&self, cx: &mut Context<Self>) -> AnyElement {
         let editor = self.active_editor().cloned();
         let preview = self.preview.as_ref().map(|(_, preview)| preview.clone());
+        // 按住 Ctrl 滚动滚轮缩放：只拦编辑器上的滚轮，预览照常滚动。
+        let wheel = self.render_zoom_wheel_layer(cx);
         match (self.preview_mode(), preview) {
             (PreviewMode::Split, Some(preview)) => h_flex()
                 .size_full()
-                .child(div().flex_1().min_w_0().h_full().children(editor))
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .children(editor)
+                        .children(wheel),
+                )
                 .child(div().w(px(1.)).h_full().bg(cx.theme().border))
                 .child(div().flex_1().min_w_0().h_full().child(preview))
                 .into_any_element(),
             (PreviewMode::Preview, Some(preview)) => {
                 div().size_full().child(preview).into_any_element()
             }
-            _ => div().size_full().children(editor).into_any_element(),
+            _ => div()
+                .relative()
+                .size_full()
+                .children(editor)
+                .children(wheel)
+                .into_any_element(),
         }
     }
 

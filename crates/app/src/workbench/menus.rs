@@ -24,7 +24,7 @@ use super::{
     HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFile, OpenSettings, Quit,
     ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme, ShowAllApps,
     ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace,
-    Workbench, ZoomWindow,
+    Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
 };
 
 /// 菜单里的一项。
@@ -282,6 +282,10 @@ impl Workbench {
                 self.settings.show_whitespace,
                 ToggleWhitespace,
             ),
+            Entry::Separator,
+            Entry::action(t("command.zoom_in"), ZoomIn),
+            Entry::action(t("command.zoom_out"), ZoomOut),
+            Entry::action(t("command.zoom_reset"), ZoomReset),
             Entry::Separator,
             Entry::submenu(
                 t("menu.theme"),

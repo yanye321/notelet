@@ -798,6 +798,7 @@ impl Workbench {
         items.push(self.render_language_button(label, cx).into_any_element());
         items.push(self.render_line_ending_button(&tab, cx).into_any_element());
         items.push(div().px_1().child("UTF-8").into_any_element());
+        items.push(self.render_zoom_button(cx));
 
         overlays.push(
             pill()

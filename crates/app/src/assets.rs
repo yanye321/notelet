@@ -70,6 +70,7 @@ mod tests {
             IconName::ChevronDown,
             IconName::Close,
             IconName::Folder,
+            IconName::Minus,
             IconName::Plus,
             IconName::Settings,
         ]

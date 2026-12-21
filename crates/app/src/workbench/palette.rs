@@ -23,7 +23,7 @@ use super::{
     About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CyclePreview,
     CycleTheme, GoToLine, NewTab, OpenDataDir, OpenFile, OpenSettings, RenameTab, ReopenClosedTab,
     RunTextOp, SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar, ToggleMini, ToggleSoftWrap,
-    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench,
+    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// 面板条目对应的动作。
@@ -87,6 +87,9 @@ impl Workbench {
                     action("command.cycle_preview", CyclePreview),
                     action("command.change_language", ChangeLanguage),
                     action("command.toggle_mini", ToggleMini),
+                    action("command.zoom_in", ZoomIn),
+                    action("command.zoom_out", ZoomOut),
+                    action("command.zoom_reset", ZoomReset),
                     action("command.toggle_soft_wrap", ToggleSoftWrap),
                     action("command.toggle_whitespace", ToggleWhitespace),
                     action("command.cycle_theme", CycleTheme),

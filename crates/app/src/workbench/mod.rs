@@ -16,6 +16,7 @@ mod palette;
 mod preview;
 mod settings_page;
 mod style;
+mod zoom;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -81,6 +82,9 @@ actions!(
         GoToLine,
         ToggleMini,
         ToggleMiniPin,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
         // 以下只出现在 macOS 的应用菜单与「窗口」菜单里。
         HideApp,
         HideOtherApps,
@@ -212,6 +216,8 @@ pub struct Workbench {
     tab_motion: motion::TabMotionState,
     /// 小窗模式时的状态。
     mini: Option<mini::MiniState>,
+    /// 编辑区缩放，只在本次运行有效。
+    zoom: zoom::ZoomState,
 }
 
 impl Workbench {
@@ -267,6 +273,7 @@ impl Workbench {
             status_task: None,
             tab_motion: motion::TabMotionState::default(),
             mini: None,
+            zoom: zoom::ZoomState::new(window, cx),
         };
         let status = this.status.clone();
         this.set_status(status, cx);
@@ -1294,6 +1301,10 @@ impl Workbench {
             || settings.font_size != before.font_size
         {
             apply_settings(settings, Some(window), cx);
+            // apply_settings 按设置里的字号设回 100%，缩放着的要重新套上。
+            if self.zoom.percent != zoom::ZOOM_DEFAULT {
+                zoom::apply_editor_zoom(settings, self.zoom.percent, cx);
+            }
         }
         if settings.soft_wrap != before.soft_wrap {
             for (id, editor) in &self.editors {
@@ -1529,6 +1540,9 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_go_to_line))
             .on_action(cx.listener(Self::on_toggle_mini))
             .on_action(cx.listener(Self::on_toggle_mini_pin))
+            .on_action(cx.listener(Self::on_zoom_in))
+            .on_action(cx.listener(Self::on_zoom_out))
+            .on_action(cx.listener(Self::on_zoom_reset))
             .on_drop(cx.listener(Self::on_drop_paths))
             .child(title_bar)
             .children(toolbar)

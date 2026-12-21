@@ -440,6 +440,17 @@ impl Workbench {
                             this.change_settings(window, cx, |s| s.font_size = value as f32);
                         },
                     ))
+                    .item(
+                        switch(
+                            "settings.wheel_zoom",
+                            s.wheel_zoom,
+                            defaults.wheel_zoom,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.wheel_zoom = value);
+                            },
+                        )
+                        .description(t("settings.wheel_zoom_hint")),
+                    )
                     .item(locale),
             )
             .group(

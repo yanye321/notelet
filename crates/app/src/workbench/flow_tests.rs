@@ -765,6 +765,77 @@ fn closing_a_cleared_untitled_draft_leaves_nothing_behind(cx: &mut TestAppContex
     assert!(fixture.data.draft_path(&kept).exists());
 }
 #[gpui_kit::test]
+fn zoom_scales_only_the_editor_font_for_this_session(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    use gpui_kit::{Modifiers, ScrollDelta, ScrollEvent, point};
+
+    let (fixture, view, cx) = open(cx);
+    install_default_keys(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_editor(window, cx)));
+    let mono = |cx: &mut VisualTestContext| cx.update(|_, cx| f32::from(cx.theme().mono_font_size));
+    let percent = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.zoom.percent);
+    let base = view.read_with(cx, |view, _| view.settings.font_size);
+
+    #[cfg(target_os = "macos")]
+    let (zoom_in, zoom_out, zoom_reset) = ("cmd-=", "cmd--", "cmd-0");
+    #[cfg(not(target_os = "macos"))]
+    let (zoom_in, zoom_out, zoom_reset) = ("ctrl-=", "ctrl--", "ctrl-0");
+    cx.simulate_keystrokes(zoom_in);
+    cx.simulate_keystrokes(zoom_in);
+    assert_eq!(percent(cx), 120);
+    assert!((mono(cx) - base * 1.2).abs() < 0.01);
+    cx.simulate_keystrokes(zoom_out);
+    assert_eq!(percent(cx), 110);
+
+    // 改了设置里的字号，缩放比例保持；缩放本身不写进设置。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.font_size = 20.)
+        })
+    });
+    assert!((mono(cx) - 22.).abs() < 0.01);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.flush_now(window, cx)));
+    let saved = fixture.data.load_settings().expect("settings");
+    assert_eq!(saved.font_size, 20.);
+
+    cx.simulate_keystrokes(zoom_reset);
+    assert_eq!(percent(cx), 100);
+    assert!((mono(cx) - 20.).abs() < 0.01);
+
+    // 按住主修饰键在编辑器上滚动滚轮缩放；不按时照常滚动。
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let centre = cx.update(|window, _| {
+        let size = window.viewport_size();
+        point(size.width / 2., size.height / 2.)
+    });
+    let wheel = |modifiers: Modifiers, lines: f32| ScrollEvent {
+        position: centre,
+        delta: ScrollDelta::Lines(point(0., lines)),
+        modifiers,
+        ..Default::default()
+    };
+    let primary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    cx.simulate_event(wheel(primary, 1.));
+    assert_eq!(percent(cx), 110);
+    cx.simulate_event(wheel(primary, -1.));
+    cx.simulate_event(wheel(primary, -1.));
+    assert_eq!(percent(cx), 90);
+    cx.simulate_event(wheel(Modifiers::default(), 1.));
+    assert_eq!(percent(cx), 90);
+
+    // 关掉滚轮缩放后不再拦截。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.wheel_zoom = false)
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_event(wheel(primary, 1.));
+    assert_eq!(percent(cx), 90);
+}
+#[gpui_kit::test]
 fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
     use notelet_core::session::PreviewMode;
 

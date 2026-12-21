@@ -17,7 +17,7 @@ use notelet_shell::binding_label;
 
 use crate::workbench::{
     CloseTab, CommandPalette, CyclePreview, GoToLine, NewTab, NextTab, OpenFile, OpenSettings,
-    PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, ToggleMini,
+    PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, ToggleMini, ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
@@ -153,6 +153,28 @@ pub static COMMANDS: &[Command] = &[
         OpenSettings,
         None,
         Some(&[primary!(",")])
+    ),
+    // `+` 在主键盘上要按 Shift，所以 `=` 也算放大，和浏览器、VS Code 一致。
+    command!(
+        "zoom_in",
+        "command.zoom_in",
+        ZoomIn,
+        None,
+        Some(&[primary!("="), primary!("+")])
+    ),
+    command!(
+        "zoom_out",
+        "command.zoom_out",
+        ZoomOut,
+        None,
+        Some(&[primary!("-")])
+    ),
+    command!(
+        "zoom_reset",
+        "command.zoom_reset",
+        ZoomReset,
+        None,
+        Some(&[primary!("0")])
     ),
     command!("undo", "command.undo", Undo, Some(INPUT), None),
     command!("redo", "command.redo", Redo, Some(INPUT), None),
