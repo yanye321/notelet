@@ -32,6 +32,9 @@ AVATAR_BG = "#F3F6FF"  # GitHub 头像底色
 
 CORNER = 16  # 翘角切边长度（纸边长 72）
 
+# 独立图标（Windows 图标、透明底 PNG）的裁切：纸占画布 90%，与常见 Windows 应用图标的留白一致
+MARK_VIEWBOX = "10 10 80 80"
+
 # 小尺寸（≤24px）与托盘用的裁切：纸占满更多像素
 SMALL_VIEWBOX = "11 11 78 78"
 SMALL_MAX = 24
@@ -250,9 +253,9 @@ def main() -> None:
         sys.exit("resvg not found on PATH")
 
     sources = {
-        "notelet-mark.svg": svg(mark_color(), "0 0 100 100", 512),
+        "notelet-mark.svg": svg(mark_color(), MARK_VIEWBOX, 512),
         "notelet-mark-small.svg": svg(mark_color(), SMALL_VIEWBOX, 24),
-        "notelet-mark-mono.svg": svg(mark_mono(), "0 0 100 100", 512),
+        "notelet-mark-mono.svg": svg(mark_mono(), MARK_VIEWBOX, 512),
         "notelet-mark-mono-small.svg": svg(mark_mono(), SMALL_VIEWBOX, 18),
         "notelet-app-macos.svg": macos_icon(),
         "notelet-avatar.svg": avatar(),
