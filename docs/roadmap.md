@@ -25,11 +25,21 @@
 1. **缩放**：`Ctrl` + `=` / `Ctrl` + `-` / `Ctrl` + `0` 与命令面板，设置里可开关 `Ctrl` + 滚轮；只缩放编辑区字体，只在本次运行有效，不写回设置。
 2. **INI / conf 高亮**：经 gpui-kit 的 `LanguageRegistry::register` 注册 `tree-sitter-ini` 与自写的高亮规则，覆盖 `.ini`、`.cfg`、`.conf`、`.properties`、`.env`；先确认它依赖的 tree-sitter 版本与 gpui-kit 一致。
 3. **标签图标**：标签名左侧按语言显示图标，默认纯文本。语言到图标类别的映射是 core 里的纯函数，UI 只负责画；图标用打包进程序的 Lucide 图标，单色、跟随标签文字颜色。
-4. **资源管理器右键「用 Notelet 打开」**：设置里添加 / 删除，写当前用户的注册表（`HKCU\Software\Classes\*\shell\Notelet`），按注册表实际状态显示；便携版挪了位置时提示重新添加。Windows 11 上出现在「显示更多选项」里。TODO(macOS)：Finder 的「打开方式」。
+4. **标签悬停提示带路径**：第一行是标签名，第二行文件标签显示完整路径（有未保存修改时加「· 未保存」），草稿显示「草稿」。给文件标签起的名字只是 Notelet 里的别名，不改磁盘上的文件名；重命名对话框里提示「只改标签名，不改文件名；留空恢复为文件名」。
+5. **资源管理器右键「用 Notelet 打开」**：设置里添加 / 删除，写当前用户的注册表（`HKCU\Software\Classes\*\shell\Notelet`），按注册表实际状态显示；便携版挪了位置时提示重新添加。Windows 11 上出现在「显示更多选项」里。TODO(macOS)：Finder 的「打开方式」。
+
+## 2.2 v0.3 计划：Markdown 增强
+
+经 gpui-kit 预览控件的 `MarkdownPlugin` 扩展，不换渲染器。每项先做原型，测 zip 增量再决定（预算 20 MB，v0.1 是 10.3 MB）。按顺序：
+
+1. **本地图片**：文件标签按文件所在目录解析相对路径；草稿只支持绝对路径与 `data:`，其余显示替代文字。
+2. **数学公式**：`$…$` 与 `$$…$$` 用 `latex-rust`（MIT / Apache-2.0）转 SVG 显示，颜色与字号跟随主题，按公式缓存，写错时显示原文。
+3. **Mermaid**：用 `merman`（MIT / Apache-2.0）转 SVG，后台排版并缓存，画不出来时退回代码块。
+4. **网络图片**：设置里的开关，默认关闭（打开预览就会联网，和「空闲零活动」冲突）；要加 HTTP 客户端、缓存与大小上限。
 
 不做：Markdown 所见即所得（gpui-kit 的编辑器只编辑纯文本，要自写编辑器）；外挂语法包（加载外部原生库等于插件机制，见 AGENTS.md）。语法继续编进程序，每加一种都测 zip 大小。
 
-## 2.2 M0 任务清单（已完成）
+## 2.3 M0 任务清单（已完成）
 
 1. 在根 `Cargo.toml` 加入 `gpui-kit`，用 `=` 精确钉版，`default-features = false` 并显式开启所需 feature（见[技术选型](./tech-selection.md)第 4 节），提交 `Cargo.lock`。
 2. 在 `notelet-shell` 建立编辑器适配器；在 `notelet-app` 打开窗口并接入 `notelet_core::textops::registry()`。
