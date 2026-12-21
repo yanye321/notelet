@@ -619,6 +619,9 @@ impl Workbench {
             if self.report.is_some() {
                 self.dismiss_report(window, cx);
                 cx.stop_propagation();
+            } else if self.find_is_open() {
+                self.close_find(window, cx);
+                cx.stop_propagation();
             }
         }
     }

@@ -7,11 +7,11 @@ use std::ops::Range;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{
     Copy, Cut, Editor, EditorState, InputEvent, Paste, RangeDecoration, RangeDecorationCollection,
-    RopeExt as _, SelectAll, TabSize,
+    RangeDecorationStyle, RopeExt as _, SelectAll, TabSize,
 };
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    Action, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
     Subscription, Window, actions, div,
 };
@@ -119,6 +119,8 @@ pub struct TextEditor {
     scroll_y: f64,
     /// 光标旁配对括号的方框。
     brackets: RangeDecorationCollection,
+    /// 查找的全部匹配，由应用的查找栏设置。
+    search_matches: RangeDecorationCollection,
     /// 文本改过，括号方框要重新算。
     brackets_stale: bool,
     _subscriptions: [Subscription; 2],
@@ -164,6 +166,8 @@ impl TextEditor {
             EditorState::new(window, cx)
                 .language(language)
                 .line_number(true)
+                // 查找替换由应用自己做（支持扩展转义与正则），Ctrl+F / Ctrl+H 冒泡给应用。
+                .searchable(false)
                 .soft_wrap(options.soft_wrap)
                 .show_whitespaces(options.show_whitespace)
                 .tab_size(TabSize {
@@ -191,8 +195,11 @@ impl TextEditor {
             this.report_scroll(cx);
         });
         let cursor = cursor_info(&state, cx);
-        let brackets = state.update(cx, |state, cx| {
-            state.create_range_decorations_collection(Vec::new(), cx)
+        let (brackets, search_matches) = state.update(cx, |state, cx| {
+            (
+                state.create_range_decorations_collection(Vec::new(), cx),
+                state.create_range_decorations_collection(Vec::new(), cx),
+            )
         });
 
         Self {
@@ -202,6 +209,7 @@ impl TextEditor {
             cursor,
             scroll_y: 0.0,
             brackets,
+            search_matches,
             brackets_stale: false,
             _subscriptions: [changed, moved],
         }
@@ -442,6 +450,34 @@ impl TextEditor {
         }
         self.state
             .update(cx, |state, cx| state.set_selections(selections, cx));
+    }
+
+    /// 用底色标出查找的全部匹配；`ranges` 为空时清掉。范围随之后的编辑移动。
+    pub fn set_search_matches(&mut self, ranges: &[Range<usize>], color: Hsla, cx: &mut App) {
+        if ranges.is_empty() && self.search_matches.get_ranges(cx).is_empty() {
+            return;
+        }
+        let decorations = ranges
+            .iter()
+            .map(|range| {
+                // 空匹配（如正则 `^`）画不出底色，画成一个字符宽的框。
+                let (range, style) = if range.is_empty() {
+                    (range.start..range.start, RangeDecorationStyle::Frame)
+                } else {
+                    (range.clone(), RangeDecorationStyle::Fill)
+                };
+                RangeDecoration::new(range)
+                    .with_style(style)
+                    .with_color(color)
+            })
+            .collect();
+        self.search_matches.set(decorations, cx);
+    }
+
+    /// 选中 `range` 并滚动到可见，不移动焦点。
+    pub fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |state, cx| state.set_selected_range(range, cx));
     }
 
     /// 在主光标处插入文本并选中插入的内容。

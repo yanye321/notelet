@@ -4517,6 +4517,7 @@ dependencies = [
  "log",
  "md-5",
  "percent-encoding",
+ "regex",
  "serde",
  "serde-saphyr",
  "serde_json",

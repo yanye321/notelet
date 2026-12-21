@@ -7,6 +7,7 @@
 mod chrome;
 mod closing;
 mod compare;
+mod find;
 #[cfg(test)]
 mod flow_tests;
 mod menus;
@@ -48,6 +49,7 @@ use notelet_core::store::DataDir;
 use notelet_core::textops::{
     OpCategory, OpInput, OpOutput, OpParams, OpScope, SystemEnv, TextLocation, TextOp, registry,
 };
+use notelet_shell::actions::{Replace, Search};
 use notelet_shell::{
     Edit, EditMenuLabels, EditorOptions, MarkdownPreview, MenuGroup, MenuItem, TextEditor,
     TextEditorEvent,
@@ -218,6 +220,10 @@ pub struct Workbench {
     report: Option<report::ReportPanel>,
     /// 在结果浮窗里按下鼠标时焦点移到这里，Ctrl+C 才复制浮窗里选中的字，而不是编辑器的选区。
     report_focus: FocusHandle,
+    /// 查找替换栏；第一次打开时创建。
+    find: Option<find::FindBar>,
+    /// 画着查找高亮的标签，切换标签或关闭查找栏时清掉。
+    find_decorated: Option<TabId>,
     /// 设置页里「插入时间格式」选了自定义：格式串恰好等于预设时也保持显示输入框。
     time_format_custom: bool,
     /// 标签悬停与切换动画的状态。
@@ -283,6 +289,8 @@ impl Workbench {
             status_task: None,
             report: None,
             report_focus: cx.focus_handle(),
+            find: None,
+            find_decorated: None,
             time_format_custom: false,
             tab_motion: motion::TabMotionState::default(),
             mini: None,
@@ -493,6 +501,9 @@ impl Workbench {
 
     fn on_text_changed(&mut self, id: TabId, cx: &mut Context<Self>) {
         self.dirty.insert(id);
+        if self.session.active == Some(id) {
+            self.schedule_find_refresh(false, cx);
+        }
         self.schedule_preview_update(id, cx);
         if let Some(TabKind::File { dirty, .. }) = self.tab_mut(id).map(|tab| &mut tab.kind) {
             *dirty = true;
@@ -648,6 +659,7 @@ impl Workbench {
         self.ensure_editor(id, None, window, cx);
         self.sync_preview(cx);
         self.focus_content(window, cx);
+        self.refresh_find(false, cx);
         let status: SharedString = if self.large.contains(&id) {
             self.t("status.large_file").into()
         } else {
@@ -1577,6 +1589,12 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_change_language))
             .on_action(cx.listener(Self::on_set_language))
             .on_action(cx.listener(Self::on_go_to_line))
+            .on_action(
+                cx.listener(|this, _: &Search, window, cx| this.open_find(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &Replace, window, cx| this.open_find(true, window, cx)),
+            )
             .on_action(cx.listener(Self::on_toggle_mini))
             .on_action(cx.listener(Self::on_toggle_mini_pin))
             .on_action(cx.listener(Self::on_zoom_in))
@@ -1592,7 +1610,12 @@ impl Render for Workbench {
                     .min_h_0()
                     .child(body)
                     .children(status)
-                    .children(self.render_report(cx)),
+                    .children(self.render_report(cx))
+                    .children(
+                        (!self.settings_open && self.compare.is_none())
+                            .then(|| self.render_find_bar(cx))
+                            .flatten(),
+                    ),
             )
     }
 }

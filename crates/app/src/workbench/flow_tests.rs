@@ -375,6 +375,72 @@ fn insert_time_uses_the_format_from_settings(cx: &mut TestAppContext) {
     assert_eq!(active_text(&view, cx).len(), 13);
 }
 #[gpui_kit::test]
+fn find_and_replace_support_regex_and_extended_modes(cx: &mut TestAppContext) {
+    use notelet_core::search::SearchMode;
+    use notelet_shell::actions::Replace;
+
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "a1 b22 c333", cx);
+    install_default_keys(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_content(window, cx)));
+    // 编辑器不再自己处理 Ctrl+F，按键冒泡到主视图打开查找栏。
+    cx.simulate_keystrokes(&primary("f"));
+    assert!(view.read_with(cx, |view, _| view.find_is_open()));
+
+    // 正则：三个数字串，查找词改动后选中第一个。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            if let Some(find) = view.find.as_mut() {
+                find.options.mode = SearchMode::Regex;
+            }
+            view.set_find_text(r"\d+", "<$0>", window, cx);
+        })
+    });
+    let selection = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.active_editor()
+                .expect("editor")
+                .read(cx)
+                .selections(cx)[0]
+                .clone()
+        })
+    };
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .find
+            .as_ref()
+            .map(|find| find.matches.len())),
+        Some(3)
+    );
+    assert_eq!(selection(cx), 1..2);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.find_step(true, window, cx)));
+    assert_eq!(selection(cx), 4..6);
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.replace_all(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(active_text(&view, cx), "a<1> b<22> c<333>");
+
+    // 扩展模式：\t 是制表符。
+    type_text(&view, "x\ty\tz", cx);
+    cx.dispatch_action(Replace);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            if let Some(find) = view.find.as_mut() {
+                find.options.mode = SearchMode::Extended;
+            }
+            view.set_find_text(r"\t", ", ", window, cx);
+            view.replace_current(window, cx);
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(active_text(&view, cx), "x, y\tz", "只替换了当前这一个");
+
+    // Esc 关掉查找栏。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_content(window, cx)));
+    cx.simulate_keystrokes("escape");
+    assert!(!view.read_with(cx, |view, _| view.find_is_open()));
+}
+#[gpui_kit::test]
 fn compare_shows_a_diff_only_when_tabs_differ(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
     type_text(&view, "a\nb\nc\n", cx);

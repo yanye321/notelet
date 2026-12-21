@@ -214,6 +214,24 @@
     "message_macos": "Quit Notelet or keep it in the Dock? Your drafts are saved either way.",
     "tray_macos": "Keep in Dock"
   },
+  "find": {
+    "placeholder": "Find",
+    "replace_placeholder": "Replace with",
+    "no_results": "No results",
+    "case_sensitive": "Match case",
+    "whole_word": "Match whole word",
+    "extended": "Extended: \\n, \\r, \\t, \\0, \\xHH, \\uXXXX",
+    "regex": "Regular expression ($1 and \\1 work in the replacement)",
+    "dot_matches_newline": ". matches newline",
+    "in_selection": "Find in selection",
+    "previous": "Previous (Shift+Enter)",
+    "next": "Next (Enter)",
+    "close": "Close (Esc)",
+    "replace_one": "Replace",
+    "replace_all": "Replace All",
+    "replaced": "Replaced {count}",
+    "invalid_regex": "Invalid regex"
+  },
   "dialog": {
     "ok": "OK",
     "cancel": "Cancel"

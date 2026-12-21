@@ -9,7 +9,11 @@ gpui_kit::assets::icon_assets!(
     [
         BookOpen,
         Braces,
+        CaseSensitive,
         Check,
+        ChevronDown,
+        ChevronRight,
+        ChevronUp,
         Columns2,
         Copy,
         Database,
@@ -32,14 +36,17 @@ gpui_kit::assets::icon_assets!(
         Pin,
         PinOff,
         Redo2,
+        Regex,
         Replace,
         RotateCcw,
         Save,
         Search,
+        SquareDashedText,
         Sun,
         SunMoon,
         TextWrap,
-        Undo2
+        Undo2,
+        WholeWord
     ]
 );
 
@@ -86,7 +93,11 @@ mod tests {
         let lucide = [
             Lucide::BookOpen,
             Lucide::Braces,
+            Lucide::CaseSensitive,
             Lucide::Check,
+            Lucide::ChevronDown,
+            Lucide::ChevronRight,
+            Lucide::ChevronUp,
             Lucide::Columns2,
             Lucide::Copy,
             Lucide::Database,
@@ -109,14 +120,17 @@ mod tests {
             Lucide::Pin,
             Lucide::PinOff,
             Lucide::Redo2,
+            Lucide::Regex,
             Lucide::Replace,
             Lucide::RotateCcw,
             Lucide::Save,
             Lucide::Search,
+            Lucide::SquareDashedText,
             Lucide::Sun,
             Lucide::SunMoon,
             Lucide::TextWrap,
             Lucide::Undo2,
+            Lucide::WholeWord,
         ]
         .map(|icon| icon.path());
 

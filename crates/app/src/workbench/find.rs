@@ -1,0 +1,645 @@
+//! 查找替换栏：取代 gpui-kit 编辑器自带的查找面板（只能按字面匹配），支持扩展转义与正则。
+//!
+//! 浮在编辑区右上角。匹配逻辑在 `notelet_core::search`，这里只管输入、导航、高亮与写回。
+//! 查找词改动后选中离光标最近的匹配；文档改动后只刷新匹配，不移动光标。
+
+use std::ops::Range;
+use std::time::Duration;
+
+use gpui_kit::assets::IconName as Lucide;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
+    v_flex,
+};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, Subscription, Task, Window, div, px,
+};
+use notelet_core::search::{SearchError, SearchMode, SearchOptions, SearchQuery};
+use notelet_shell::Edit;
+
+use super::{Workbench, style};
+
+/// 最多标出这么多个匹配，再多只显示「N+」。
+const MATCH_LIMIT: usize = 10_000;
+/// 输入查找词、编辑文档后多久重新查找。
+const REFRESH_DELAY: Duration = Duration::from_millis(120);
+
+/// 查找栏的状态。关闭后保留，下次打开时查找词和选项还在。
+pub(super) struct FindBar {
+    pub(super) open: bool,
+    replace_mode: bool,
+    query: Entity<InputState>,
+    replacement: Entity<InputState>,
+    pub(super) options: SearchOptions,
+    /// 「仅在选区内」：打开开关时的选区。
+    in_selection: Option<Range<usize>>,
+    pub(super) matches: Vec<Range<usize>>,
+    truncated: bool,
+    current: Option<usize>,
+    error: Option<SharedString>,
+    refresh_task: Option<Task<()>>,
+    _subscriptions: [Subscription; 2],
+}
+
+impl Workbench {
+    /// 打开查找栏（`replace` 时带替换一行），选中的单行文字作为查找词。
+    pub(super) fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open || self.compare.is_some() {
+            return;
+        }
+        let Some(editor) = self.active_editor().cloned() else {
+            return;
+        };
+
+        if self.find.is_none() {
+            self.find = Some(self.new_find_bar(window, cx));
+        }
+        let selected = editor
+            .read(cx)
+            .selections(cx)
+            .first()
+            .filter(|range| !range.is_empty() && range.len() <= 200)
+            .map(|range| editor.read(cx).text_in(range.clone(), cx))
+            .filter(|text| !text.contains('\n'));
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        find.open = true;
+        find.replace_mode = replace;
+        let query = find.query.clone();
+        let replacement = find.replacement.clone();
+
+        query.update(cx, |input, cx| {
+            if let Some(selected) = selected {
+                input.set_value(selected, window, cx);
+            }
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        if replace && !query.read(cx).value().is_empty() {
+            replacement.update(cx, |input, cx| input.focus(window, cx));
+        }
+        self.refresh_find(true, cx);
+    }
+
+    fn new_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> FindBar {
+        let query =
+            cx.new(|cx| InputState::new(window, cx).placeholder(self.t("find.placeholder")));
+        let replacement = cx
+            .new(|cx| InputState::new(window, cx).placeholder(self.t("find.replace_placeholder")));
+        let on_query = cx.subscribe_in(
+            &query,
+            window,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.schedule_find_refresh(true, cx),
+                InputEvent::PressEnter { shift, .. } => this.find_step(!shift, window, cx),
+                _ => {}
+            },
+        );
+        let on_replacement = cx.subscribe_in(
+            &replacement,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.replace_current(window, cx);
+                }
+            },
+        );
+        FindBar {
+            open: false,
+            replace_mode: false,
+            query,
+            replacement,
+            options: SearchOptions::default(),
+            in_selection: None,
+            matches: Vec::new(),
+            truncated: false,
+            current: None,
+            error: None,
+            refresh_task: None,
+            _subscriptions: [on_query, on_replacement],
+        }
+    }
+
+    /// 关闭查找栏，清掉高亮，焦点交还编辑区。
+    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        if !find.open {
+            return;
+        }
+        find.open = false;
+        find.matches.clear();
+        find.current = None;
+        find.refresh_task = None;
+        self.clear_find_highlights(cx);
+        self.focus_content(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn find_is_open(&self) -> bool {
+        self.find.as_ref().is_some_and(|find| find.open)
+    }
+
+    fn clear_find_highlights(&mut self, cx: &mut Context<Self>) {
+        let color = style::find_match_color(cx);
+        if let Some(id) = self.find_decorated.take()
+            && let Some(editor) = self.editors.get(&id).cloned()
+        {
+            editor.update(cx, |editor, cx| editor.set_search_matches(&[], color, cx));
+        }
+    }
+
+    /// 文档改动或切换标签后重新查找；查找栏没开时什么都不做。
+    pub(super) fn schedule_find_refresh(&mut self, select: bool, cx: &mut Context<Self>) {
+        let Some(find) = self.find.as_mut().filter(|find| find.open) else {
+            return;
+        };
+        find.refresh_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REFRESH_DELAY).await;
+            this.update(cx, |this, cx| this.refresh_find(select, cx))
+                .ok();
+        }));
+    }
+
+    /// 按当前查找词与选项找出全部匹配并高亮。`select` 时选中光标处或之后最近的匹配。
+    pub(super) fn refresh_find(&mut self, select: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.session.active else {
+            return;
+        };
+        let Some(editor) = self.editors.get(&id).cloned() else {
+            return;
+        };
+        if !self.find_is_open() {
+            return;
+        }
+        if self.find_decorated != Some(id) {
+            self.clear_find_highlights(cx);
+        }
+
+        let text = editor.read(cx).text(cx);
+        let cursor = editor
+            .read(cx)
+            .selections(cx)
+            .first()
+            .map_or(0, |range| range.start);
+        let invalid_regex = self.t("find.invalid_regex");
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        find.refresh_task = None;
+        let pattern = find.query.read(cx).value().to_string();
+        let within = find.in_selection.clone().unwrap_or(0..text.len());
+        find.error = None;
+        find.matches = match SearchQuery::new(&pattern, find.options) {
+            Ok(query) => query.find_all(&text, within, MATCH_LIMIT + 1),
+            Err(SearchError::Empty) => Vec::new(),
+            Err(SearchError::InvalidRegex(detail)) => {
+                find.error = Some(format!("{invalid_regex}：{detail}").into());
+                Vec::new()
+            }
+        };
+        find.truncated = find.matches.len() > MATCH_LIMIT;
+        find.matches.truncate(MATCH_LIMIT);
+        find.current = find
+            .matches
+            .iter()
+            .position(|range| range.start >= cursor)
+            .or((!find.matches.is_empty()).then_some(0));
+
+        let matches = find.matches.clone();
+        let target = select
+            .then(|| {
+                find.current
+                    .and_then(|index| find.matches.get(index).cloned())
+            })
+            .flatten();
+        let color = style::find_match_color(cx);
+        editor.update(cx, |editor, cx| {
+            editor.set_search_matches(&matches, color, cx);
+            if let Some(target) = target {
+                editor.select_range(target, cx);
+            }
+        });
+        self.find_decorated = Some(id);
+        cx.notify();
+    }
+
+    /// 下一个（`forward`）或上一个匹配，从当前选区算起，到头后绕回。
+    pub(super) fn find_step(&mut self, forward: bool, _: &mut Window, cx: &mut Context<Self>) {
+        // 还在等防抖时先把匹配算出来。
+        if self
+            .find
+            .as_ref()
+            .is_some_and(|find| find.refresh_task.is_some())
+        {
+            self.refresh_find(false, cx);
+        }
+        let Some(editor) = self.active_editor().cloned() else {
+            return;
+        };
+        let selection = editor
+            .read(cx)
+            .selections(cx)
+            .first()
+            .cloned()
+            .unwrap_or(0..0);
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        if find.matches.is_empty() {
+            return;
+        }
+
+        let index = if forward {
+            find.matches
+                .iter()
+                .position(|range| {
+                    range.start > selection.start
+                        || (range.start == selection.start && range.end > selection.end)
+                })
+                .unwrap_or(0)
+        } else {
+            find.matches
+                .iter()
+                .rposition(|range| range.start < selection.start)
+                .unwrap_or(find.matches.len() - 1)
+        };
+        find.current = Some(index);
+        let target = find.matches[index].clone();
+        editor.update(cx, |editor, cx| editor.select_range(target, cx));
+        cx.notify();
+    }
+
+    /// 替换当前选中的匹配，然后跳到下一个；选中的不是匹配时只跳到下一个。
+    pub(super) fn replace_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.active_editor().cloned() else {
+            return;
+        };
+        let Some(find) = self.find.as_ref() else {
+            return;
+        };
+        let selection = editor
+            .read(cx)
+            .selections(cx)
+            .first()
+            .cloned()
+            .unwrap_or(0..0);
+        let pattern = find.query.read(cx).value().to_string();
+        let replacement = find.replacement.read(cx).value().to_string();
+        let Ok(query) = SearchQuery::new(&pattern, find.options) else {
+            return;
+        };
+
+        if find.matches.contains(&selection) {
+            let text = editor.read(cx).text(cx);
+            let replaced = query.replacement_for(&text, selection.clone(), &replacement);
+            let len = replaced.len();
+            editor.update(cx, |editor, cx| {
+                editor.apply_edits(
+                    vec![Edit {
+                        range: selection,
+                        text: replaced,
+                        selection: len..len,
+                    }],
+                    window,
+                    cx,
+                )
+            });
+            self.refresh_find(false, cx);
+        }
+        self.find_step(true, window, cx);
+    }
+
+    /// 替换全部匹配，整段一次写回，撤销是一步。
+    pub(super) fn replace_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.active_editor().cloned() else {
+            return;
+        };
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        let pattern = find.query.read(cx).value().to_string();
+        let replacement = find.replacement.read(cx).value().to_string();
+        let Ok(query) = SearchQuery::new(&pattern, find.options) else {
+            return;
+        };
+        let text = editor.read(cx).text(cx);
+        let within = find.in_selection.clone().unwrap_or(0..text.len());
+        let Some((range, replaced, count)) = query.replace_all(&text, within, &replacement) else {
+            return;
+        };
+
+        // 「仅在选区内」的范围跟着这次替换伸缩。
+        if let Some(scope) = find.in_selection.as_mut() {
+            let delta = replaced.len() as isize - range.len() as isize;
+            scope.end = (scope.end as isize + delta).max(scope.start as isize) as usize;
+        }
+        editor.update(cx, |editor, cx| {
+            editor.apply_edits(
+                vec![Edit {
+                    range,
+                    text: replaced,
+                    selection: 0..0,
+                }],
+                window,
+                cx,
+            )
+        });
+        let message = notelet_core::i18n::t_args(
+            self.locale,
+            "find.replaced",
+            &[("count", count.to_string())],
+        );
+        self.set_status(message, cx);
+        self.refresh_find(false, cx);
+    }
+
+    fn toggle_find_option(
+        &mut self,
+        change: impl FnOnce(&mut SearchOptions),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        change(&mut find.options);
+        self.refresh_find(true, cx);
+    }
+
+    fn toggle_in_selection(&mut self, cx: &mut Context<Self>) {
+        let selection = self
+            .active_editor()
+            .and_then(|editor| editor.read(cx).selections(cx).first().cloned())
+            .filter(|range| !range.is_empty());
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        find.in_selection = match find.in_selection {
+            Some(_) => None,
+            None => selection,
+        };
+        self.refresh_find(false, cx);
+    }
+
+    pub(super) fn render_find_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let find = self.find.as_ref().filter(|find| find.open)?;
+        let theme = cx.theme();
+        let (border, popover, muted, danger) = (
+            theme.border,
+            theme.popover,
+            theme.muted_foreground,
+            theme.danger,
+        );
+        let t = |key: &str| SharedString::from(self.t(key));
+
+        let count: SharedString = if find.query.read(cx).value().is_empty() {
+            SharedString::default()
+        } else if find.matches.is_empty() {
+            t("find.no_results")
+        } else {
+            let total = if find.truncated {
+                format!("{}+", MATCH_LIMIT)
+            } else {
+                find.matches.len().to_string()
+            };
+            let current = find.current.map_or(0, |index| index + 1);
+            format!("{current} / {total}").into()
+        };
+
+        let options = find.options;
+        let toggle = |id: &'static str, label: Toggle, selected: bool, tooltip: &str| {
+            let button = Button::new(id)
+                .ghost()
+                .xsmall()
+                .selected(selected)
+                .tooltip(t(tooltip));
+            match label {
+                Toggle::Icon(icon) => button.icon(Icon::new(icon)),
+                Toggle::Text(text) => button.label(text),
+            }
+        };
+
+        let mode_toggle = |mode: SearchMode| {
+            cx.listener(move |this: &mut Self, _, _, cx| {
+                this.toggle_find_option(
+                    |options| {
+                        options.mode = if options.mode == mode {
+                            SearchMode::Normal
+                        } else {
+                            mode
+                        }
+                    },
+                    cx,
+                )
+            })
+        };
+
+        let search_row = h_flex()
+            .gap_1()
+            .items_center()
+            .child(
+                Button::new("find-toggle-replace")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(if find.replace_mode {
+                        Lucide::ChevronDown
+                    } else {
+                        Lucide::ChevronRight
+                    }))
+                    .tooltip(t("command.replace"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(find) = this.find.as_mut() {
+                            find.replace_mode = !find.replace_mode;
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&find.query).small()),
+            )
+            .child(
+                div()
+                    .min_w(px(56.))
+                    .text_xs()
+                    .text_color(muted)
+                    .child(count),
+            )
+            .child(
+                toggle(
+                    "find-case",
+                    Toggle::Icon(Lucide::CaseSensitive),
+                    options.case_sensitive,
+                    "find.case_sensitive",
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_find_option(|o| o.case_sensitive = !o.case_sensitive, cx)
+                })),
+            )
+            .child(
+                toggle(
+                    "find-word",
+                    Toggle::Icon(Lucide::WholeWord),
+                    options.whole_word,
+                    "find.whole_word",
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_find_option(|o| o.whole_word = !o.whole_word, cx)
+                })),
+            )
+            .child(
+                toggle(
+                    "find-extended",
+                    Toggle::Text("\\n"),
+                    options.mode == SearchMode::Extended,
+                    "find.extended",
+                )
+                .on_click(mode_toggle(SearchMode::Extended)),
+            )
+            .child(
+                toggle(
+                    "find-regex",
+                    Toggle::Icon(Lucide::Regex),
+                    options.mode == SearchMode::Regex,
+                    "find.regex",
+                )
+                .on_click(mode_toggle(SearchMode::Regex)),
+            )
+            .children((options.mode == SearchMode::Regex).then(|| {
+                toggle(
+                    "find-dot-all",
+                    Toggle::Text(".\u{21b5}"),
+                    options.dot_matches_newline,
+                    "find.dot_matches_newline",
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_find_option(|o| o.dot_matches_newline = !o.dot_matches_newline, cx)
+                }))
+            }))
+            .child(
+                toggle(
+                    "find-in-selection",
+                    Toggle::Icon(Lucide::SquareDashedText),
+                    find.in_selection.is_some(),
+                    "find.in_selection",
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_in_selection(cx))),
+            )
+            .child(
+                Button::new("find-prev")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(Lucide::ChevronUp))
+                    .tooltip(t("find.previous"))
+                    .disabled(find.matches.is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| this.find_step(false, window, cx))),
+            )
+            .child(
+                Button::new("find-next")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(Lucide::ChevronDown))
+                    .tooltip(t("find.next"))
+                    .disabled(find.matches.is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| this.find_step(true, window, cx))),
+            )
+            .child(
+                Button::new("find-close")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(IconName::Close))
+                    .tooltip(t("find.close"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
+            );
+
+        let replace_row = find.replace_mode.then(|| {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .pl(px(26.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&find.replacement).small()),
+                )
+                .child(
+                    Button::new("find-replace-one")
+                        .xsmall()
+                        .label(t("find.replace_one"))
+                        .disabled(find.matches.is_empty())
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.replace_current(window, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("find-replace-all")
+                        .xsmall()
+                        .label(t("find.replace_all"))
+                        .disabled(find.matches.is_empty())
+                        .on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))),
+                )
+        });
+
+        let panel = v_flex()
+            .id("find-bar")
+            .absolute()
+            .top(px(8.))
+            .right(px(style::SCROLLBAR_ALLOWANCE + 8.))
+            .w(px(520.))
+            .max_w_full()
+            .p_1p5()
+            .gap_1()
+            .rounded(px(style::FLOAT_RADIUS))
+            .border_1()
+            .border_color(border)
+            .bg(popover)
+            .shadow_lg()
+            .occlude()
+            .child(search_row)
+            .children(replace_row)
+            .children(
+                find.error
+                    .clone()
+                    .map(|error| div().pl(px(26.)).text_xs().text_color(danger).child(error)),
+            );
+        Some(panel.into_any_element())
+    }
+}
+
+#[cfg(test)]
+impl Workbench {
+    /// 测试用：填入查找词与替换串，并立即查找。
+    pub(super) fn set_find_text(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(find) = self.find.as_ref() else {
+            return;
+        };
+        let (query_input, replacement_input) = (find.query.clone(), find.replacement.clone());
+        query_input.update(cx, |input, cx| {
+            input.set_value(query.to_string(), window, cx)
+        });
+        replacement_input.update(cx, |input, cx| {
+            input.set_value(replacement.to_string(), window, cx)
+        });
+        self.refresh_find(true, cx);
+    }
+}
+
+/// 开关按钮上显示的内容。
+enum Toggle {
+    Icon(Lucide),
+    Text(&'static str),
+}

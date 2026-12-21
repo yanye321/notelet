@@ -131,6 +131,15 @@ pub(crate) fn apply_palette(cx: &mut App) {
     });
 }
 
+/// 查找匹配的底色：琥珀色，和蓝色的选区（当前匹配）区分开。
+pub(super) fn find_match_color(cx: &App) -> Hsla {
+    if Theme::global(cx).mode.is_dark() {
+        rgba(0xe0a01e55).into()
+    } else {
+        rgba(0xf5b70059).into()
+    }
+}
+
 /// 悬停时的淡底色，亮暗主题通用。
 pub(super) fn hover_background() -> Hsla {
     rgba(0x8080801a).into()

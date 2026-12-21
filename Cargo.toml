@@ -61,6 +61,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["NSG
 percent-encoding = "2"
 # 取 gpui 窗口的原生句柄（Windows 的 HWND、macOS 的 NSView）；与 gpui 用同一版本。
 raw-window-handle = "0.6"
+# 查找替换的正则模式；gpui-kit 也依赖它，不额外编译一份。
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 # YAML 互转用；`serde_yaml` 已停止维护。
 serde-saphyr = "1"
