@@ -46,7 +46,7 @@ $d = $d.Replace("a/target/pristine/src/", "a/crates/gpui_platform_windows/src/")
 
 `TextWrapper` 给每一行建一个 `LineItem`（长度、缩进、换行区间、宽度区间）放进 SumTree，每行连同汇总约 95 字节，关闭软换行时也照建。130 万行的文件因此在 rope（约 19 MB）之外多占约 125 MB。Notelet 的大文件模式本来就关闭软换行，这些记录全是多余的。
 
-补丁：不换行（`wrap_width` 为 `None`）时不建 `lines`，每个逻辑行就是一个显示行，行数、行号换算、显示点换算直接用 rope 的行索引回答；最长行（用于横向滚动宽度）记在 `PlainLines` 里：行按约 1024 行分块，每块记自己的最长行，编辑只重扫碰到的块（0.7.0 碰到最长行时整篇重扫，130 万行每次按键约 17 ms，0.7.1 改为分块后约 13 µs）。`line(row)` 改为返回 `Cow<LineItem>`，不换行时现做一个。打开软换行后照原样逐行建立。
+补丁：不换行（`wrap_width` 为 `None`）时不建 `lines`，每个逻辑行就是一个显示行，行数、行号换算、显示点换算直接用 rope 的行索引回答；最长行（用于横向滚动宽度）记在 `PlainLines` 里：行按约 1024 行分块，每块记自己的最长行，编辑只重扫碰到的块（0.7.0 碰到最长行时整篇重扫，130 万行每次按键约 17 ms；改为分块后约 13 µs）。`line(row)` 改为返回 `Cow<LineItem>`，不换行时现做一个。打开软换行后照原样逐行建立。
 
 实测（release，Windows，17 MB、132 万行 JSON）：编辑器堆内存从约 145 MB 降到约 20 MB。原版 `display_map` 的测试与补丁新增的 `unwrapped_rows_follow_edits_without_line_items`、`unwrapped_blocks_match_a_full_scan` 都通过。
 
