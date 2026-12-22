@@ -22,6 +22,7 @@ mod report;
 mod settings_page;
 mod style;
 
+pub(crate) use preview::LANGUAGES;
 pub(crate) use style::apply_palette;
 mod zoom;
 
@@ -446,6 +447,8 @@ impl Workbench {
             soft_wrap: self.settings.soft_wrap && !large,
             show_whitespace: self.settings.show_whitespace,
             tab_size: self.settings.tab_size,
+            auto_close: self.settings.auto_close,
+            smart_home: self.settings.smart_home,
         }
     }
 
@@ -1636,6 +1639,18 @@ impl Workbench {
                 editor.update(cx, |editor, cx| {
                     editor.set_show_whitespace(show, window, cx)
                 });
+            }
+        }
+        if settings.auto_close != before.auto_close {
+            let enabled = settings.auto_close;
+            for editor in self.editors.values() {
+                editor.update(cx, |editor, cx| editor.set_auto_close(enabled, window, cx));
+            }
+        }
+        if settings.smart_home != before.smart_home {
+            let enabled = settings.smart_home;
+            for editor in self.editors.values() {
+                editor.update(cx, |editor, _| editor.set_smart_home(enabled));
             }
         }
         if !settings.persist_drafts && before.persist_drafts {

@@ -6,8 +6,9 @@ use std::ops::Range;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{
-    Copy, Cut, Editor, EditorState, InputEvent, Paste, RangeDecoration, RangeDecorationCollection,
-    RangeDecorationStyle, RopeExt as _, SelectAll, TabSize,
+    Copy, Cut, Editor, EditorState, InputEvent, MoveHome, Paste, RangeDecoration,
+    RangeDecorationCollection, RangeDecorationStyle, RopeExt as _, SelectAll, SelectToStartOfLine,
+    TabSize,
 };
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
@@ -123,6 +124,8 @@ pub struct TextEditor {
     search_matches: RangeDecorationCollection,
     /// 文本改过，括号方框要重新算。
     brackets_stale: bool,
+    /// 智能 Home，见 [Self::on_home]。
+    smart_home: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -134,6 +137,10 @@ pub struct EditorOptions {
     pub soft_wrap: bool,
     pub show_whitespace: bool,
     pub tab_size: u8,
+    /// 自动配对括号与引号，规则见 [crate::register_editing_rules]。
+    pub auto_close: bool,
+    /// 智能 Home：先到首个非空白字符，再到行首。
+    pub smart_home: bool,
 }
 
 impl Default for EditorOptions {
@@ -142,6 +149,8 @@ impl Default for EditorOptions {
             language: "plain".to_string(),
             soft_wrap: false,
             show_whitespace: false,
+            auto_close: true,
+            smart_home: true,
             tab_size: 4,
         }
     }
@@ -170,6 +179,7 @@ impl TextEditor {
                 .searchable(false)
                 .soft_wrap(options.soft_wrap)
                 .show_whitespaces(options.show_whitespace)
+                .auto_close(options.auto_close)
                 .tab_size(TabSize {
                     tab_size: usize::from(options.tab_size.max(1)),
                     hard_tabs: false,
@@ -211,6 +221,7 @@ impl TextEditor {
             brackets,
             search_matches,
             brackets_stale: false,
+            smart_home: options.smart_home,
             _subscriptions: [changed, moved],
         }
     }
@@ -306,6 +317,54 @@ impl TextEditor {
     pub fn set_show_whitespace(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.state
             .update(cx, |state, cx| state.set_show_whitespaces(show, window, cx));
+    }
+
+    /// 打开或关闭智能 Home。
+    pub fn set_smart_home(&mut self, enabled: bool) {
+        self.smart_home = enabled;
+    }
+
+    /// 智能 Home（`select` 时是 Shift+Home）：光标在逻辑行的第一个视觉行上时，在首个非空白字符与
+    /// 行首之间切换，并停止传播；其余情况（关着、某个光标在软换行的续行上）交给编辑器原有的
+    /// Home，即到视觉行开头。多光标逐个处理。
+    fn on_home(&mut self, select: bool, cx: &mut Context<Self>) {
+        if !self.smart_home {
+            return;
+        }
+
+        let carets = {
+            let state = self.state.read(cx);
+            let rope = state.text();
+            let map = state.display_map();
+            let mut carets = Vec::new();
+            for (range, reversed) in state.selections() {
+                let (anchor, head) = if reversed {
+                    (range.end, range.start)
+                } else {
+                    (range.start, range.end)
+                };
+                let row = rope.offset_to_point(head).row;
+                // 续行上的光标（含停在折行处的）交给原有的 Home，它知道光标画在哪一个视觉行。
+                if map.offset_to_display_row(head, false) != map.buffer_line_to_display_row(row) {
+                    return;
+                }
+                let start = rope.line_start_offset(row);
+                let line = rope.slice_line(row).to_string();
+                let line = line.trim_end_matches(['\n', '\r']);
+                let target = start + editing::smart_home_column(line, head - start);
+                carets.push((if select { anchor } else { target }, target));
+            }
+            carets
+        };
+
+        self.restore_carets(&carets, cx);
+        cx.stop_propagation();
+    }
+
+    /// 打开或关闭括号与引号的自动配对。
+    pub fn set_auto_close(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |state, cx| state.set_auto_close(enabled, window, cx));
     }
 
     /// 切换语法高亮的语言。
@@ -873,6 +932,10 @@ impl Render for TextEditor {
         div()
             .size_full()
             .key_context("NoteletEditor")
+            .capture_action(cx.listener(|this, _: &MoveHome, _, cx| this.on_home(false, cx)))
+            .capture_action(
+                cx.listener(|this, _: &SelectToStartOfLine, _, cx| this.on_home(true, cx)),
+            )
             .on_action(cx.listener(Self::on_toggle_comment))
             .on_action(cx.listener(Self::on_move_line_up))
             .on_action(cx.listener(Self::on_move_line_down))

@@ -572,6 +572,28 @@ impl Workbench {
                         },
                     ))
                     .item(
+                        switch(
+                            "settings.auto_close",
+                            s.auto_close,
+                            defaults.auto_close,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.auto_close = value);
+                            },
+                        )
+                        .description(t("settings.auto_close_hint")),
+                    )
+                    .item(
+                        switch(
+                            "settings.smart_home",
+                            s.smart_home,
+                            defaults.smart_home,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.smart_home = value);
+                            },
+                        )
+                        .description(t("settings.smart_home_hint")),
+                    )
+                    .item(
                         number(
                             "settings.tab_size",
                             f64::from(s.tab_size),

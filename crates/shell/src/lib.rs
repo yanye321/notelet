@@ -14,7 +14,7 @@ mod netimg;
 #[cfg(test)]
 extern crate gpui_kit as gpui;
 
-pub use languages::register_languages;
+pub use languages::{register_editing_rules, register_languages};
 pub use mdview::{MarkdownPreview, MarkdownPreviewEvent};
 pub use netimg::NetworkConfig;
 

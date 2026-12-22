@@ -118,6 +118,10 @@ pub struct Settings {
     pub tab_size: u8,
     pub soft_wrap: bool,
     pub show_whitespace: bool,
+    /// 输入开括号或引号时自动补上闭合的那一个。
+    pub auto_close: bool,
+    /// 按 Home 先到行首的第一个非空白字符，再按一次到行首。
+    pub smart_home: bool,
     /// 自动保存防抖时间，毫秒。
     pub autosave_ms: u64,
     /// 是否持久化草稿；关闭后退出即丢弃，适合处理敏感内容。
@@ -166,6 +170,8 @@ impl Default for Settings {
             tab_size: 4,
             soft_wrap: true,
             show_whitespace: false,
+            auto_close: true,
+            smart_home: true,
             autosave_ms: 500,
             persist_drafts: true,
             closed_draft_days: 7,

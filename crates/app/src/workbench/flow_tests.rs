@@ -16,6 +16,7 @@ struct Fixture {
 fn open(cx: &mut TestAppContext) -> (Fixture, Entity<Workbench>, &mut VisualTestContext) {
     cx.update(gpui_kit::init);
     notelet_shell::register_languages();
+    cx.update(|cx| notelet_shell::register_editing_rules(&super::LANGUAGES, cx));
     let dir = tempfile::tempdir().expect("tempdir");
     let data = DataDir::new(dir.path().join("data"));
     let startup = Startup {
@@ -2129,4 +2130,79 @@ fn mini_window_hides_the_chrome_and_restores_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| view.mini.is_none()));
     assert_eq!(active_text(&view, cx), "note");
+}
+
+/// 把光标放到 `offset`，焦点交给编辑器。
+fn place_caret(view: &Entity<Workbench>, offset: usize, cx: &mut VisualTestContext) {
+    let editor = view.read_with(cx, |view, _| view.active_editor().cloned().expect("editor"));
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.select_range(offset..offset, cx);
+            editor.focus(window, cx);
+        })
+    });
+    cx.run_until_parked();
+}
+
+fn selection(view: &Entity<Workbench>, cx: &mut VisualTestContext) -> std::ops::Range<usize> {
+    view.read_with(cx, |view, cx| {
+        let editor = view.active_editor().expect("editor").read(cx);
+        editor.selections(cx).first().cloned().expect("selection")
+    })
+}
+
+#[gpui_kit::test]
+fn brackets_and_quotes_pair_in_plain_text_unless_turned_off(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "", cx);
+    place_caret(&view, 0, cx);
+    cx.simulate_input("(");
+    assert_eq!(active_text(&view, cx), "()", "纯文本也配对");
+    // 输入闭括号越过补上的那个，不重复。
+    cx.simulate_input(")");
+    assert_eq!(active_text(&view, cx), "()");
+    cx.simulate_input(" '");
+    assert_eq!(active_text(&view, cx), "() '", "纯文本里单引号不配对");
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.auto_close = false)
+        })
+    });
+    type_text(&view, "", cx);
+    place_caret(&view, 0, cx);
+    cx.simulate_input("[\"");
+    assert_eq!(active_text(&view, cx), "[\"", "关掉后不配对");
+}
+
+#[gpui_kit::test]
+fn home_goes_to_the_indent_first_then_to_the_line_start(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "a\n    let x = 1;\n", cx);
+    let end = "a\n    let x = 1;".len();
+    place_caret(&view, end, cx);
+
+    cx.simulate_keystrokes("home");
+    assert_eq!(selection(&view, cx), 6..6, "先到首个非空白字符");
+    cx.simulate_keystrokes("home");
+    assert_eq!(selection(&view, cx), 2..2, "再按到行首");
+    cx.simulate_keystrokes("home");
+    assert_eq!(selection(&view, cx), 6..6);
+
+    place_caret(&view, end, cx);
+    cx.simulate_keystrokes("shift-home");
+    assert_eq!(
+        selection(&view, cx),
+        6..end,
+        "Shift+Home 选到首个非空白字符"
+    );
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.smart_home = false)
+        })
+    });
+    place_caret(&view, end, cx);
+    cx.simulate_keystrokes("home");
+    assert_eq!(selection(&view, cx), 2..2, "关掉后直接到行首");
 }

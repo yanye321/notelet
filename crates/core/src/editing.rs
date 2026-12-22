@@ -610,6 +610,13 @@ pub fn parse_line_target(input: &str) -> Option<(usize, usize)> {
     Some((line.max(1) - 1, column.max(1) - 1))
 }
 
+/// 智能 Home 的目标列（字节，相对行首）：光标正好在首个非空白字符上时到行首，否则到首个非空白字符。
+/// 整行都是空白时首个非空白字符取行尾。`line` 不含换行符。
+pub fn smart_home_column(line: &str, column: usize) -> usize {
+    let first = line.len() - line.trim_start_matches([' ', '\t']).len();
+    if column == first { 0 } else { first }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,5 +847,34 @@ mod tests {
         assert_eq!(parse_line_target("5:"), Some((4, 0)));
         assert_eq!(parse_line_target("x"), None);
         assert_eq!(parse_line_target(""), None);
+    }
+
+    #[test]
+    fn smart_home_toggles_between_indent_and_line_start() {
+        assert_eq!(
+            smart_home_column("    let x = 1;", 10),
+            4,
+            "行中间先到首个非空白字符"
+        );
+        assert_eq!(
+            smart_home_column("    let x = 1;", 4),
+            0,
+            "已在那里时到行首"
+        );
+        assert_eq!(
+            smart_home_column("    let x = 1;", 0),
+            4,
+            "在行首时回到首个非空白字符"
+        );
+        assert_eq!(
+            smart_home_column("    let x = 1;", 2),
+            4,
+            "在缩进里也到首个非空白字符"
+        );
+        assert_eq!(smart_home_column("\tx", 2), 1);
+        assert_eq!(smart_home_column("no indent", 5), 0);
+        assert_eq!(smart_home_column("no indent", 0), 0);
+        assert_eq!(smart_home_column("   ", 1), 3, "全是空白时取行尾");
+        assert_eq!(smart_home_column("", 0), 0);
     }
 }

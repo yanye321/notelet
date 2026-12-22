@@ -17,6 +17,7 @@ futures.workspace = true
 log.workspace = true
 gpui-kit.workspace = true
 markdown.workspace = true
+regex.workspace = true
 tree-sitter.workspace = true
 tree-sitter-ini.workspace = true
 notelet-core.workspace = true

@@ -4854,6 +4854,7 @@ dependencies = [
  "log",
  "markdown",
  "notelet-core",
+ "regex",
  "tree-sitter",
  "tree-sitter-ini",
 ]
