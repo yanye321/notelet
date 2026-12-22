@@ -21,10 +21,10 @@ use notelet_shell::actions::{
 
 use super::{
     About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CyclePreview,
-    CycleTheme, FindInAllTabs, GoToLine, NewTab, OpenDataDir, OpenFile, OpenHistory, OpenSettings,
-    RenameTab, ReopenClosedTab, RunTextOp, SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar,
-    ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench,
-    ZoomIn, ZoomOut, ZoomReset,
+    CycleTheme, FindInAllTabs, GoToLine, NewTab, OpenDataDir, OpenFavorites, OpenFile, OpenHistory,
+    OpenSettings, RenameTab, ReopenClosedTab, RunTextOp, SaveFile, SaveFileAs, SetLanguage,
+    ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace,
+    Workbench, ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// 面板条目对应的动作。
@@ -63,6 +63,7 @@ impl Workbench {
                     action("command.close_other_tabs", CloseOtherTabs),
                     action("command.reopen_tab", ReopenClosedTab),
                     action("command.history", OpenHistory),
+                    action("command.open_favorites", OpenFavorites),
                     action("command.compare", CompareTabs),
                     action("command.settings", OpenSettings),
                     action("command.open_data_dir", OpenDataDir),

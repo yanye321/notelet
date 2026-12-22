@@ -1134,6 +1134,66 @@ fn jwt_decode_opens_a_json_tab(cx: &mut TestAppContext) {
     assert!(active_text(&view, cx).contains("\"sub\": \"1\""));
 }
 #[gpui_kit::test]
+fn favorites_outlive_history_and_open_from_the_list(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, id) = open_file_tab(&fixture, &view, "keep.sql", "select 1;\n", cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.toggle_favorite(id, window, cx)));
+    assert!(view.read_with(cx, |view, _| view.session.is_favorite(&path)));
+
+    // 清空历史不动收藏；「收藏」筛选里仍然列出它。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.session.recent_files.clear();
+            view.open_favorites_page(window, cx);
+        })
+    });
+    let titles = |view: &Entity<Workbench>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.history_entries(cx)
+                .into_iter()
+                .map(|entry| entry.title)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(titles(&view, cx), vec!["keep.sql".to_string()]);
+
+    // 关掉标签后从收藏打开。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close(id, window, cx)));
+    cx.update(|window, cx| {
+        window.dispatch_action(Box::new(super::OpenFavorite { path: path.clone() }), cx)
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| {
+        view.session
+            .active_tab()
+            .is_some_and(|tab| tab.file_path() == Some(path.as_path()))
+    }));
+
+    // 「收藏」筛选下删除一行是取消收藏。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.open_favorites_page(window, cx);
+            view.delete_history(super::history::HistoryKey::File(path.clone()), window, cx);
+        })
+    });
+    assert!(view.read_with(cx, |view, _| !view.session.is_favorite(&path)));
+    assert!(
+        view.read_with(cx, |view, _| view
+            .session
+            .recent_files
+            .iter()
+            .any(|recent| recent.path == path)),
+        "取消收藏不动历史"
+    );
+
+    // 收藏写进了会话。
+    view.update(cx, |view, cx| view.toggle_favorite_path(&path, cx));
+    cx.update(|window, cx| view.update(cx, |view, cx| view.flush_now(window, cx)));
+    cx.run_until_parked();
+    let saved = fixture.data.load_session().expect("session").session;
+    assert_eq!(saved.favorites.len(), 1);
+}
+#[gpui_kit::test]
 fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext) {
     let (_fixture, _view, cx) = open(cx);
     install_default_keys(cx);

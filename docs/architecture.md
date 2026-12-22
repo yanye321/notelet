@@ -80,6 +80,8 @@ struct Session {
     tabs: Vec<Tab>,
     active: Option<TabId>,        // 活动标签的 id，不用下标，重排与关闭时不会错位
     recently_closed: Vec<ClosedTab>,
+    recent_files: Vec<RecentFile>,  // 打开过的文件，最多 100 条，按路径去重
+    favorites: Vec<FavoriteFile>,   // 收藏的文件，不受 100 条上限与「清空历史」影响
     window: WindowState,
 }
 

@@ -229,6 +229,7 @@ impl Workbench {
                     is_only: count == 1,
                     is_active: active,
                     has_path: self.tab_path(tab).is_some(),
+                    favorite: tab.file_path().map(|path| self.session.is_favorite(path)),
                     discard: match tab.kind {
                         TabKind::Draft => Some(labels.delete_draft.clone()),
                         TabKind::File { dirty: true, .. } => Some(labels.discard_changes.clone()),
@@ -1455,6 +1456,8 @@ struct TabMenu {
     is_only: bool,
     is_active: bool,
     has_path: bool,
+    /// 文件标签是否已收藏；草稿是 `None`，不显示收藏项。
+    favorite: Option<bool>,
     /// 「关闭并删除草稿」或「关闭并丢弃修改」；没改过的文件标签没有可丢的，不显示。
     discard: Option<SharedString>,
     labels: Rc<TabMenuLabels>,
@@ -1493,6 +1496,16 @@ impl TabMenu {
                 .item(item(&labels.copy_path, Workbench::copy_path))
                 .item(item(&labels.reveal, Workbench::reveal));
         }
+        if let Some(favorite) = self.favorite {
+            let label = if favorite {
+                &labels.remove_favorite
+            } else {
+                &labels.add_favorite
+            };
+            menu = menu
+                .separator()
+                .item(item(label, Workbench::toggle_favorite));
+        }
         menu
     }
 }
@@ -1508,6 +1521,8 @@ struct TabMenuLabels {
     compare: SharedString,
     copy_path: SharedString,
     reveal: SharedString,
+    add_favorite: SharedString,
+    remove_favorite: SharedString,
 }
 
 impl TabMenuLabels {
@@ -1523,6 +1538,8 @@ impl TabMenuLabels {
             compare: t("command.compare_with_active"),
             copy_path: t("command.copy_path"),
             reveal: t("command.reveal"),
+            add_favorite: t("command.add_favorite"),
+            remove_favorite: t("command.remove_favorite"),
         }
     }
 }

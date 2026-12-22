@@ -244,6 +244,13 @@ pub struct RecentFile {
     pub used_at: DateTime<Utc>,
 }
 
+/// 收藏的一个文件。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FavoriteFile {
+    pub path: PathBuf,
+    pub added_at: DateTime<Utc>,
+}
+
 /// 「历史」里最多记多少个文件。
 pub const RECENT_FILES_LIMIT: usize = 100;
 
@@ -405,6 +412,9 @@ pub struct Session {
     /// 打开过的文件，最近用过的在前。
     #[serde(default)]
     pub recent_files: Vec<RecentFile>,
+    /// 收藏的文件，最近加入的在前。不受 [`RECENT_FILES_LIMIT`] 限制，清空历史也不动它。
+    #[serde(default)]
+    pub favorites: Vec<FavoriteFile>,
     #[serde(default)]
     pub window: WindowState,
 }
@@ -428,6 +438,7 @@ impl Session {
             active: None,
             recently_closed: Vec::new(),
             recent_files: Vec::new(),
+            favorites: Vec::new(),
             window: WindowState::default(),
         };
         session.push_draft();
@@ -503,6 +514,32 @@ impl Session {
         let before = self.recent_files.len();
         self.recent_files.retain(|recent| recent.path != path);
         self.recent_files.len() != before
+    }
+
+    pub fn is_favorite(&self, path: &Path) -> bool {
+        self.favorites.iter().any(|favorite| favorite.path == path)
+    }
+
+    /// 加入或取消收藏，返回之后是否在收藏里。新加入的排在最前。
+    pub fn toggle_favorite(&mut self, path: &Path, now: DateTime<Utc>) -> bool {
+        if self.remove_favorite(path) {
+            return false;
+        }
+        self.favorites.insert(
+            0,
+            FavoriteFile {
+                path: path.to_path_buf(),
+                added_at: now,
+            },
+        );
+        true
+    }
+
+    /// 取消收藏，返回是否原本在收藏里。
+    pub fn remove_favorite(&mut self, path: &Path) -> bool {
+        let before = self.favorites.len();
+        self.favorites.retain(|favorite| favorite.path != path);
+        self.favorites.len() != before
     }
 
     /// 从「最近关闭」里取出一项，调用方负责删除它的草稿文件。
@@ -796,6 +833,29 @@ mod tests {
         let summary = super::summary_of(&long);
         assert_eq!(summary.chars().count(), 41);
         assert!(summary.ends_with('…'));
+    }
+
+    #[test]
+    fn favorites_toggle_and_survive_the_recent_files_cap() {
+        let mut session = Session::new_empty();
+        let now = Utc::now();
+        let path = std::path::Path::new("keep.sql");
+        assert!(session.toggle_favorite(path, now));
+        assert!(session.is_favorite(path));
+
+        for i in 0..super::RECENT_FILES_LIMIT + 5 {
+            session.note_recent_file(std::path::Path::new(&format!("f{i}")), now);
+        }
+        assert!(session.is_favorite(path), "收藏不受最近文件上限影响");
+
+        assert!(!session.toggle_favorite(path, now));
+        assert!(session.favorites.is_empty());
+    }
+
+    #[test]
+    fn old_sessions_without_favorites_still_load() {
+        let session: Session = serde_json::from_str(r#"{"tabs": []}"#).expect("load");
+        assert!(session.favorites.is_empty());
     }
 
     #[test]

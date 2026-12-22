@@ -3,6 +3,8 @@
 //! 文件来自 `Session::recent_files`（打开过就记，按路径去重）；草稿来自「最近关闭」。
 //! 按今天 / 昨天 / 更早分组，可以筛选、搜索、重新打开、删除与清空。
 //!
+//! 「收藏」筛选列出收藏的文件；在这里删除一行是取消收藏，不动历史。每个文件行都有星标，点一下加入或取消收藏。
+//!
 //! 多选：点行首的复选框、按住 Ctrl（macOS 上是 ⌘）点行，或按住 Shift 点出一段。有选中项时
 //! 点行只切换选中，页头换成「打开 / 删除 / 取消选择」。
 
@@ -44,6 +46,8 @@ pub(super) struct HistoryView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HistoryFilter {
     All,
+    /// 收藏的文件，不管在不在「最近文件」里。
+    Favorites,
     Files,
     Drafts,
 }
@@ -98,8 +102,10 @@ impl Workbench {
             .session
             .recent_files
             .iter()
-            .filter(|recent| !recent.path.exists())
-            .map(|recent| recent.path.clone())
+            .map(|recent| &recent.path)
+            .chain(self.session.favorites.iter().map(|favorite| &favorite.path))
+            .filter(|path| !path.exists())
+            .cloned()
             .collect();
         if let Some(history) = self.history.as_mut() {
             history.missing = missing;
@@ -155,25 +161,44 @@ impl Workbench {
             None => (HistoryFilter::All, String::new(), None),
         };
 
+        let file_entry = |path: &PathBuf, time: DateTime<Utc>| {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            HistoryEntry {
+                key: HistoryKey::File(path.clone()),
+                language: language_for(path).to_string(),
+                title: name,
+                detail: path.display().to_string(),
+                time,
+                missing: missing.is_some_and(|missing| missing.contains(path)),
+            }
+        };
+
         let mut entries = Vec::new();
-        if filter != HistoryFilter::Drafts {
-            entries.extend(self.session.recent_files.iter().map(|recent| {
-                let name = recent
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| recent.path.display().to_string());
-                HistoryEntry {
-                    key: HistoryKey::File(recent.path.clone()),
-                    language: language_for(&recent.path).to_string(),
-                    title: name,
-                    detail: recent.path.display().to_string(),
-                    time: recent.used_at,
-                    missing: missing.is_some_and(|missing| missing.contains(&recent.path)),
-                }
-            }));
+        match filter {
+            HistoryFilter::Favorites => {
+                // 按最近用过的时间排；没在「最近文件」里的用加入收藏的时间。
+                entries.extend(self.session.favorites.iter().map(|favorite| {
+                    let used = self
+                        .session
+                        .recent_files
+                        .iter()
+                        .find(|recent| recent.path == favorite.path)
+                        .map_or(favorite.added_at, |recent| recent.used_at);
+                    file_entry(&favorite.path, used)
+                }));
+            }
+            HistoryFilter::All | HistoryFilter::Files => entries.extend(
+                self.session
+                    .recent_files
+                    .iter()
+                    .map(|recent| file_entry(&recent.path, recent.used_at)),
+            ),
+            HistoryFilter::Drafts => {}
         }
-        if filter != HistoryFilter::Files {
+        if matches!(filter, HistoryFilter::All | HistoryFilter::Drafts) {
             entries.extend(
                 self.session
                     .recently_closed
@@ -253,7 +278,7 @@ impl Workbench {
     ) {
         match key {
             HistoryKey::File(path) => {
-                self.session.forget_recent_file(&path);
+                self.forget_history_file(&path);
                 self.history_changed(cx);
             }
             HistoryKey::Draft(id) => {
@@ -452,9 +477,7 @@ impl Workbench {
             let mut ids = Vec::new();
             for key in &keys {
                 match key {
-                    HistoryKey::File(path) => {
-                        this.session.forget_recent_file(path);
-                    }
+                    HistoryKey::File(path) => this.forget_history_file(path),
                     HistoryKey::Draft(id) => {
                         if this.session.forget_closed(*id).is_some() {
                             ids.push(*id);
@@ -485,7 +508,56 @@ impl Workbench {
         );
     }
 
-    fn set_history_filter(&mut self, filter: HistoryFilter, cx: &mut Context<Self>) {
+    /// 删掉一个文件行：「收藏」筛选下是取消收藏，其余筛选下是从「最近文件」里去掉。
+    fn forget_history_file(&mut self, path: &std::path::Path) {
+        if self
+            .history
+            .as_ref()
+            .is_some_and(|history| history.filter == HistoryFilter::Favorites)
+        {
+            self.session.remove_favorite(path);
+        } else {
+            self.session.forget_recent_file(path);
+        }
+    }
+
+    /// 加入或取消收藏一个文件，在左下角提示结果。
+    pub(super) fn toggle_favorite_path(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let added = self.session.toggle_favorite(path, chrono::Utc::now());
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        let key = if added {
+            "status.favorite_added"
+        } else {
+            "status.favorite_removed"
+        };
+        let message = notelet_core::i18n::t_args(self.locale, key, &[("name", name)]);
+        self.set_status(message, cx);
+        self.history_changed(cx);
+    }
+
+    /// 标签右键「加入收藏 / 取消收藏」。草稿没有文件，不能收藏。
+    pub(super) fn toggle_favorite(&mut self, id: TabId, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self
+            .tab(id)
+            .and_then(|tab| tab.file_path())
+            .map(std::path::Path::to_path_buf)
+        else {
+            return;
+        };
+        self.toggle_favorite_path(&path, cx);
+    }
+
+    /// 打开「历史」页并切到「收藏」筛选。
+    pub(super) fn open_favorites_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_history_page(window, cx);
+        self.clear_history_selection(cx);
+        self.set_history_filter(HistoryFilter::Favorites, cx);
+    }
+
+    pub(super) fn set_history_filter(&mut self, filter: HistoryFilter, cx: &mut Context<Self>) {
         if let Some(history) = self.history.as_mut() {
             history.filter = filter;
             cx.notify();
@@ -570,6 +642,11 @@ impl Workbench {
                     "history.filter_all",
                 ))
                 .child(filter_button(
+                    "history-favorites",
+                    HistoryFilter::Favorites,
+                    "history.filter_favorites",
+                ))
+                .child(filter_button(
                     "history-files",
                     HistoryFilter::Files,
                     "history.filter_files",
@@ -580,16 +657,19 @@ impl Workbench {
                     "history.filter_drafts",
                 ))
                 .child(div().w(px(220.)).child(Input::new(&history.search).small()))
-                .child(
-                    Button::new("history-clear")
-                        .ghost()
-                        .small()
-                        .icon(Icon::new(Lucide::Trash))
-                        .label(t("history.clear"))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.clear_history(window, cx)),
-                        ),
-                )
+                // 收藏不归「清空历史」管，「收藏」筛选下不显示这个按钮。
+                .when(filter != HistoryFilter::Favorites, |header| {
+                    header.child(
+                        Button::new("history-clear")
+                            .ghost()
+                            .small()
+                            .icon(Icon::new(Lucide::Trash))
+                            .label(t("history.clear"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.clear_history(window, cx)),
+                            ),
+                    )
+                })
         };
         let entries = self.history_entries(cx);
         let today = Local::now().date_naive();
@@ -630,7 +710,11 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .text_color(muted)
-                .child(t("history.empty"))
+                .child(t(if filter == HistoryFilter::Favorites {
+                    "history.favorites_empty"
+                } else {
+                    "history.empty"
+                }))
                 .into_any_element()
         } else {
             v_flex()
@@ -686,7 +770,45 @@ impl Workbench {
             detail = format!("{detail} · {}", self.t("history.open"));
         }
         let delete_key = entry.key.clone();
-        let delete_label = SharedString::from(self.t("history.delete"));
+        let in_favorites = self
+            .history
+            .as_ref()
+            .is_some_and(|history| history.filter == HistoryFilter::Favorites);
+        let delete_label = SharedString::from(self.t(if in_favorites {
+            "command.remove_favorite"
+        } else {
+            "history.delete"
+        }));
+        // 文件行的星标：收藏了的一直显示，没收藏的悬停时才显示。
+        let star = match &entry.key {
+            HistoryKey::File(path) => {
+                let favorite = self.session.is_favorite(path);
+                let path = path.clone();
+                let label = SharedString::from(self.t(if favorite {
+                    "command.remove_favorite"
+                } else {
+                    "command.add_favorite"
+                }));
+                Some(
+                    Button::new(("history-star", index))
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(Lucide::Star))
+                        .selected(favorite)
+                        .tooltip(label)
+                        .when(!favorite, |button| {
+                            button
+                                .invisible()
+                                .group_hover(group.clone(), |style| style.visible())
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_favorite_path(&path, cx);
+                        })),
+                )
+            }
+            HistoryKey::Draft(_) => None,
+        };
 
         h_flex()
             .id(("history-row", index))
@@ -773,6 +895,7 @@ impl Workbench {
                     .tooltip(move |window, cx| Tooltip::new(exact.clone()).build(window, cx))
                     .child(relative),
             )
+            .children(star)
             .child(
                 Button::new(("history-delete", index))
                     .ghost()

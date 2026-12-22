@@ -44,6 +44,7 @@ gpui_kit::assets::icon_assets!(
         Save,
         Search,
         SquareDashedText,
+        Star,
         Sun,
         SunMoon,
         TextWrap,

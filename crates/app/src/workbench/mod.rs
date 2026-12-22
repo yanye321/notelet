@@ -93,6 +93,7 @@ actions!(
         ChangeLanguage,
         GoToLine,
         FindInAllTabs,
+        OpenFavorites,
         ToggleMini,
         ToggleMiniPin,
         ZoomIn,
@@ -133,6 +134,13 @@ pub struct SetTheme {
 #[action(namespace = notelet, no_json)]
 pub struct ReopenClosed {
     pub id: TabId,
+}
+
+/// 打开收藏里的一个文件。
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = notelet, no_json)]
+pub struct OpenFavorite {
+    pub path: PathBuf,
 }
 
 /// 执行一个文本处理算子，`id` 对应 [`TextOp::id`]。
@@ -1829,6 +1837,12 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_change_language))
             .on_action(cx.listener(Self::on_set_language))
             .on_action(cx.listener(Self::on_go_to_line))
+            .on_action(cx.listener(|this, action: &OpenFavorite, window, cx| {
+                this.open_path(&action.path, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
+                this.open_favorites_page(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &FindInAllTabs, window, cx| {
                 this.open_find_all_tabs(window, cx)
             }))

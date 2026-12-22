@@ -21,10 +21,11 @@ use notelet_shell::actions::{
 
 use super::{
     About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, FindInAllTabs,
-    GoToLine, HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFile, OpenHistory,
-    OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme,
-    ShowAllApps, ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar,
-    ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
+    GoToLine, HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFavorite,
+    OpenFavorites, OpenFile, OpenHistory, OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile,
+    SaveFileAs, SetPreview, SetTheme, ShowAllApps, ToggleMenuBar, ToggleMini, ToggleSoftWrap,
+    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset,
+    ZoomWindow,
 };
 
 /// 菜单里的一项。
@@ -162,6 +163,8 @@ const MACOS: bool = cfg!(target_os = "macos");
 
 /// 「最近关闭」子菜单最多列出的标签数。
 const RECENTLY_CLOSED_IN_MENU: usize = 10;
+/// 「收藏」子菜单最多列出的文件数。
+const FAVORITES_IN_MENU: usize = 20;
 
 impl Workbench {
     /// 当前状态下的完整菜单：勾选项反映设置，「最近关闭」反映会话。
@@ -197,6 +200,31 @@ impl Workbench {
             closed.push(Entry::action(t("menu.show_all_history"), OpenHistory));
             file.push(Entry::submenu(t("menu.recently_closed"), closed));
         }
+        // 收藏：最近加入的在前，太多时只列前几个，其余在「管理收藏…」里。
+        let mut favorites: Vec<Entry> = self
+            .session
+            .favorites
+            .iter()
+            .take(FAVORITES_IN_MENU)
+            .map(|favorite| {
+                let name = favorite
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| favorite.path.display().to_string());
+                Entry::action(
+                    name,
+                    OpenFavorite {
+                        path: favorite.path.clone(),
+                    },
+                )
+            })
+            .collect();
+        if !favorites.is_empty() {
+            favorites.push(Entry::Separator);
+        }
+        favorites.push(Entry::action(t("menu.manage_favorites"), OpenFavorites));
+        file.push(Entry::submenu(t("menu.favorites"), favorites));
         file.push(Entry::action(t("menu.history"), OpenHistory));
         // macOS 上设置与退出在应用菜单里。
         if !MACOS {
