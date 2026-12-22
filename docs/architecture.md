@@ -229,7 +229,7 @@ otelet_core::imgcache，本次运行第一次写缓存前清理一次，没有�
 
 **(e) 大文件**
 
-总长度 > 5 MB，或任意一行 > 256 KB（如压缩的 JSON）时，自动以大文件模式打开：关闭 tree-sitter 语法高亮与软换行，并给出提示。依据是 M0 实测：大文本的内存主要花在语法高亮上（见 [M0 验证报告](./archive/m0-report.md)）。判定在 `notelet-core::large`。 大文件模式仍用 gpui-kit 编辑器，内存随行数线性增长（132 万行约 200 MB）；更低内存需要自写控件，v0.1 不做，分析见 [M0 验证报告](./archive/m0-report.md)第 10 节。
+总长度 > 5 MB，或任意一行 > 256 KB（如压缩的 JSON）时，自动以大文件模式打开：关闭 tree-sitter 语法高亮与软换行，并给出提示。依据是 M0 实测：大文本的内存主要花在语法高亮上（见 [M0 验证报告](./archive/m0-report.md)）。判定在 `notelet-core::large`。 大文件模式仍用 gpui-kit 编辑器。原版的换行层即使不换行也给每行建一条记录（每行约 95 字节，132 万行约 125 MB）；v0.7 起 `vendor/gpui-base` 的补丁让不换行时只保留 rope，同一文件进程内存从约 200 MB 降到约 50 MB（说明见 `vendor/README.md`）。GB 级文件仍要整份读进内存，那需要自写 mmap 控件，不做。
 
 **(f) Diff**
 

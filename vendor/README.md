@@ -35,3 +35,41 @@ $d = $d.Replace("a/target/pristine/src/", "a/crates/gpui_platform_windows/src/")
 ```
 
 生成的路径相对上游仓库根目录，可以直接 `git apply`。
+
+## gpui-base 1.0.0
+
+- 来源：crates.io `gpui-base` 1.0.0（gpui-kit 的输入框与编辑器所在的 crate）。
+- 只拷了 `src/`、`Cargo.toml`（去掉了 `[[test]]`、`[[bench]]`，对应的目录没拷）和 `LICENSE-APACHE`。
+- 改动：`gpui-base.patch`，相对原版 `src/` 生成。只改了 `input/editor/display_map/` 下的 `text_wrapper.rs`、`wrap_map.rs`、`display_map.rs`。
+
+### 为什么打补丁
+
+`TextWrapper` 给每一行建一个 `LineItem`（长度、缩进、换行区间、宽度区间）放进 SumTree，每行连同汇总约 95 字节，关闭软换行时也照建。130 万行的文件因此在 rope（约 19 MB）之外多占约 125 MB。Notelet 的大文件模式本来就关闭软换行，这些记录全是多余的。
+
+补丁：不换行（`wrap_width` 为 `None`）时不建 `lines`，每个逻辑行就是一个显示行，行数、行号换算、显示点换算直接用 rope 的行索引回答；最长行（用于横向滚动宽度）记在 `PlainLines` 里，编辑没碰到它时只按前面增减的行数平移，碰到时重新扫一遍。`line(row)` 改为返回 `Cow<LineItem>`，不换行时现做一个。打开软换行后照原样逐行建立。
+
+实测（release，Windows，17 MB、132 万行 JSON）：编辑器堆内存从约 145 MB 降到约 20 MB。原版 `display_map` 的 71 个测试与补丁新增的 `unwrapped_rows_follow_edits_without_line_items` 都通过。
+
+### 什么时候去掉
+
+上游合并同类改动后，删掉本目录和 `[patch.crates-io]` 里的 `gpui-base`，用 `NOTELET_MEM_FILE` 探针（见 `docs/roadmap.md` 第 2.6 节）与 `scripts/m0-bench.ps1` 复测。升级 gpui-kit 时要先把补丁应用到新版本上，应用不了就先不升级。
+
+### 跑原版测试
+
+`gpui-base` 不在 workspace 里，测试要拷到仓库外面跑（`text_view.rs` 的一个测试按上游仓库布局读 `../../../../README.md`）：
+
+```powershell
+$root = "$env:TEMP\gbt"; $crate = "$root\x\gpui-base"; $orig = "<registry>\gpui-base-1.0.0"
+Copy-Item vendor\gpui-base\src "$crate\src" -Recurse
+Copy-Item "$orig\Cargo.toml", "$orig\Cargo.lock", "$orig\README.md" $crate
+Copy-Item "$orig\tests", "$orig\benches" $crate -Recurse; Copy-Item "$orig\README.md" $root
+cargo test --manifest-path "$crate\Cargo.toml" --features test-support --lib -- display_map
+```
+
+### 更新补丁
+
+```powershell
+$d = git diff --no-index target/pristine-gpui-base/src vendor/gpui-base/src | Out-String
+$d = $d.Replace("a/target/pristine-gpui-base/src/", "a/src/").Replace("b/vendor/gpui-base/src/", "b/src/")
+[IO.File]::WriteAllText("vendor/gpui-base.patch", $d.Replace("`r`n", "`n"))
+```

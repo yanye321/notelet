@@ -104,6 +104,8 @@ unexpected_cfgs = "deny"
 # 补丁让它在没有帧需求时休眠。来源与改动见 vendor/README.md。
 [patch.crates-io]
 gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+# 不换行时不逐行建换行记录，大文件内存约少 120 MB。来源与改动见 vendor/README.md。
+gpui-base = { path = "vendor/gpui-base" }
 
 [profile.dev]
 debug = "line-tables-only"
