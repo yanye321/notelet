@@ -3,6 +3,7 @@
 //! 偏移量一律是 UTF-8 字节偏移，与 `notelet-core` 的光标模型一致。
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{
@@ -10,11 +11,14 @@ use gpui_kit::component::input::{
     RangeDecorationCollection, RangeDecorationStyle, RopeExt as _, SelectAll, SelectToStartOfLine,
     TabSize,
 };
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window, actions, div,
+    Action, App, AppContext as _, Context, DismissEvent, Entity, EventEmitter, FocusHandle,
+    Focusable, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
+    Point, Render, SharedString, Styled as _, Subscription, Window, actions, anchored, deferred,
+    div, px,
 };
 use notelet_core::editing::{self, LineEdit};
 use notelet_core::session::CaretState;
@@ -124,8 +128,10 @@ pub struct TextEditor {
     search_matches: RangeDecorationCollection,
     /// 文本改过，括号方框要重新算。
     brackets_stale: bool,
-    /// 智能 Home，见 [Self::on_home]。
+    /// 智能 Home，见 [`Self::on_home`]。
     smart_home: bool,
+    /// 开着的右键菜单（gpui-kit 画的那种）与它的位置；关掉时为 `None`。见 [`Self::show_context_menu`]。
+    context_menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -137,7 +143,7 @@ pub struct EditorOptions {
     pub soft_wrap: bool,
     pub show_whitespace: bool,
     pub tab_size: u8,
-    /// 自动配对括号与引号，规则见 [crate::register_editing_rules]。
+    /// 自动配对括号与引号，规则见 [`crate::register_editing_rules`]。
     pub auto_close: bool,
     /// 智能 Home：先到首个非空白字符，再到行首。
     pub smart_home: bool,
@@ -222,6 +228,7 @@ impl TextEditor {
             search_matches,
             brackets_stale: false,
             smart_home: options.smart_home,
+            context_menu: None,
             _subscriptions: [changed, moved],
         }
     }
@@ -317,6 +324,80 @@ impl TextEditor {
     pub fn set_show_whitespace(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.state
             .update(cx, |state, cx| state.set_show_whitespaces(show, window, cx));
+    }
+
+    /// 右键松开前（捕获阶段）调用：让这一次右键弹出 gpui-kit 画的菜单，而不是系统原生菜单。
+    ///
+    /// gpui-kit 的编辑器每次渲染都把右键菜单的回调设成弹原生菜单，原生菜单只能跟随亮暗，不跟配色。
+    /// 编辑器在右键松开时才调用回调，这里在它之前把回调换成自己的；下一次渲染又被换回去，无害。
+    /// macOS 仍用原生菜单，那里系统菜单是惯例。
+    fn use_drawn_context_menu(&mut self, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        self.state.update(cx, |state, _| {
+            state.on_context_menu(Rc::new(move |_, _, position, window, cx| {
+                weak.update(cx, |this, cx| this.show_context_menu(position, window, cx))
+                    .ok();
+            }))
+        });
+    }
+
+    /// 在 `position` 弹出右键菜单：剪切、复制、粘贴、全选，再是各组算子。动作派发给编辑器，
+    /// 和原生菜单一样经过编辑器与主视图的处理。
+    fn show_context_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let has_selection = self
+            .state
+            .read(cx)
+            .selections()
+            .iter()
+            .any(|(range, _)| !range.is_empty());
+        let labels = self.edit_labels.clone();
+        let groups = self.menu_groups.clone();
+        let focus = self.state.read(cx).focus_handle(cx);
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let mut menu = menu
+                .action_context(focus.clone())
+                .menu_with_disabled(labels.cut.clone(), Box::new(Cut), !has_selection)
+                .menu_with_disabled(labels.copy.clone(), Box::new(Copy), !has_selection)
+                .menu(labels.paste.clone(), Box::new(Paste))
+                .menu(labels.select_all.clone(), Box::new(SelectAll));
+            if !groups.is_empty() {
+                menu = menu.separator();
+            }
+            for group in &groups {
+                let items = group.items.clone();
+                let focus = focus.clone();
+                menu = menu.submenu(group.label.clone(), window, cx, move |menu, _, _| {
+                    items
+                        .iter()
+                        .fold(menu.action_context(focus.clone()), |menu, entry| {
+                            let disabled = entry.requires_selection && !has_selection;
+                            menu.menu_with_disabled(
+                                entry.label.clone(),
+                                entry.action.boxed_clone(),
+                                disabled,
+                            )
+                        })
+                });
+            }
+            menu
+        });
+        let dismissed = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            this.context_menu = None;
+            cx.notify();
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        self.context_menu = Some((menu, position, dismissed));
+        cx.notify();
+    }
+
+    /// gpui-kit 画的右键菜单正开着（Windows）。
+    pub fn is_context_menu_open(&self) -> bool {
+        self.context_menu.is_some()
     }
 
     /// 打开或关闭智能 Home。
@@ -944,6 +1025,24 @@ impl Render for TextEditor {
             .on_action(cx.listener(Self::on_delete_line))
             .on_action(cx.listener(Self::on_select_next))
             .on_action(cx.listener(Self::on_select_all_occurrences))
+            .when(cfg!(target_os = "windows"), |this| {
+                let weak = cx.entity().downgrade();
+                this.capture_any_mouse_up(move |event, _, cx| {
+                    if event.button == MouseButton::Right {
+                        weak.update(cx, |this, cx| this.use_drawn_context_menu(cx))
+                            .ok();
+                    }
+                })
+            })
+            .children(self.context_menu.as_ref().map(|(menu, position, _)| {
+                deferred(
+                    anchored()
+                        .position(*position)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(menu.clone()),
+                )
+                .with_priority(1)
+            }))
             .on_scroll(move |_, window, _| {
                 let weak = weak.clone();
                 window.on_next_frame(move |_, cx| {

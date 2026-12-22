@@ -2305,3 +2305,37 @@ fn edit_toolbar_opens_the_appearance_page(cx: &mut TestAppContext) {
     });
     assert_eq!(page, Some(1), "外观页");
 }
+
+/// Windows 上编辑区的右键菜单是 gpui-kit 画的，跟着配色；macOS 用系统菜单。
+#[cfg(target_os = "windows")]
+#[gpui_kit::test]
+fn right_click_in_the_editor_opens_a_drawn_menu(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, point, px};
+
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "hello world\n", cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let at = point(px(200.), px(200.));
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    let open = view.read_with(cx, |view, cx| {
+        view.active_editor()
+            .expect("editor")
+            .read(cx)
+            .is_context_menu_open()
+    });
+    assert!(open, "右键松开后弹出画出来的菜单");
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    let open = view.read_with(cx, |view, cx| {
+        view.active_editor()
+            .expect("editor")
+            .read(cx)
+            .is_context_menu_open()
+    });
+    assert!(!open, "Esc 关掉菜单");
+}
