@@ -122,6 +122,27 @@ pub enum TabDoubleClick {
     Close,
 }
 
+/// 工具栏里的分隔线。
+pub const TOOLBAR_SEPARATOR: &str = "|";
+
+/// 工具栏默认的按钮，与 v0.8 及以前固定的那一排相同。
+pub const DEFAULT_TOOLBAR: &[&str] = &[
+    "open_file",
+    "save",
+    TOOLBAR_SEPARATOR,
+    "undo",
+    "redo",
+    TOOLBAR_SEPARATOR,
+    "find",
+    "replace",
+    TOOLBAR_SEPARATOR,
+    "op:json_format",
+    "compare",
+    TOOLBAR_SEPARATOR,
+    "toggle_soft_wrap",
+    "toggle_whitespace",
+];
+
 /// 用户设置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "snake_case")]
@@ -159,6 +180,8 @@ pub struct Settings {
     pub closed_draft_days: u32,
     /// 标题栏下方的工具栏，默认显示。
     pub show_toolbar: bool,
+    /// 工具栏上的按钮，从左到右：命令 id、`op:` 加算子 id，或分隔线 `|`。认不出的 id 跳过。
+    pub toolbar: Vec<String>,
     /// 菜单栏常驻展开；默认折叠成标题栏左侧的菜单按钮，按 Alt 临时展开。
     pub show_menu_bar: bool,
     /// 底部状态栏。
@@ -206,6 +229,7 @@ impl Default for Settings {
             persist_drafts: true,
             closed_draft_days: 7,
             show_toolbar: true,
+            toolbar: DEFAULT_TOOLBAR.iter().map(ToString::to_string).collect(),
             show_menu_bar: false,
             show_status_bar: true,
             close_action: CloseAction::Ask,

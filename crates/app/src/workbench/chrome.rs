@@ -18,10 +18,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, AppContext as _, ClipboardItem, Context, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, relative,
+    AnyElement, AppContext as _, ClipboardItem, Context, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyDownEvent, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px, relative,
 };
 use notelet_core::editing;
 use notelet_core::fileio::{FileEncoding, LineEnding};
@@ -34,8 +34,7 @@ use notelet_shell::CursorInfo;
 use super::menus::fill_popup;
 use super::motion::{TabBackground, TabKey};
 use super::style;
-use super::{CommandPalette, CompareTabs, GoToLine, OpenFile, RunTextOp, SaveFile, Workbench};
-use notelet_shell::actions::{Redo, Replace, Search, Undo};
+use super::{CommandPalette, GoToLine, Workbench};
 
 impl Workbench {
     // ----- 标题栏 -----
@@ -692,62 +691,42 @@ impl Workbench {
 
     pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let entity = cx.entity();
-        let button = |id: &'static str, icon: Lucide, key: &str| {
-            Button::new(id)
-                .icon(Icon::new(icon))
-                .ghost()
-                .w(px(style::TOOL_BUTTON_WIDTH))
-                .h(px(style::TOOL_BUTTON_HEIGHT))
-                .tooltip(SharedString::from(self.t(key)))
-        };
         // 发命令的按钮：先把焦点还给编辑器，再按快捷键同样的路径派发；提示里带上快捷键。
-        let command = |id: &'static str, icon: Lucide, key: &str, action: Box<dyn Action>| {
-            let mut tooltip = self.t(key);
-            if let Some(shortcut) = super::settings_page::shortcut_text(action.as_ref(), cx) {
+        let button = |id: SharedString, tool: super::toolbar::Tool| {
+            let mut tooltip = self.t(tool.label_key);
+            if let Some(shortcut) = super::settings_page::shortcut_text(tool.action.as_ref(), cx) {
                 tooltip.push_str(&format!(" ({shortcut})"));
             }
+            let selected = tool.toggled.is_some_and(|toggled| toggled(&self.settings));
             let entity = entity.clone();
+            let action = tool.action;
             Button::new(id)
-                .icon(Icon::new(icon))
+                .icon(Icon::new(tool.icon))
                 .ghost()
                 .w(px(style::TOOL_BUTTON_WIDTH))
                 .h(px(style::TOOL_BUTTON_HEIGHT))
                 .tooltip(SharedString::from(tooltip))
+                .selected(selected)
                 .on_click(move |_, window, cx| {
                     entity.update(cx, |this, cx| this.focus_content(window, cx));
                     window.dispatch_action(action.boxed_clone(), cx);
                 })
         };
         let separator = || div().w(px(1.)).h(px(18.)).mx_2().bg(cx.theme().border);
-        let basics = [
-            command(
-                "tb-open",
-                Lucide::FolderOpen,
-                "command.open_file",
-                Box::new(OpenFile),
-            )
-            .into_any_element(),
-            command("tb-save", Lucide::Save, "command.save", Box::new(SaveFile)).into_any_element(),
-            separator().into_any_element(),
-            command("tb-undo", Lucide::Undo2, "command.undo", Box::new(Undo)).into_any_element(),
-            command("tb-redo", Lucide::Redo2, "command.redo", Box::new(Redo)).into_any_element(),
-            separator().into_any_element(),
-            command("tb-find", Lucide::Search, "command.find", Box::new(Search)).into_any_element(),
-            command(
-                "tb-replace",
-                Lucide::Replace,
-                "command.replace",
-                Box::new(Replace),
-            )
-            .into_any_element(),
-            separator().into_any_element(),
-        ];
+        let slots = super::toolbar::slots(&self.settings.toolbar, &self.ops);
+        let items: Vec<AnyElement> = slots
+            .into_iter()
+            .enumerate()
+            .map(|(index, slot)| match slot {
+                super::toolbar::Slot::Tool(tool) => {
+                    let id = SharedString::from(format!("tb-{index}-{}", tool.id));
+                    button(id, tool).into_any_element()
+                }
+                super::toolbar::Slot::Separator => separator().into_any_element(),
+            })
+            .collect();
 
-        let format_entity = entity.clone();
-        let compare_entity = entity.clone();
-        let wrap_entity = entity.clone();
-        let space_entity = entity.clone();
-        let palette_entity = entity;
+        let palette_entity = entity.clone();
         h_flex()
             .h(px(style::TOOLBAR_HEIGHT))
             .px_3()
@@ -755,56 +734,22 @@ impl Workbench {
             .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border)
-            .children(basics)
-            .child(
-                button("tb-json-format", Lucide::Braces, "op.json_format").on_click(
-                    move |_, window, cx| {
-                        format_entity.update(cx, |this, cx| {
-                            this.run_op(&RunTextOp { id: "json_format" }, window, cx)
-                        });
-                    },
-                ),
-            )
-            .child(
-                button("tb-compare", Lucide::FileDiff, "command.compare").on_click(
-                    move |_, window, cx| {
-                        compare_entity.update(cx, |this, cx| {
-                            this.on_compare_tabs(&CompareTabs, window, cx)
-                        });
-                    },
-                ),
-            )
-            .child(separator())
-            .child(
-                button("tb-wrap", Lucide::TextWrap, "command.toggle_soft_wrap")
-                    .selected(self.settings.soft_wrap)
-                    .on_click(move |_, window, cx| {
-                        wrap_entity.update(cx, |this, cx| this.toggle_soft_wrap(window, cx));
-                    }),
-            )
-            .child(
-                button(
-                    "tb-whitespace",
-                    Lucide::Pilcrow,
-                    "command.toggle_whitespace",
-                )
-                .selected(self.settings.show_whitespace)
-                .on_click(move |_, window, cx| {
-                    space_entity.update(cx, |this, cx| this.toggle_whitespace(window, cx));
-                }),
-            )
+            .children(items)
             .child(div().flex_1())
             .child(
-                button("tb-palette", Lucide::Ellipsis, "command.palette").on_click(
-                    move |_, window, cx| {
+                Button::new("tb-palette")
+                    .icon(Icon::new(Lucide::Ellipsis))
+                    .ghost()
+                    .w(px(style::TOOL_BUTTON_WIDTH))
+                    .h(px(style::TOOL_BUTTON_HEIGHT))
+                    .tooltip(SharedString::from(self.t("command.palette")))
+                    .on_click(move |_, window, cx| {
                         palette_entity.update(cx, |this, cx| {
                             this.on_command_palette(&CommandPalette, window, cx)
                         });
-                    },
-                ),
+                    }),
             )
     }
-
     // ----- 状态栏 -----
 
     /// 状态信息浮在编辑区右下角：行列号（点开转到行）、Markdown 预览切换、语言、换行符、编码。

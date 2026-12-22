@@ -7,11 +7,14 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::link::Link;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::setting::{
     NumberFieldOptions, SettingField, SettingGroup, SettingItem, SettingPage,
     Settings as SettingsView,
 };
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyWindowHandle, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
@@ -45,6 +48,33 @@ fn material_key(material: WindowMaterial) -> &'static str {
         WindowMaterial::None => "material.none",
         WindowMaterial::Mica => "material.mica",
         WindowMaterial::Frosted => "material.frosted",
+    }
+}
+
+/// 改工具栏列表里第几项的操作。
+type ToolbarEdit = fn(&mut Vec<String>, usize);
+
+// 签名要与 ToolbarEdit 一致（移除要用 Vec），所以不改成切片。
+#[allow(clippy::ptr_arg)]
+fn toolbar_move_up(list: &mut Vec<String>, index: usize) {
+    swap(list, index.wrapping_sub(1), index);
+}
+
+/// 交换两项；越界时什么也不做。
+fn swap(list: &mut [String], a: usize, b: usize) {
+    if a < list.len() && b < list.len() {
+        list.swap(a, b);
+    }
+}
+
+#[allow(clippy::ptr_arg)]
+fn toolbar_move_down(list: &mut Vec<String>, index: usize) {
+    swap(list, index, index + 1);
+}
+
+fn toolbar_remove(list: &mut Vec<String>, index: usize) {
+    if index < list.len() {
+        list.remove(index);
     }
 }
 
@@ -561,7 +591,8 @@ impl Workbench {
                         )
                         .description(t("settings.reduce_motion_hint")),
                     ),
-            );
+            )
+            .group(self.toolbar_group(entity.clone()));
 
         let editor = SettingPage::new(t("settings.page_editor"))
             .icon(Icon::new(gpui_kit::assets::IconName::Pencil))
@@ -1015,6 +1046,186 @@ impl Workbench {
                     .description(t(accent_key(current_accent))),
             )
             .item(material)
+    }
+
+    /// 「工具栏」：当前的按钮一行一个，可上移、下移、移除；下面是添加（命令、各类算子、分隔线）与恢复默认。
+    fn toolbar_group(&self, entity: WeakEntity<Self>) -> SettingGroup {
+        let t = |key: &str| SharedString::from(self.t(key));
+        let ids = self.settings.toolbar.clone();
+        let count = ids.len();
+        // 每一行：图标与名称；分隔线画成一条短横线。认不出的 id 照样列出，方便移除。
+        let rows: Vec<(Option<gpui_kit::assets::IconName>, SharedString)> = ids
+            .iter()
+            .map(|id| {
+                if id == notelet_core::settings::TOOLBAR_SEPARATOR {
+                    return (None, t("settings.toolbar_separator"));
+                }
+                match super::toolbar::tool(id, &self.ops) {
+                    Some(tool) => (Some(tool.icon), t(tool.label_key)),
+                    None => (None, SharedString::from(id.clone())),
+                }
+            })
+            .collect();
+        let tooltips = [
+            t("settings.toolbar_up"),
+            t("settings.toolbar_down"),
+            t("settings.toolbar_remove"),
+        ];
+        let empty = t("settings.toolbar_empty");
+
+        let list_entity = entity.clone();
+        let list = SettingItem::render(move |_, _, cx| {
+            let muted = cx.theme().muted_foreground;
+            let border = cx.theme().border;
+            let edit = |entity: &WeakEntity<Workbench>, index: usize, change: ToolbarEdit| {
+                let entity = entity.clone();
+                move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                    entity
+                        .update(cx, |this, cx| {
+                            this.change_settings(window, cx, |s| change(&mut s.toolbar, index))
+                        })
+                        .ok();
+                }
+            };
+            let icon_button =
+                |id: (&'static str, usize), icon: IconName, tooltip: &SharedString| {
+                    Button::new(id)
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(icon))
+                        .tooltip(tooltip.clone())
+                };
+            v_flex()
+                .w_full()
+                .gap_0p5()
+                .when(rows.is_empty(), |list| {
+                    list.child(div().text_sm().text_color(muted).child(empty.clone()))
+                })
+                .children(rows.iter().enumerate().map(|(index, (icon, label))| {
+                    let leading = match icon {
+                        Some(icon) => Icon::new(*icon).into_any_element(),
+                        None => div().w(px(14.)).h(px(1.)).bg(border).into_any_element(),
+                    };
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().w(px(16.)).flex().justify_center().child(leading))
+                        .child(div().flex_1().min_w_0().text_sm().child(label.clone()))
+                        .child(
+                            icon_button(("toolbar-up", index), IconName::ChevronUp, &tooltips[0])
+                                .disabled(index == 0)
+                                .on_click(edit(&list_entity, index, toolbar_move_up)),
+                        )
+                        .child(
+                            icon_button(
+                                ("toolbar-down", index),
+                                IconName::ChevronDown,
+                                &tooltips[1],
+                            )
+                            .disabled(index + 1 >= count)
+                            .on_click(edit(
+                                &list_entity,
+                                index,
+                                toolbar_move_down,
+                            )),
+                        )
+                        .child(
+                            icon_button(("toolbar-remove", index), IconName::Close, &tooltips[2])
+                                .on_click(edit(&list_entity, index, toolbar_remove)),
+                        )
+                }))
+        });
+
+        // 「添加」菜单：每组一个子菜单，末尾是分隔线。点一项加到最后。
+        let groups: Vec<(SharedString, Vec<(String, SharedString)>)> =
+            super::toolbar::catalog(&self.ops)
+                .into_iter()
+                .map(|(key, tools)| {
+                    let tools = tools
+                        .into_iter()
+                        .map(|tool| (tool.id, t(tool.label_key)))
+                        .collect();
+                    (t(key), tools)
+                })
+                .collect();
+        let separator_label = t("settings.toolbar_separator");
+        let add_entity = entity.clone();
+        let reset_entity = entity;
+        let add_label = t("settings.toolbar_add");
+        let reset_label = t("settings.toolbar_reset");
+        let actions = SettingItem::render(move |_, _, _| {
+            let groups = groups.clone();
+            let separator_label = separator_label.clone();
+            let add_entity = add_entity.clone();
+            let reset_entity = reset_entity.clone();
+            let push = move |entity: &WeakEntity<Workbench>, id: String| {
+                let entity = entity.clone();
+                move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                    let id = id.clone();
+                    entity
+                        .update(cx, |this, cx| {
+                            this.change_settings(window, cx, |s| s.toolbar.push(id))
+                        })
+                        .ok();
+                }
+            };
+            h_flex()
+                .gap_2()
+                .child(
+                    Button::new("toolbar-add")
+                        .small()
+                        .icon(Icon::new(IconName::Plus))
+                        .label(add_label.clone())
+                        .dropdown_menu(move |mut menu, window, cx| {
+                            for (label, tools) in &groups {
+                                let tools = tools.clone();
+                                let entity = add_entity.clone();
+                                menu = menu.submenu(
+                                    label.clone(),
+                                    window,
+                                    cx,
+                                    move |mut menu, _, _| {
+                                        for (id, label) in &tools {
+                                            menu = menu.item(
+                                                PopupMenuItem::new(label.clone())
+                                                    .on_click(push(&entity, id.clone())),
+                                            );
+                                        }
+                                        menu
+                                    },
+                                );
+                            }
+                            menu.separator().item(
+                                PopupMenuItem::new(separator_label.clone()).on_click(push(
+                                    &add_entity,
+                                    notelet_core::settings::TOOLBAR_SEPARATOR.to_string(),
+                                )),
+                            )
+                        }),
+                )
+                .child(
+                    Button::new("toolbar-reset")
+                        .small()
+                        .ghost()
+                        .icon(Icon::new(gpui_kit::assets::IconName::RotateCcw))
+                        .label(reset_label.clone())
+                        .on_click(move |_, window, cx| {
+                            reset_entity
+                                .update(cx, |this, cx| {
+                                    this.change_settings(window, cx, |s| {
+                                        s.toolbar = Settings::default().toolbar
+                                    })
+                                })
+                                .ok();
+                        }),
+                )
+        });
+
+        SettingGroup::new()
+            .title(t("settings.group_toolbar"))
+            .description(t("settings.toolbar_hint"))
+            .item(list)
+            .item(actions)
     }
 
     /// 「插入当前时间」的格式：两种预设或自定义的 strftime 格式串，说明里给出现在插入的样子。

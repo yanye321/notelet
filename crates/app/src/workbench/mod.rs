@@ -22,6 +22,7 @@ mod preview;
 mod report;
 mod settings_page;
 mod style;
+mod toolbar;
 
 pub(crate) use preview::LANGUAGES;
 pub(crate) use style::apply_palette;
