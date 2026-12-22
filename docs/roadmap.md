@@ -106,7 +106,7 @@
 2. **JWT 解码**（已完成）：选区（没有选区时取当前行）里的 JWT 解成 header 与 payload 两段格式化 JSON，在新标签打开，不验证签名。`exp`、`iat`、`nbf` 附带可读时间。允许前缀 `Bearer `。
 3. **CSV 与 JSON 互转**（已完成，另支持从表格软件粘贴的制表符分隔内容）：CSV（首行是表头）转成对象数组，JSON 对象数组转回 CSV；有选区转选区，否则整篇，原地替换、一步撤销。字段按 RFC 4180 处理引号与换行；值一律当字符串，不猜数字类型。JSON 转 CSV 时表头取所有对象 key 的并集，按首次出现的顺序；嵌套的对象与数组写成 JSON 文本。
 
-## 2.6 v0.7（开发中）：大文件内存
+## 2.6 v0.7（已发布）：大文件内存
 
 v0.5 实测（release，Windows）：17 MB、132 万行的 JSON 进程约 206 MB，Notepad3、Notepad-- 约 74 MB。计数分配器拆分：原文 16.9 MB，ropey 18.9 MB，建成编辑器后堆上共约 145 MB。多出的约 125 MB（每行约 95 字节）来自 gpui-kit 换行层 `TextWrapper`：每行一个 `LineItem`（长度、缩进、换行区间、宽度区间）及其汇总，存在 SumTree 里，关闭软换行时照样逐行建立。大文件模式本来就关闭软换行，这些记录是多余的。
 
@@ -117,6 +117,9 @@ v0.5 实测（release，Windows）：17 MB、132 万行的 JSON 进程约 206 MB
 - A. 缩小 `LineItem` 与汇总（`usize` 改 `u32` 等）：约 150 MB，省得不多。
 - B. 不换行时不建逐行记录，行数、行号换算、最长行直接用 rope 的行索引：预计 60–80 MB。要像 `vendor/gpui_platform_windows` 一样 vendor `gpui-base`，改 `text_wrapper.rs` 里约 30 处用法，约 2–3 天；先做最小原型实测，再全面实现，并尝试提给上游。
 - C. 自写大文件控件（mmap、只排版可见行）：最低，但选区、复制、查找、输入法都要自研，数周，不做。
+
+补丁已提给上游（longbridge/gpui-kit#5012）；上游发布后升级 gpui-kit，删掉 `vendor/gpui-base` 与对应的 `[patch.crates-io]` 条目。
+
 ## 3. 性能与体验验证门
 
 最初在 M0 阶段定下的门槛，之后每次发布前对照复测（脚本见 `scripts/`）。两个平台（Windows x64、macOS Apple Silicon）各测一遍，release 构建；macOS 暂缺真机。
