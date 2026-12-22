@@ -22,6 +22,7 @@ gpui_kit::assets::icon_assets!(
         FileCode,
         FileCog,
         FileDiff,
+        FilePlus,
         FileTerminal,
         FileText,
         FileType,
@@ -76,15 +77,83 @@ impl AssetSource for AppAssets {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use gpui_kit::AssetSource as _;
-    use gpui_kit::assets::{IconName as Lucide, IconNamed as _};
+    use gpui_kit::assets::IconNamed as _;
     use gpui_kit::component::IconName;
 
     use super::AppAssets;
 
+    /// `Lucide::PictureInPicture2` → `icons/picture-in-picture-2.svg`，与 gpui-kit-assets 的命名规则相反。
+    fn icon_path(variant: &str) -> String {
+        let mut stem = String::new();
+        let mut previous: Option<char> = None;
+        for c in variant.chars() {
+            let boundary = previous.is_some_and(|p| {
+                c.is_ascii_uppercase() || (c.is_ascii_digit() && !p.is_ascii_digit())
+            });
+            if boundary {
+                stem.push('-');
+            }
+            stem.push(c.to_ascii_lowercase());
+            previous = Some(c);
+        }
+        format!("icons/{stem}.svg")
+    }
+
+    /// 源码里用到的 `Lucide::…` 图标。
+    fn lucide_in_source(dir: &Path, found: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                lucide_in_source(&path, found);
+                continue;
+            }
+            if path.extension().is_none_or(|ext| ext != "rs") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            for (index, _) in text.match_indices("Lucide::") {
+                let name: String = text[index + "Lucide::".len()..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .collect();
+                if !name.is_empty() {
+                    found.push(name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn icon_paths_follow_the_asset_naming() {
+        assert_eq!(
+            icon_path("PictureInPicture2"),
+            "icons/picture-in-picture-2.svg"
+        );
+        assert_eq!(icon_path("FileDiff"), "icons/file-diff.svg");
+        assert_eq!(icon_path("Undo2"), "icons/undo-2.svg");
+    }
+
     /// 界面用到的图标都要能加载到；没打包的图标画出来是空白，按钮像是不存在。
+    /// 扫描源码里的 `Lucide::…`，新用一个图标却忘了加进 `ExtraIcons` 时这里会失败。
     #[test]
     fn icons_used_by_the_ui_are_embedded() {
+        let mut lucide = Vec::new();
+        lucide_in_source(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut lucide,
+        );
+        lucide.sort();
+        lucide.dedup();
+        assert!(lucide.len() > 20, "扫描到的图标太少：{lucide:?}");
+
         let component = [
             IconName::ChevronDown,
             IconName::Close,
@@ -93,56 +162,11 @@ mod tests {
             IconName::Plus,
             IconName::Settings,
         ]
-        .map(|icon| icon.path());
-        let lucide = [
-            Lucide::BookOpen,
-            Lucide::Braces,
-            Lucide::CaseSensitive,
-            Lucide::Check,
-            Lucide::ChevronDown,
-            Lucide::ChevronRight,
-            Lucide::ChevronUp,
-            Lucide::Clock,
-            Lucide::Columns2,
-            Lucide::Copy,
-            Lucide::Database,
-            Lucide::Ellipsis,
-            Lucide::FileCode,
-            Lucide::FileCog,
-            Lucide::FileDiff,
-            Lucide::FileTerminal,
-            Lucide::FileText,
-            Lucide::FileType,
-            Lucide::FolderOpen,
-            Lucide::Info,
-            Lucide::Keyboard,
-            Lucide::Maximize2,
-            Lucide::Menu,
-            Lucide::Moon,
-            Lucide::Pencil,
-            Lucide::PictureInPicture2,
-            Lucide::Pilcrow,
-            Lucide::Pin,
-            Lucide::PinOff,
-            Lucide::Redo2,
-            Lucide::Regex,
-            Lucide::Replace,
-            Lucide::RotateCcw,
-            Lucide::Save,
-            Lucide::Search,
-            Lucide::SquareDashedText,
-            Lucide::Sun,
-            Lucide::SunMoon,
-            Lucide::TextWrap,
-            Lucide::Trash,
-            Lucide::Undo2,
-            Lucide::WholeWord,
-        ]
-        .map(|icon| icon.path());
-
-        let missing: Vec<_> = component
+        .map(|icon| icon.path().to_string());
+        let missing: Vec<_> = lucide
             .iter()
-            .chain(&lucide)
+            .map(|name| icon_path(name))
+            .chain(component)
             .filter(|path| !matches!(AppAssets.load(path), Ok(Some(_))))
             .collect();
         assert!(missing.is_empty(), "没打包的图标：{missing:?}");
