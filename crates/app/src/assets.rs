@@ -31,6 +31,7 @@ gpui_kit::assets::icon_assets!(
         FileText,
         FileType,
         FolderOpen,
+        GripVertical,
         Info,
         Keyboard,
         ListOrdered,
@@ -112,7 +113,7 @@ mod tests {
         format!("icons/{stem}.svg")
     }
 
-    /// 源码里用到的 `Lucide::…` 图标。
+    /// 源码里用到的 gpui-kit 资源图标。
     fn lucide_in_source(dir: &Path, found: &mut Vec<String>) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
@@ -129,13 +130,16 @@ mod tests {
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
-            for (index, _) in text.match_indices("Lucide::") {
-                let name: String = text[index + "Lucide::".len()..]
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric())
-                    .collect();
-                if !name.is_empty() {
-                    found.push(name);
+            // 两种写法：改名为 Lucide 后的短路径，与 gpui-kit 资源 crate 的完整路径。
+            for prefix in ["Lucide::", "assets::IconName::"] {
+                for (index, _) in text.match_indices(prefix) {
+                    let name: String = text[index + prefix.len()..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric())
+                        .collect();
+                    if !name.is_empty() {
+                        found.push(name);
+                    }
                 }
             }
         }

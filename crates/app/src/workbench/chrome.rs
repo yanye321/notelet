@@ -727,13 +727,45 @@ impl Workbench {
             .collect();
 
         let palette_entity = entity.clone();
+        let menu_entity = entity.clone();
+        let menu_labels = [
+            SharedString::from(self.t("toolbar.edit")),
+            SharedString::from(self.t("toolbar.reset")),
+            SharedString::from(self.t("toolbar.hide")),
+        ];
         h_flex()
+            .id("toolbar")
             .h(px(style::TOOLBAR_HEIGHT))
             .px_3()
             .gap(px(2.))
             .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border)
+            // 右键：编辑工具栏（打开设置并滚到工具栏按钮）、恢复默认按钮、隐藏工具栏。
+            .context_menu(move |menu, _, _| {
+                let [edit, reset, hide] = menu_labels.clone();
+                let (edit_entity, reset_entity, hide_entity) = (
+                    menu_entity.clone(),
+                    menu_entity.clone(),
+                    menu_entity.clone(),
+                );
+                menu.item(PopupMenuItem::new(edit).on_click(move |_, window, cx| {
+                    edit_entity.update(cx, |this, cx| this.edit_toolbar(window, cx));
+                }))
+                .item(PopupMenuItem::new(reset).on_click(move |_, window, cx| {
+                    reset_entity.update(cx, |this, cx| {
+                        this.change_settings(window, cx, |s| {
+                            s.toolbar = notelet_core::settings::Settings::default().toolbar
+                        })
+                    });
+                }))
+                .separator()
+                .item(PopupMenuItem::new(hide).on_click(move |_, window, cx| {
+                    hide_entity.update(cx, |this, cx| {
+                        this.change_settings(window, cx, |s| s.show_toolbar = false)
+                    });
+                }))
+            })
             .children(items)
             .child(div().flex_1())
             .child(

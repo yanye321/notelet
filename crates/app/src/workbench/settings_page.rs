@@ -9,17 +9,17 @@ use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::link::Link;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::setting::{
-    NumberFieldOptions, SettingField, SettingGroup, SettingItem, SettingPage,
-    Settings as SettingsView,
+    NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
+    Settings as SettingsView, SettingsState,
 };
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyWindowHandle, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
-    Keystroke, Modifiers, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, px,
+    Action, AnyWindowHandle, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
+    KeyDownEvent, Keystroke, Modifiers, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use notelet_core::settings::{
     AccentColor, CloseAction, CodeTheme, ColorTheme, Settings, TabDoubleClick,
@@ -70,6 +70,39 @@ fn swap(list: &mut [String], a: usize, b: usize) {
 #[allow(clippy::ptr_arg)]
 fn toolbar_move_down(list: &mut Vec<String>, index: usize) {
     swap(list, index, index + 1);
+}
+
+/// 把第 `from` 项拖到第 `to` 项的位置：往下拖落在它之后，往上拖落在它之前，和拖标签一样。
+fn toolbar_move(list: &mut Vec<String>, from: usize, to: usize) {
+    if from >= list.len() || to >= list.len() || from == to {
+        return;
+    }
+    let item = list.remove(from);
+    list.insert(to, item);
+}
+
+/// 设置页里拖动中的工具栏按钮，同时是跟着鼠标的预览。
+#[derive(Clone)]
+struct DraggedToolbarItem {
+    index: usize,
+    label: SharedString,
+}
+
+impl gpui_kit::Render for DraggedToolbarItem {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .text_sm()
+            .shadow_md()
+            .child(self.label.clone())
+    }
 }
 
 fn toolbar_remove(list: &mut Vec<String>, index: usize) {
@@ -196,6 +229,10 @@ fn setter<T: 'static>(
 const FONT_SIZE_RANGE: (f64, f64) = (8.0, 48.0);
 const TAB_SIZE_RANGE: (f64, f64) = (1.0, 16.0);
 const AUTOSAVE_RANGE: (f64, f64) = (100.0, 10_000.0);
+/// 「外观」页排第几，见 `setting_pages` 末尾。
+const PAGE_APPEARANCE: usize = 1;
+/// 「工具栏按钮」列表的 id，工具栏右键「编辑工具栏」时滚到这里。
+const TOOLBAR_ITEM_ID: &str = "settings-toolbar-buttons";
 /// 设置页里「通用」与「快捷键」排第几，见 `setting_pages` 末尾。测试按它选页。
 #[cfg(test)]
 pub(super) const PAGE_GENERAL: usize = 0;
@@ -230,12 +267,43 @@ impl Workbench {
         self.explorer_menu = explorer_menu::status();
         self.image_cache_bytes = notelet_core::imgcache::usage(&self.data.image_cache_dir());
         self.history_open = false;
+        if self.settings_state.is_none() {
+            let page_ix = self.settings_start_page;
+            self.settings_state = Some(cx.new(|cx| {
+                let mut state = SettingsState::new(window, cx);
+                state.set_selected_index(
+                    SelectIndex {
+                        page_ix,
+                        group_ix: None,
+                    },
+                    cx,
+                );
+                state
+            }));
+        }
         self.settings_open = true;
         self.settings_tab = true;
         // 设置标签排在会话标签后面。
         self.tab_scroll.scroll_to_item(self.session.tabs.len());
         self.settings_focus.focus(window, cx);
         cx.notify();
+    }
+
+    /// 打开设置页的「外观」页，滚到「工具栏按钮」并高亮。
+    pub(super) fn edit_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_page(window, cx);
+        if let Some(state) = &self.settings_state {
+            state.update(cx, |state, cx| {
+                state.set_selected_index(
+                    SelectIndex {
+                        page_ix: PAGE_APPEARANCE,
+                        group_ix: None,
+                    },
+                    cx,
+                );
+                state.reveal_item(TOOLBAR_ITEM_ID, cx);
+            });
+        }
     }
 
     /// 关掉设置标签。设置页正显示着就回到原来的标签。
@@ -251,6 +319,7 @@ impl Workbench {
         }
         self.settings_tab = false;
         self.settings_open = false;
+        self.settings_state = None;
         if was_open {
             self.focus_content(window, cx);
         }
@@ -316,10 +385,13 @@ impl Workbench {
             .searchable(false)
             .sidebar_width(px(200.))
             .pages(pages);
-        let view = view.default_selected_index(gpui_kit::component::setting::SelectIndex {
-            page_ix: self.settings_start_page,
-            group_ix: None,
-        });
+        let view = match &self.settings_state {
+            Some(state) => view.state(state),
+            None => view.default_selected_index(SelectIndex {
+                page_ix: self.settings_start_page,
+                group_ix: None,
+            }),
+        };
         v_flex()
             .size_full()
             .track_focus(&self.settings_focus)
@@ -1095,6 +1167,7 @@ impl Workbench {
                         .icon(Icon::new(icon))
                         .tooltip(tooltip.clone())
                 };
+            let drop_target = cx.theme().drop_target;
             v_flex()
                 .w_full()
                 .gap_0p5()
@@ -1106,9 +1179,36 @@ impl Workbench {
                         Some(icon) => Icon::new(*icon).into_any_element(),
                         None => div().w(px(14.)).h(px(1.)).bg(border).into_any_element(),
                     };
+                    let dragged = DraggedToolbarItem {
+                        index,
+                        label: label.clone(),
+                    };
+                    let drop_entity = list_entity.clone();
                     h_flex()
+                        .id(("toolbar-row", index))
                         .gap_2()
+                        .px_1()
+                        .rounded_md()
                         .items_center()
+                        .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                        .drag_over::<DraggedToolbarItem>(move |style, _, _, _| {
+                            style.bg(drop_target)
+                        })
+                        .on_drop(move |dragged: &DraggedToolbarItem, window, cx| {
+                            let from = dragged.index;
+                            drop_entity
+                                .update(cx, |this, cx| {
+                                    this.change_settings(window, cx, |s| {
+                                        toolbar_move(&mut s.toolbar, from, index)
+                                    })
+                                })
+                                .ok();
+                        })
+                        .child(
+                            div().cursor_grab().text_color(muted).child(
+                                Icon::new(gpui_kit::assets::IconName::GripVertical).xsmall(),
+                            ),
+                        )
                         .child(div().w(px(16.)).flex().justify_center().child(leading))
                         .child(div().flex_1().min_w_0().text_sm().child(label.clone()))
                         .child(
@@ -1224,7 +1324,7 @@ impl Workbench {
         SettingGroup::new()
             .title(t("settings.group_toolbar"))
             .description(t("settings.toolbar_hint"))
-            .item(list)
+            .item(list.id(TOOLBAR_ITEM_ID))
             .item(actions)
     }
 
@@ -1707,5 +1807,39 @@ fn format_bytes(bytes: u64) -> String {
         format!("{:.0} KB", value / KB)
     } else {
         format!("{:.1} MB", value / (KB * KB))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{toolbar_move, toolbar_move_down, toolbar_move_up, toolbar_remove};
+
+    fn list(items: &[&str]) -> Vec<String> {
+        items.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn dragging_moves_an_item_before_or_after_the_target() {
+        let mut items = list(&["a", "b", "c", "d"]);
+        toolbar_move(&mut items, 0, 2);
+        assert_eq!(items, list(&["b", "c", "a", "d"]), "往下拖落在目标之后");
+        toolbar_move(&mut items, 3, 0);
+        assert_eq!(items, list(&["d", "b", "c", "a"]), "往上拖落在目标之前");
+        toolbar_move(&mut items, 1, 9);
+        assert_eq!(items, list(&["d", "b", "c", "a"]), "越界不动");
+    }
+
+    #[test]
+    fn buttons_move_and_remove_items_within_bounds() {
+        let mut items = list(&["a", "b", "c"]);
+        toolbar_move_up(&mut items, 0);
+        toolbar_move_down(&mut items, 2);
+        assert_eq!(items, list(&["a", "b", "c"]), "两端不动");
+        toolbar_move_up(&mut items, 2);
+        toolbar_move_down(&mut items, 0);
+        assert_eq!(items, list(&["c", "a", "b"]));
+        toolbar_remove(&mut items, 1);
+        toolbar_remove(&mut items, 5);
+        assert_eq!(items, list(&["c", "b"]));
     }
 }

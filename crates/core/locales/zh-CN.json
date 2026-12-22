@@ -246,6 +246,11 @@
     "paper": "暖纸",
     "graphite": "石墨灰"
   },
+  "toolbar": {
+    "edit": "编辑工具栏…",
+    "hide": "隐藏工具栏",
+    "reset": "恢复默认按钮"
+  },
   "code_theme": {
     "follow_ui": "跟随配色",
     "one": "One",

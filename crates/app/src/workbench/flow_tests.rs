@@ -673,23 +673,52 @@ fn settings_page_opens_renders_and_closes_on_tab_switch(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| view.settings_open && view.settings_tab));
 
+    // 在设置页里换到第三页。
+    let page = |view: &Entity<Workbench>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.settings_state
+                .as_ref()
+                .map(|state| state.read(cx).selected_index().page_ix)
+        })
+    };
+    cx.update(|_, cx| {
+        let state = view.read(cx).settings_state.clone().expect("state");
+        state.update(cx, |state, cx| {
+            state.set_selected_index(
+                gpui_kit::component::setting::SelectIndex {
+                    page_ix: 2,
+                    group_ix: None,
+                },
+                cx,
+            )
+        });
+    });
+
     // 切到别的标签：设置页收起，设置标签还在。
     cx.update(|window, cx| view.update(cx, |view, cx| view.activate(first, window, cx)));
     assert!(view.read_with(cx, |view, _| !view.settings_open && view.settings_tab));
 
-    // 回到设置标签，再按关闭标签：只关设置标签，原来的标签不动。
+    // 回到设置标签：还在刚才那页。再按关闭标签：只关设置标签，原来的标签不动。
     let tabs = view.read_with(cx, |view, _| view.session.tabs.len());
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
-            view.on_open_settings(&super::OpenSettings, window, cx);
-            view.on_close_tab(&super::CloseTab, window, cx);
-        });
+            view.on_open_settings(&super::OpenSettings, window, cx)
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(page(&view, cx), Some(2), "切回来仍在原来那页");
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_close_tab(&super::CloseTab, window, cx)
+        })
     });
     view.read_with(cx, |view, _| {
         assert!(!view.settings_open && !view.settings_tab);
         assert_eq!(view.session.tabs.len(), tabs);
         assert_eq!(view.session.active, Some(first));
     });
+    assert_eq!(page(&view, cx), None, "关掉设置标签后不再保留");
 }
 
 #[gpui_kit::test]
@@ -2260,4 +2289,19 @@ fn code_themes_color_the_editor_and_follow_colors_restores_the_paper(cx: &mut Te
     });
     assert_eq!(editor_background(cx), Some(background));
     assert_eq!(keyword(cx), paper_keyword);
+}
+
+#[gpui_kit::test]
+fn edit_toolbar_opens_the_appearance_page(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.edit_toolbar(window, cx)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let page = view.read_with(cx, |view, cx| {
+        assert!(view.settings_open);
+        view.settings_state
+            .as_ref()
+            .map(|state| state.read(cx).selected_index().page_ix)
+    });
+    assert_eq!(page, Some(1), "外观页");
 }

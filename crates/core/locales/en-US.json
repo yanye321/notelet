@@ -246,6 +246,11 @@
     "paper": "Warm Paper",
     "graphite": "Graphite"
   },
+  "toolbar": {
+    "edit": "Edit Toolbar…",
+    "hide": "Hide Toolbar",
+    "reset": "Reset Buttons"
+  },
   "code_theme": {
     "follow_ui": "Follow Colors",
     "one": "One",

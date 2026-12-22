@@ -207,6 +207,8 @@ pub struct Workbench {
     settings_open: bool,
     /// 打开设置页时先显示第几页；测试与截图脚本（`NOTELET_BENCH_VIEW=settings:N`）用。
     pub(crate) settings_start_page: usize,
+    /// 设置页选中的页面等状态。设置标签开着时一直保留（切到别的标签再回来仍在原来那页），关掉标签时丢弃。
+    settings_state: Option<Entity<gpui_kit::component::setting::SettingsState>>,
     /// 设置页正在录制这个命令的新快捷键。
     shortcut_recording: Option<&'static str>,
     /// 录制时拦截按键，在快捷键生效之前拿到它；不录制时不存在。
@@ -299,6 +301,7 @@ impl Workbench {
             settings_open: false,
             settings_tab: false,
             settings_start_page: 0,
+            settings_state: None,
             shortcut_recording: None,
             shortcut_recorder: None,
             settings_focus: cx.focus_handle(),
