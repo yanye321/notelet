@@ -132,7 +132,14 @@ v0.5 实测（release，Windows）：17 MB、132 万行的 JSON 进程约 206 MB
 2. **括号自动配对**（已完成）：设置「编辑器」页的开关，默认开；开着时所有语言（含纯文本）配对 `()[]{}""`，`''` 只在代码类语言里配对。规则在 gpui-kit：只在光标后是空白、行尾或 `;:.,=}])>` 时配对，字符串与注释里、有选区、多光标、输入法组字时不配对。统一规则经 gpui-base 的 `set_language_config` 按语言注册（`notelet-shell::register_editing_rules`），Python 保留按冒号缩进。方向键 → 偶尔移不动的问题在 Markdown 与 JSON 下出现过，暂时复现不了，再遇到时记下语言、输入法状态与光标后的字符。
 3. **智能 Home**（已完成）：设置「编辑器」页的开关，默认开。Home 先到首个非空白字符，已在那里时到行首，`Shift+Home` 同理选择；多光标逐个处理。在适配层截获 gpui-kit 的 `MoveHome` / `SelectToStartOfLine`，有光标在软换行的续行上时交回原有的 Home（到视觉行开头）。
 
-v0.9 计划：编辑器代码配色（与界面配色分开选，内置 One、GitHub、Solarized、Monokai、Dracula、Nord，各有亮暗两版，格式兼容 Zed 主题）、自定义工具栏。
+## 2.8 v0.9（开发中）：外观与定制
+
+1. **代码配色**（已完成）：「外观」页新增「代码配色」，与界面配色分开选，默认「跟随配色」（编辑区用纸面色、语法颜色用 gpui-kit 自带的一套，即原来的样子）。内置 One、GitHub、Solarized、Monokai、Dracula、Nord，各有亮暗两版，跟随界面亮暗。
+   - 每套是十几个颜色（底色、前景、注释、关键字、字符串、数字、函数、类型、属性、标签、特性、运算符、行号、当前行），按固定对应关系展开成 gpui-kit 的高亮主题（Zed 主题格式）。代码在 `crates/app/src/workbench/code_theme.rs`。
+   - 颜色取自各家公开配色（MIT，见 `THIRD-PARTY-NOTICES.md`）；Monokai、Nord 的亮色版自调。测试检查对比度：正文 ≥ 4.5:1，语法颜色 ≥ 2.9:1（Solarized 亮色原版约 2.9），注释与行号 ≥ 2:1。
+   - 以后再做：导入 Zed 主题文件。
+2. **菜单底色跟随配色**（已完成）：菜单栏、标签右键菜单、下拉框原先停在 gpui-kit 默认的纯白 / 近黑，改为纸面色。编辑区的右键菜单是系统原生菜单（不被窗口裁切），只能跟随亮暗，不能换色。
+3. **自定义工具栏**：设置里从命令与算子中勾选、排序，可插分隔线；`settings.json` 加 `toolbar` 列表，默认是现在这一排。
 ## 3. 性能与体验验证门
 
 最初在 M0 阶段定下的门槛，之后每次发布前对照复测（脚本见 `scripts/`）。两个平台（Windows x64、macOS Apple Silicon）各测一遍，release 构建；macOS 暂缺真机。

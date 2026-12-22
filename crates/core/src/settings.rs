@@ -32,6 +32,33 @@ impl ColorTheme {
     pub const ALL: [Self; 4] = [Self::Blue, Self::Teal, Self::Paper, Self::Graphite];
 }
 
+/// 编辑区的代码配色：底色、前景、当前行、行号与语法颜色，各有亮暗两版，跟随界面的亮暗。
+/// 默认跟随界面配色（编辑区用纸面色，语法颜色用 gpui-kit 自带的一套）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeTheme {
+    #[default]
+    FollowUi,
+    One,
+    Github,
+    Solarized,
+    Monokai,
+    Dracula,
+    Nord,
+}
+
+impl CodeTheme {
+    pub const ALL: [Self; 7] = [
+        Self::FollowUi,
+        Self::One,
+        Self::Github,
+        Self::Solarized,
+        Self::Monokai,
+        Self::Dracula,
+        Self::Nord,
+    ];
+}
+
 /// 强调色：跟随配色，或从预设里选一个。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -106,6 +133,8 @@ pub struct Settings {
     pub color_theme: ColorTheme,
     /// 强调色，默认跟随配色。
     pub accent: AccentColor,
+    /// 编辑区的代码配色，默认跟随界面配色。
+    pub code_theme: CodeTheme,
     /// 窗口材质，默认不透明。
     pub material: WindowMaterial,
     /// 界面字体；留空跟随系统（以后有主题时跟随主题）。
@@ -162,6 +191,7 @@ impl Default for Settings {
             theme: Theme::System,
             color_theme: ColorTheme::Blue,
             accent: AccentColor::Theme,
+            code_theme: CodeTheme::FollowUi,
             material: WindowMaterial::None,
             ui_font_family: String::new(),
             font_family: String::new(),

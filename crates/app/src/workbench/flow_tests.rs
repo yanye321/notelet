@@ -2209,3 +2209,55 @@ fn home_goes_to_the_indent_first_then_to_the_line_start(cx: &mut TestAppContext)
     cx.simulate_keystrokes("home");
     assert_eq!(selection(&view, cx), 2..2, "关掉后直接到行首");
 }
+
+#[gpui_kit::test]
+fn code_themes_color_the_editor_and_follow_colors_restores_the_paper(cx: &mut TestAppContext) {
+    use gpui_kit::base::input::HighlightStyleResolver as _;
+    use gpui_kit::component::Theme;
+    use notelet_core::settings::{CodeTheme, Theme as ThemeSetting};
+
+    let (_fixture, view, cx) = open(cx);
+    let set = |code_theme, theme, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.change_settings(window, cx, |s| {
+                    s.code_theme = code_theme;
+                    s.theme = theme;
+                })
+            })
+        });
+        cx.run_until_parked();
+    };
+    let editor_background = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| Theme::global(cx).highlight_theme.style.editor_background)
+    };
+    let keyword = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            Theme::global(cx)
+                .highlight_theme
+                .style("keyword")
+                .and_then(|style| style.color)
+        })
+    };
+
+    set(CodeTheme::Monokai, ThemeSetting::Dark, cx);
+    assert_eq!(editor_background(cx), Some(gpui_kit::rgb(0x272822).into()));
+    assert_eq!(keyword(cx), Some(gpui_kit::rgb(0xf92672).into()));
+
+    // 换成亮色界面，代码配色跟着换亮色版。
+    set(CodeTheme::Monokai, ThemeSetting::Light, cx);
+    assert_eq!(editor_background(cx), Some(gpui_kit::rgb(0xfafaf5).into()));
+
+    // 回到「跟随配色」：编辑区是纸面色，语法颜色回到 gpui-kit 自带的。
+    set(CodeTheme::FollowUi, ThemeSetting::Light, cx);
+    let (background, paper_keyword) = cx.update(|_, cx| {
+        let theme = Theme::global(cx);
+        let default = gpui_kit::component::highlighter::HighlightTheme::default_light();
+        (
+            theme.background,
+            default.style("keyword").and_then(|style| style.color),
+        )
+    });
+    assert_eq!(editor_background(cx), Some(background));
+    assert_eq!(keyword(cx), paper_keyword);
+}

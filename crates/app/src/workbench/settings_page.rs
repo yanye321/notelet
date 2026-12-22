@@ -19,8 +19,8 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, px,
 };
 use notelet_core::settings::{
-    AccentColor, CloseAction, ColorTheme, Settings, TabDoubleClick, Theme as ThemeSetting,
-    WindowMaterial,
+    AccentColor, CloseAction, CodeTheme, ColorTheme, Settings, TabDoubleClick,
+    Theme as ThemeSetting, WindowMaterial,
 };
 use notelet_core::textops::{
     OpEnv as _, SystemEnv, TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time,
@@ -45,6 +45,18 @@ fn material_key(material: WindowMaterial) -> &'static str {
         WindowMaterial::None => "material.none",
         WindowMaterial::Mica => "material.mica",
         WindowMaterial::Frosted => "material.frosted",
+    }
+}
+
+fn code_theme_key(theme: CodeTheme) -> &'static str {
+    match theme {
+        CodeTheme::FollowUi => "code_theme.follow_ui",
+        CodeTheme::One => "code_theme.one",
+        CodeTheme::Github => "code_theme.github",
+        CodeTheme::Solarized => "code_theme.solarized",
+        CodeTheme::Monokai => "code_theme.monokai",
+        CodeTheme::Dracula => "code_theme.dracula",
+        CodeTheme::Nord => "code_theme.nord",
     }
 }
 
@@ -899,6 +911,67 @@ impl Workbench {
             ))
         });
 
+        let (_, surface) = super::style::preview_colors(current_theme, dark);
+        let current_code = self.settings.code_theme;
+        let codes: Vec<(CodeTheme, SharedString, [gpui_kit::Hsla; 4])> = CodeTheme::ALL
+            .iter()
+            .map(|&theme| {
+                let colors = super::code_theme::swatch(theme, dark, surface);
+                (theme, t(code_theme_key(theme)), colors)
+            })
+            .collect();
+        let code_entity = entity.clone();
+        let code_field = SettingField::render(move |_, _, _| {
+            h_flex()
+                .gap_3()
+                .flex_wrap()
+                .children(codes.iter().enumerate().map(
+                    |(index, (theme, label, [background, keyword, string, function]))| {
+                        let theme = *theme;
+                        let selected = theme == current_code;
+                        let entity = code_entity.clone();
+                        // 三行「代码」：关键字 + 函数、字符串、关键字 + 字符串，长短不一。
+                        let line = |first: gpui_kit::Hsla,
+                                    first_w: f32,
+                                    second: gpui_kit::Hsla,
+                                    second_w: f32| {
+                            h_flex()
+                                .gap(px(3.))
+                                .child(div().w(px(first_w)).h(px(4.)).rounded_sm().bg(first))
+                                .child(div().w(px(second_w)).h(px(4.)).rounded_sm().bg(second))
+                        };
+                        v_flex()
+                            .id(("code-theme", index))
+                            .gap_1()
+                            .items_center()
+                            .cursor_pointer()
+                            .child(
+                                v_flex()
+                                    .w(px(64.))
+                                    .h(px(42.))
+                                    .rounded_md()
+                                    .overflow_hidden()
+                                    .border_2()
+                                    .border_color(if selected { ring } else { border })
+                                    .bg(*background)
+                                    .p(px(6.))
+                                    .gap(px(4.))
+                                    .child(line(*keyword, 12., *function, 22.))
+                                    .child(line(*string, 30., *string, 0.))
+                                    .child(line(*keyword, 10., *string, 18.)),
+                            )
+                            .child(div().text_xs().child(label.clone()))
+                            .on_click(move |_, window, cx| {
+                                entity
+                                    .update(cx, |this, cx| {
+                                        this.change_settings(window, cx, |s| s.code_theme = theme)
+                                    })
+                                    .ok();
+                            })
+                    },
+                ))
+        });
+
         let chosen = self.settings.material;
         let material_value: SharedString = material_key(chosen).into();
         let material_hint =
@@ -933,6 +1006,10 @@ impl Workbench {
         SettingGroup::new()
             .title(t("settings.group_colors"))
             .item(SettingItem::new(t("settings.color_theme"), theme_field))
+            .item(
+                SettingItem::new(t("settings.code_theme"), code_field)
+                    .description(t("settings.code_theme_hint")),
+            )
             .item(
                 SettingItem::new(t("settings.accent"), accent_field)
                     .description(t(accent_key(current_accent))),

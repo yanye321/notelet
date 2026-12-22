@@ -6,6 +6,7 @@
 
 mod chrome;
 mod closing;
+mod code_theme;
 mod compare;
 mod external;
 mod find;
@@ -1616,6 +1617,7 @@ impl Workbench {
             settings.material != before.material || settings.theme != before.theme;
         if !material_changed && settings.color_theme != before.color_theme
             || settings.accent != before.accent
+            || settings.code_theme != before.code_theme
             || settings.ui_font_family != before.ui_font_family
             || settings.font_family != before.font_family
             || settings.font_size != before.font_size
@@ -1975,6 +1977,7 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
     let dark = Theme::global(cx).mode.is_dark();
     let chrome_opacity = material::chrome_opacity(material::effective(settings.material), dark);
     style::apply_palette(settings.color_theme, settings.accent, chrome_opacity, cx);
+    code_theme::apply(settings.code_theme, cx);
 
     let ui_family = settings.ui_font_family.trim().to_string();
     let mono_family = settings.font_family.trim().to_string();

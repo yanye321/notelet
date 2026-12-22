@@ -246,6 +246,15 @@
     "paper": "暖纸",
     "graphite": "石墨灰"
   },
+  "code_theme": {
+    "follow_ui": "跟随配色",
+    "one": "One",
+    "github": "GitHub",
+    "solarized": "Solarized",
+    "monokai": "Monokai",
+    "dracula": "Dracula",
+    "nord": "Nord"
+  },
   "accent": {
     "theme": "跟随配色",
     "blue": "蓝",
@@ -436,6 +445,8 @@
     "material_unsupported": "当前系统不支持，或系统设置里关了「透明效果」，按「无」显示",
     "group_colors": "颜色",
     "color_theme": "配色",
+    "code_theme": "代码配色",
+    "code_theme_hint": "编辑区的底色与语法颜色，亮暗跟随界面。「跟随配色」时编辑区用纸面色",
     "accent": "强调色",
     "group_insert_time": "插入时间",
     "time_format": "插入当前时间的格式",

@@ -5,6 +5,7 @@
 //! 配色在 gpui-kit 主题切换亮 / 暗之后覆盖到主题上，组件（编辑器、按钮、下拉框）跟着用同一套颜色。
 
 use gpui_kit::component::Theme;
+use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::{App, Hsla, rgb, rgba};
 use notelet_core::settings::{AccentColor, ColorTheme};
 
@@ -180,7 +181,13 @@ pub(crate) fn apply_palette(
         theme.table_active = list_active;
         theme.table_active_border = accent;
 
-        let mut highlight = (*theme.highlight_theme).clone();
+        // 从 gpui-kit 自带的高亮主题出发，不从当前的出发：之前可能套过别的代码配色。
+        let mut highlight = (*if dark {
+            HighlightTheme::default_dark()
+        } else {
+            HighlightTheme::default_light()
+        })
+        .clone();
         highlight.style.editor_background = Some(surface);
         highlight.style.editor_active_line = Some(rgb(base.active_line).into());
         theme.highlight_theme = std::sync::Arc::new(highlight);

@@ -26,6 +26,7 @@ gpui-kit.workspace = true
 log.workspace = true
 notelet-core.workspace = true
 notelet-shell.workspace = true
+serde_json.workspace = true
 sys-locale.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
