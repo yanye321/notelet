@@ -6,7 +6,7 @@
 
 <img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-CI%20build-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> 状态：最新发布 v0.5，以 Windows 为主要测试平台；macOS 版由 CI 打包，尚未在真机上完整验证。
+> 状态：最新发布 v0.6，以 Windows 为主要测试平台；macOS 版由 CI 打包，尚未在真机上完整验证。
 
 ## 下载
 
@@ -38,11 +38,11 @@ Notelet 的目标可以概括成一句话：**打开不用等，关掉不可惜�
 | 能力 | 说明 |
 | --- | --- |
 | 多标签草稿 | 标签就是草稿，不绑定文件；重启后完整恢复 |
-| 文本处理工具箱 | JSON 格式化、JSON / YAML / TOML 互转、文本对比、URL / Base64、时间与时间戳、MD5 / SHA 哈希、去重排序……处理后保持选区，可以连续处理；只看不改的结果（时间戳换算、哈希、字数）显示在可选中、可复制的浮窗里 |
+| 文本处理工具箱 | JSON 格式化、JSON / YAML / TOML / CSV 互转、JWT 解码、文本对比、URL / Base64、时间与时间戳、MD5 / SHA 哈希、去重排序……处理后保持选区，可以连续处理；只看不改的结果（时间戳换算、哈希、字数）显示在可选中、可复制的浮窗里 |
 | 编辑核心 | 语法高亮优先覆盖配置文件（JSON、YAML、TOML、INI / conf 等）、脚本语言（Python、Shell、JavaScript 等）、SQL、Markdown；多光标、列选择；查找替换支持扩展转义（`\n`、`\t`、`\xHH`……）与正则，高亮全部匹配，全部替换一步撤销，`Ctrl+Shift+F` 可在所有已打开的标签里查找；注释、移动 / 复制 / 删除行、括号匹配等键位与 VS Code 一致，快捷键可在设置里改 |
 | Markdown 预览 | 分屏或切换预览，原生渲染，不嵌入 WebView；随编辑区缩放；v0.4 起支持本地图片（相对路径按文件所在目录解析）与网络图片（默认关闭，缓存可自动清理）、`$…$` 数学公式与 Mermaid 流程图 / 时序图 |
 | 文件 | 自动识别 UTF-8、UTF-16、GBK 编码，状态栏可切换编码或按所选编码重新打开，保存时按原编码写回；文件被其他程序改过时自动重新载入或询问，不用定时器 |
-| 历史 | 打开过的文件与关闭了的草稿集中在一页，可筛选、搜索、多选后批量打开或删除 |
+| 历史与收藏 | 打开过的文件与关闭了的草稿集中在一页，常用文件可以加入收藏，可筛选、搜索、多选后批量打开或删除 |
 | 外观 | 四套配色（各有亮暗两版）、八个预设强调色、窗口材质（Windows 11 的 Mica、macOS 与 Windows 的磨砂） |
 | 随手可用 | 单实例，再次启动唤起已有窗口；关窗可隐藏到托盘；小窗模式把窗口缩成置顶便签 |
 | 轻量 | 单个原生程序，无 WebView，无额外运行时；空闲时 CPU 为 0 |

@@ -6,7 +6,7 @@
 
 <img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-CI%20build-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> Status: latest release v0.5. Windows is the main test platform; the macOS build is produced by CI and has not been fully verified on real hardware yet.
+> Status: latest release v0.6. Windows is the main test platform; the macOS build is produced by CI and has not been fully verified on real hardware yet.
 
 ## Download
 
@@ -38,11 +38,11 @@ Notelet's goal fits in one sentence: **opens without waiting, closes without reg
 | Capability | Description |
 | --- | --- |
 | Multi-tab drafts | A tab is a draft, not a file; fully restored after restart |
-| Text toolbox | JSON formatting, JSON / YAML / TOML conversion, text diff, URL / Base64, time and timestamps, MD5 / SHA hashes, dedupe and sort... The selection is kept after each step so operations can be chained; read-only results (timestamp conversion, hashes, word count) appear in a floating panel you can select and copy from |
+| Text toolbox | JSON formatting, JSON / YAML / TOML / CSV conversion, JWT decoding, text diff, URL / Base64, time and timestamps, MD5 / SHA hashes, dedupe and sort... The selection is kept after each step so operations can be chained; read-only results (timestamp conversion, hashes, word count) appear in a floating panel you can select and copy from |
 | Editing core | Highlighting prioritizes config files (JSON, YAML, TOML, INI / conf, etc.), scripting languages (Python, Shell, JavaScript, etc.), SQL and Markdown; multi-cursor, column selection; find and replace with extended escapes (`\n`, `\t`, `\xHH`...) and regex, all matches highlighted, replace-all is one undo step, `Ctrl+Shift+F` searches every open tab; comment, move / copy / delete line and bracket matching with VS Code key bindings, all shortcuts customizable in Settings |
 | Markdown preview | Split or toggle preview, rendered natively, no WebView; follows the editor zoom; from v0.4 also local images (relative paths resolve against the file's folder) and network images (off by default, cache cleans itself up), `$…$` math and Mermaid flowcharts / sequence diagrams |
 | Files | Detects UTF-8, UTF-16 and GBK automatically; switch the encoding or reopen with another one from the status bar; files are saved back in their original encoding; files changed by another program are reloaded or you are asked, with no timers or file watchers |
-| History | Opened files and closed drafts on one page; filter, search, multi-select to open or delete in bulk |
+| History and favorites | Opened files and closed drafts on one page, with favorites for the files you reuse; filter, search, multi-select to open or delete in bulk |
 | Appearance | Four color themes (each with light and dark), eight preset accent colors, window materials (Mica on Windows 11, frosted glass on macOS and Windows) |
 | Always at hand | Single instance: launching again brings the existing window forward; closing can hide it to the tray; a mini mode shrinks the window to a pinned sticky note |
 | Lightweight | A single native program: no WebView, no bundled runtime; zero CPU when idle |
