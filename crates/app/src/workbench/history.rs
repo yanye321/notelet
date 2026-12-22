@@ -779,7 +779,8 @@ impl Workbench {
         } else {
             "history.delete"
         }));
-        // 文件行的星标：收藏了的一直显示，没收藏的悬停时才显示。
+        // 文件行的星标：收藏了的一直显示并着色，没收藏的悬停时才显示。
+        let star_color = cx.theme().warning;
         let star = match &entry.key {
             HistoryKey::File(path) => {
                 let favorite = self.session.is_favorite(path);
@@ -793,8 +794,10 @@ impl Workbench {
                     Button::new(("history-star", index))
                         .ghost()
                         .xsmall()
-                        .icon(Icon::new(Lucide::Star))
-                        .selected(favorite)
+                        .icon(
+                            Icon::new(Lucide::Star)
+                                .when(favorite, |icon| icon.text_color(star_color)),
+                        )
                         .tooltip(label)
                         .when(!favorite, |button| {
                             button
