@@ -176,12 +176,21 @@ impl Workbench {
                     }),
             );
 
+        // 对比是代码，和编辑区一样用代码配色的底色与前景色；语法颜色 gpui-kit 已经取自代码配色。
+        // 代码配色的亮暗跟随界面，所以行号栏这些用界面颜色的地方不会和底色反差过大。
+        let highlight = &theme.highlight_theme.style;
+        let (background, foreground) = (
+            highlight.editor_background.unwrap_or(theme.background),
+            highlight.editor_foreground.unwrap_or(theme.foreground),
+        );
         Some(
             div().size_full().flex().flex_col().child(toolbar).child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(Diff::new(&view.state).size_full()),
+                div().flex_1().min_h_0().child(
+                    Diff::new(&view.state)
+                        .size_full()
+                        .bg(background)
+                        .text_color(foreground),
+                ),
             ),
         )
     }
