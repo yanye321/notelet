@@ -150,6 +150,8 @@ pub(crate) fn apply_palette(
         theme.sidebar_border = rgb(base.border).into();
         theme.border = rgb(base.border).into();
         theme.muted_foreground = rgb(base.muted_foreground).into();
+        // 菜单、右键菜单、下拉框的底色跟纸面走，不设时停在 gpui-kit 默认的纯白 / 近黑。
+        theme.popover = surface;
 
         theme.primary = accent;
         theme.primary_hover = accent_hover;

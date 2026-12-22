@@ -250,6 +250,9 @@ fn the_accent_is_blue_in_both_modes_and_reaches_component_tokens(cx: &mut TestAp
         let theme = Theme::global(cx);
         let surface: gpui_kit::Hsla = gpui_kit::rgb(0xfbf8f2).into();
         assert_eq!(theme.background, surface);
+        // 菜单与右键菜单（gpui-kit 画的）跟着纸面换色。
+        assert_eq!(theme.popover, surface);
+        assert_eq!(theme.tokens.popover.background, surface.into());
         assert!(
             (250. / 360.0..265. / 360.0).contains(&theme.primary.h),
             "{:?}",
