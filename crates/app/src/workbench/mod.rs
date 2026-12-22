@@ -1522,6 +1522,10 @@ impl Workbench {
         }
         if let Some(text) = new_tab {
             self.new_draft(Some(text), window, cx);
+            // 新标签按算子声明的语言高亮，如 JWT 解码的结果是 JSON。
+            if let Some(language) = output_language {
+                self.on_set_language(&SetLanguage { language }, window, cx);
+            }
         }
     }
 

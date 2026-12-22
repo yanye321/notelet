@@ -1114,6 +1114,26 @@ fn find_in_all_tabs_lists_hits_from_every_tab_and_jumps_to_them(cx: &mut TestApp
     assert_eq!(selection, range);
 }
 #[gpui_kit::test]
+fn jwt_decode_opens_a_json_tab(cx: &mut TestAppContext) {
+    // header {"alg":"none"}，payload {"sub":"1"}。
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.", cx);
+    let source = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.run_op(&RunTextOp { id: "jwt_decode" }, window, cx)
+        })
+    });
+    cx.run_until_parked();
+
+    let tab = view.read_with(cx, |view, _| {
+        view.session.active_tab().cloned().expect("tab")
+    });
+    assert_ne!(tab.id, source, "结果在新标签里");
+    assert_eq!(tab.language, "json");
+    assert!(active_text(&view, cx).contains("\"sub\": \"1\""));
+}
+#[gpui_kit::test]
 fn shortcuts_are_found_for_workbench_and_editor_commands(cx: &mut TestAppContext) {
     let (_fixture, _view, cx) = open(cx);
     install_default_keys(cx);

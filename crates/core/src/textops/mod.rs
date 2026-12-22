@@ -7,11 +7,13 @@
 
 mod case;
 mod convert;
+mod csv;
 mod encode;
 mod env;
 mod generate;
 mod hash;
 mod json;
+mod jwt;
 mod lines;
 mod time;
 
@@ -189,12 +191,15 @@ pub fn registry() -> Vec<Box<dyn TextOp>> {
         Box::new(convert::YamlToToml),
         Box::new(convert::TomlToJson),
         Box::new(convert::TomlToYaml),
+        Box::new(csv::CsvToJson),
+        Box::new(csv::JsonToCsv),
         Box::new(encode::UrlEncode),
         Box::new(encode::UrlDecode),
         Box::new(encode::Base64Encode),
         Box::new(encode::Base64Decode),
         Box::new(encode::HtmlEncode),
         Box::new(encode::HtmlDecode),
+        Box::new(jwt::JwtDecode),
         Box::new(hash::Md5Hash),
         Box::new(hash::Sha1Hash),
         Box::new(hash::Sha256Hash),
