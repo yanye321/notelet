@@ -971,12 +971,17 @@ impl Render for TextEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let groups = self.menu_groups.clone();
         let labels = self.edit_labels.clone();
-        let state = self.state.clone();
+        // 只能拿弱引用：gpui-kit 把这个菜单回调存进编辑器状态里，强引用会形成环，
+        // 关掉标签后整个编辑器状态（正文、换行与语法树）都释放不了。
+        let state = self.state.downgrade();
 
         let editor = Editor::new(&self.state)
             .bordered(false)
             .h_full()
             .context_menu(move |menu: NativeMenu, window, cx| {
+                let Some(state) = state.upgrade() else {
+                    return menu;
+                };
                 let has_selection = state
                     .read(cx)
                     .selections()
@@ -1088,6 +1093,57 @@ mod tests {
             text: text.to_string(),
             selection: 0..text.len(),
         }
+    }
+
+    /// 只为挂一个编辑器、画出来、再拿掉。
+    struct Holder {
+        editor: Option<gpui_kit::Entity<TextEditor>>,
+    }
+
+    impl gpui_kit::Render for Holder {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            use gpui_kit::ParentElement as _;
+            gpui_kit::div().children(self.editor.clone())
+        }
+    }
+
+    /// 编辑器画过一次后，gpui-kit 把右键菜单的回调存进编辑器状态；回调要是强引用状态，
+    /// 关掉标签后状态（正文、换行、语法树）就永远释放不了。
+    #[gpui_kit::test]
+    fn a_rendered_editor_is_freed_when_dropped(cx: &mut TestAppContext) {
+        use gpui_kit::AppContext as _;
+
+        cx.update(gpui_kit::init);
+        let (holder, cx) = cx.add_window_view(|window, cx| {
+            let editor =
+                cx.new(|cx| TextEditor::new(&EditorOptions::default(), "{\"a\": 1}\n", window, cx));
+            Holder {
+                editor: Some(editor),
+            }
+        });
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+
+        let state = holder.read_with(cx, |holder, cx| {
+            holder
+                .editor
+                .as_ref()
+                .expect("editor")
+                .read(cx)
+                .state
+                .downgrade()
+        });
+        holder.update(cx, |holder, cx| {
+            holder.editor = None;
+            cx.notify();
+        });
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert!(state.upgrade().is_none(), "编辑器状态没有释放");
     }
 
     #[gpui_kit::test]
