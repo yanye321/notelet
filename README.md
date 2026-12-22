@@ -6,7 +6,7 @@
 
 <img alt="Rust" src="https://img.shields.io/badge/Rust-100%25-b7410e?style=flat-square&logo=rust&logoColor=white" /> <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-6e56cf?style=flat-square" /> <img alt="No WebView" src="https://img.shields.io/badge/WebView-none-2ea44f?style=flat-square" /> <img alt="Windows" src="https://img.shields.io/badge/Windows-priority-0078d4?style=flat-square&logo=windows&logoColor=white" /> <img alt="macOS" src="https://img.shields.io/badge/macOS-CI%20build-000000?style=flat-square&logo=apple&logoColor=white" /> <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
 
-> 状态：最新发布 v0.8，以 Windows 为主要测试平台；macOS 版由 CI 打包，尚未在真机上完整验证。
+> 状态：最新发布 v0.9，以 Windows 为主要测试平台；macOS 版由 CI 打包，尚未在真机上完整验证。
 
 ## 下载
 
