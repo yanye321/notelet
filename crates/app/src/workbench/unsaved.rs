@@ -10,7 +10,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
-use gpui_kit::{Context, IntoElement as _, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 use notelet_core::i18n::t_args;
 use notelet_core::session::{ClosedTab, TabId};
 use notelet_shell::Edit;
@@ -65,7 +65,7 @@ impl Workbench {
         let entity = cx.entity().downgrade();
         let path = path.to_path_buf();
         let key = path.display().to_string();
-        let notification = Notification::info(message.clone())
+        let notification = Notification::info(message)
             .id1::<ClosedEditsPrompt>(key)
             .autohide(false)
             .content(move |_, _, cx| {
@@ -76,9 +76,9 @@ impl Workbench {
                     (entity.clone(), entity.clone(), entity.clone());
                 let (restore_this, discard_this) = (this.clone(), this);
                 let (compare_path, discard_path) = (path.clone(), path.clone());
+                // 消息本身由 Notification::info 画，这里只放按钮。
                 v_flex()
                     .gap_2()
-                    .child(div().text_sm().child(message.clone()))
                     .child(
                         h_flex()
                             .gap_2()
