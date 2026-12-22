@@ -7,7 +7,7 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use chrono::{DateTime, FixedOffset};
 use serde_json::{Map, Value};
 
-use super::{OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, TextOp};
+use super::{InputTrim, OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, TextOp};
 
 /// 附带可读时间的声明，按 RFC 7519 是秒级时间戳。
 const TIME_CLAIMS: [&str; 3] = ["exp", "iat", "nbf"];
@@ -18,6 +18,10 @@ pub struct JwtDecode;
 impl TextOp for JwtDecode {
     fn id(&self) -> &'static str {
         "jwt_decode"
+    }
+
+    fn input_trim(&self) -> InputTrim {
+        InputTrim::Token
     }
 
     fn label_key(&self) -> &'static str {

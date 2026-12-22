@@ -1133,6 +1133,115 @@ fn jwt_decode_opens_a_json_tab(cx: &mut TestAppContext) {
     assert_eq!(tab.language, "json");
     assert!(active_text(&view, cx).contains("\"sub\": \"1\""));
 }
+
+/// 选中 `text` 里第一次出现的 `part`。
+fn select(view: &Entity<Workbench>, part: &str, cx: &mut VisualTestContext) {
+    let text = active_text(view, cx);
+    let start = text.find(part).expect("part is in the text");
+    let editor = view.read_with(cx, |view, _| view.active_editor().cloned().expect("editor"));
+    editor.update(cx, |editor, cx| {
+        editor.select_range(start..start + part.len(), cx)
+    });
+}
+
+#[gpui_kit::test]
+fn converting_part_of_a_document_shows_the_result_without_editing(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    let source = "{\"rows\": [{\"a\": \"1\"}, {\"a\": \"2\"}], \"n\": 2}";
+    type_text(&view, source, cx);
+    // 选到数组后面的逗号与空格：转换前去掉。
+    select(&view, "[{\"a\": \"1\"}, {\"a\": \"2\"}], ", cx);
+    run_op(&view, "json_to_csv", cx);
+
+    let shown = view.read_with(cx, |view, _| {
+        let report = view.report.as_ref().expect("result panel");
+        assert!(report.can_replace());
+        report.result_text().map(str::to_string)
+    });
+    assert_eq!(shown.as_deref(), Some("a\n1\n2"));
+    assert_eq!(active_text(&view, cx), source, "原文不动");
+
+    // 替换原文只换去掉逗号后的那一段。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.replace_from_report(None, window, cx)));
+    assert_eq!(active_text(&view, cx), "{\"rows\": a\n1\n2, \"n\": 2}");
+    assert!(view.read_with(cx, |view, _| view.report.is_none()));
+
+    // 整篇（没有选区）仍原地替换。
+    type_text(&view, "aGk=", cx);
+    select(&view, "aGk=", cx);
+    run_op(&view, "base64_decode", cx);
+    assert_eq!(active_text(&view, cx), "hi", "选中整篇等于整篇，原地替换");
+}
+
+#[gpui_kit::test]
+fn result_panel_opens_in_a_new_tab_and_refuses_stale_replacements(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "token: \"aGk=\",\n", cx);
+    let source = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    select(&view, "\"aGk=\",", cx);
+    run_op(&view, "base64_decode", cx);
+    let shown = view.read_with(cx, |view, _| {
+        view.report
+            .as_ref()
+            .and_then(|report| report.shown_text().map(str::to_string))
+    });
+    assert_eq!(shown.as_deref(), Some("hi"), "去掉两端引号与逗号再解码");
+
+    // 浮窗开着时原文被改过：不替换，说明原因。
+    let editor = view.read_with(cx, |view, _| view.active_editor().cloned().expect("editor"));
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.apply_edits(
+                vec![notelet_shell::Edit {
+                    range: 8..12,
+                    text: "aGV5".into(),
+                    selection: 0..0,
+                }],
+                window,
+                cx,
+            )
+        })
+    });
+    cx.update(|window, cx| view.update(cx, |view, cx| view.replace_from_report(None, window, cx)));
+    assert_eq!(active_text(&view, cx), "token: \"aGV5\",\n");
+    assert!(!view.read_with(cx, |view, _| view.status.is_empty()));
+
+    select(&view, "aGV5", cx);
+    run_op(&view, "base64_decode", cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_result_in_new_tab(window, cx)));
+    cx.run_until_parked();
+    assert_ne!(
+        view.read_with(cx, |view, _| view.session.active),
+        Some(source)
+    );
+    assert_eq!(active_text(&view, cx), "hey");
+}
+
+#[gpui_kit::test]
+fn report_rows_replace_the_selection(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "id=abc;", cx);
+    select(&view, "abc", cx);
+    run_op(&view, "md5", cx);
+    assert!(view.read_with(cx, |view, _| {
+        view.report.as_ref().expect("report").can_replace()
+    }));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.replace_from_report(Some(0), window, cx))
+    });
+    assert_eq!(
+        active_text(&view, cx),
+        "id=900150983cd24fb0d6963f7d28e17f72;"
+    );
+
+    // 没有选区时哈希的是整篇，不提供替换。
+    let editor = view.read_with(cx, |view, _| view.active_editor().cloned().expect("editor"));
+    editor.update(cx, |editor, cx| editor.select_range(0..0, cx));
+    run_op(&view, "md5", cx);
+    assert!(!view.read_with(cx, |view, _| {
+        view.report.as_ref().expect("report").can_replace()
+    }));
+}
 #[gpui_kit::test]
 fn favorites_outlive_history_and_open_from_the_list(cx: &mut TestAppContext) {
     let (fixture, view, cx) = open(cx);

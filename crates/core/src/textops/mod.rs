@@ -94,6 +94,43 @@ impl OpOutput {
     }
 }
 
+/// 选中一部分时去掉输入两端多选的内容，只处理中间那段，去掉的部分留在原文里。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputTrim {
+    /// 原样处理，如转义、编码：选进去的符号可能是有意的。
+    None,
+    /// 去掉两端空白与结尾的 `,`、`;`：从大 JSON 里选一段数组或对象时常连带后面的逗号。
+    Structured,
+    /// 在 `Structured` 之外再去掉包住整段的一对双引号或单引号，如选中 `"aGk=",` 做 Base64 解码。
+    Token,
+}
+
+/// 按 `trim` 算出 `text` 里真正要处理的那段。去完为空时返回原范围，交给算子报错。
+pub fn trim_range(text: &str, trim: InputTrim) -> Range<usize> {
+    let full = 0..text.len();
+    if trim == InputTrim::None {
+        return full;
+    }
+
+    let mut start = text.len() - text.trim_start().len();
+    let mut end = text.trim_end().len();
+    while end > start && matches!(text.as_bytes()[end - 1], b',' | b';') {
+        end = text[..end - 1].trim_end().len();
+    }
+    if trim == InputTrim::Token && end >= start + 2 {
+        let (first, last) = (text.as_bytes()[start], text.as_bytes()[end - 1]);
+        if first == last && matches!(first, b'"' | b'\'') {
+            start += 1;
+            end -= 1;
+        }
+    }
+
+    if start >= end {
+        return full;
+    }
+    start..end
+}
+
 /// 文本中的位置，行与列都从 1 开始，列按字符计。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextLocation {
@@ -172,6 +209,19 @@ pub trait TextOp: Send + Sync {
     /// 结果的语言，如转成 YAML 的算子是 `yaml`。整篇草稿处理后，标签的语言跟着改。
     fn output_language(&self) -> Option<&'static str> {
         None
+    }
+    /// 选中的只是文档的一部分时，结果是否进结果面板（复制 / 替换原文 / 新标签），而不是原地替换。
+    /// 用于换一种表示的算子，如从大 JSON 里选一段转 YAML、取一段转 Base64。
+    fn panel_for_partial(&self) -> bool {
+        false
+    }
+    /// 选中一部分时，输入两端要去掉哪些多选的内容。
+    fn input_trim(&self) -> InputTrim {
+        InputTrim::None
+    }
+    /// 展示类结果的每一项能否替换原文（只在有选区时提供），如时间戳换算、哈希。
+    fn report_replaces_input(&self) -> bool {
+        false
     }
     /// 执行算子。
     fn apply(&self, input: OpInput<'_>) -> OpResult;
@@ -296,7 +346,7 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::{join_lines, registry, split_lines};
+    use super::{InputTrim, join_lines, registry, split_lines, trim_range};
 
     #[test]
     fn split_and_join_round_trip() {
@@ -328,5 +378,69 @@ mod tests {
         let ids: Vec<_> = registry().iter().map(|op| op.id()).collect();
         let unique: std::collections::HashSet<_> = ids.iter().collect();
         assert_eq!(ids.len(), unique.len());
+    }
+
+    #[test]
+    fn structured_trim_drops_whitespace_and_trailing_separators() {
+        let text = "  [1, 2]  ,\n";
+        let range = trim_range(text, InputTrim::Structured);
+        assert_eq!(&text[range], "[1, 2]");
+        assert_eq!(
+            &"{\"a\": 1};"[trim_range("{\"a\": 1};", InputTrim::Structured)],
+            "{\"a\": 1}"
+        );
+        // 引号只在 Token 下去掉。
+        assert_eq!(
+            &"\"aGk=\","[trim_range("\"aGk=\",", InputTrim::Structured)],
+            "\"aGk=\""
+        );
+    }
+
+    #[test]
+    fn token_trim_also_drops_one_pair_of_quotes() {
+        for (text, core) in [
+            ("\"aGk=\",", "aGk="),
+            (" 'abc' ", "abc"),
+            ("\"\"x\"\"", "\"x\""),
+            ("\"abc'", "\"abc'"),
+        ] {
+            assert_eq!(&text[trim_range(text, InputTrim::Token)], core, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn trim_keeps_the_input_when_nothing_would_be_left() {
+        for text in ["", "   ", ",", "\"\""] {
+            assert_eq!(
+                trim_range(text, InputTrim::Token),
+                0..text.len(),
+                "{text:?}"
+            );
+        }
+        assert_eq!(trim_range(" a, ", InputTrim::None), 0..4);
+    }
+
+    #[test]
+    fn panels_are_for_conversions_and_base64() {
+        let panel: Vec<_> = registry()
+            .iter()
+            .filter(|op| op.panel_for_partial())
+            .map(|op| op.id())
+            .collect();
+        assert_eq!(
+            panel,
+            [
+                "json_to_yaml",
+                "json_to_toml",
+                "yaml_to_json",
+                "yaml_to_toml",
+                "toml_to_json",
+                "toml_to_yaml",
+                "csv_to_json",
+                "json_to_csv",
+                "base64_encode",
+                "base64_decode",
+            ]
+        );
     }
 }

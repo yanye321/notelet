@@ -7,7 +7,8 @@
 use serde::de::IgnoredAny;
 
 use super::{
-    OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, ReportItem, TextLocation, TextOp,
+    InputTrim, OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, ReportItem, TextLocation,
+    TextOp,
 };
 
 /// 格式化时每级缩进的空格数。
@@ -129,6 +130,10 @@ impl TextOp for JsonFormat {
         "json_format"
     }
 
+    fn input_trim(&self) -> InputTrim {
+        InputTrim::Structured
+    }
+
     fn label_key(&self) -> &'static str {
         "op.json_format"
     }
@@ -159,6 +164,10 @@ impl TextOp for JsonMinify {
         "json_minify"
     }
 
+    fn input_trim(&self) -> InputTrim {
+        InputTrim::Structured
+    }
+
     fn label_key(&self) -> &'static str {
         "op.json_minify"
     }
@@ -183,6 +192,10 @@ pub struct JsonValidate;
 impl TextOp for JsonValidate {
     fn id(&self) -> &'static str {
         "json_validate"
+    }
+
+    fn input_trim(&self) -> InputTrim {
+        InputTrim::Structured
     }
 
     fn label_key(&self) -> &'static str {

@@ -6,7 +6,9 @@
 
 use serde_json::{Map, Value};
 
-use super::{OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, TextLocation, TextOp};
+use super::{
+    InputTrim, OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, TextLocation, TextOp,
+};
 
 /// `toml` 把日期时间序列化成只有这一个 key 的表，转到别的格式时还原成字符串。
 const TOML_DATETIME_KEY: &str = "$__toml_private_datetime";
@@ -167,7 +169,7 @@ fn convert(from: Format, to: Format, text: &str) -> OpResult {
 }
 
 macro_rules! conversion {
-    ($name:ident, $id:literal, $from:ident, $to:ident) => {
+    ($name:ident, $id:literal, $from:ident, $to:ident, $trim:ident) => {
         #[doc = concat!("`", $id, "`：", stringify!($from), " 转 ", stringify!($to), "。")]
         pub struct $name;
 
@@ -192,6 +194,14 @@ macro_rules! conversion {
                 Some(Format::$to.language())
             }
 
+            fn panel_for_partial(&self) -> bool {
+                true
+            }
+
+            fn input_trim(&self) -> InputTrim {
+                InputTrim::$trim
+            }
+
             fn apply(&self, input: OpInput<'_>) -> OpResult {
                 convert(Format::$from, Format::$to, input.text)
             }
@@ -199,12 +209,13 @@ macro_rules! conversion {
     };
 }
 
-conversion!(JsonToYaml, "json_to_yaml", Json, Yaml);
-conversion!(JsonToToml, "json_to_toml", Json, Toml);
-conversion!(YamlToJson, "yaml_to_json", Yaml, Json);
-conversion!(YamlToToml, "yaml_to_toml", Yaml, Toml);
-conversion!(TomlToJson, "toml_to_json", Toml, Json);
-conversion!(TomlToYaml, "toml_to_yaml", Toml, Yaml);
+conversion!(JsonToYaml, "json_to_yaml", Json, Yaml, Structured);
+conversion!(JsonToToml, "json_to_toml", Json, Toml, Structured);
+// YAML 的缩进有意义，去掉首行前面的空白会改变结构，所以 YAML 与 TOML 输入不修剪。
+conversion!(YamlToJson, "yaml_to_json", Yaml, Json, None);
+conversion!(YamlToToml, "yaml_to_toml", Yaml, Toml, None);
+conversion!(TomlToJson, "toml_to_json", Toml, Json, None);
+conversion!(TomlToYaml, "toml_to_yaml", Toml, Yaml, None);
 
 #[cfg(test)]
 mod tests {

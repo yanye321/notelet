@@ -7,7 +7,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, TextOp};
+use super::{InputTrim, OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, TextOp};
 
 /// CSV 转 JSON。
 pub struct CsvToJson;
@@ -15,6 +15,10 @@ pub struct CsvToJson;
 impl TextOp for CsvToJson {
     fn id(&self) -> &'static str {
         "csv_to_json"
+    }
+
+    fn panel_for_partial(&self) -> bool {
+        true
     }
 
     fn label_key(&self) -> &'static str {
@@ -47,6 +51,14 @@ pub struct JsonToCsv;
 impl TextOp for JsonToCsv {
     fn id(&self) -> &'static str {
         "json_to_csv"
+    }
+
+    fn panel_for_partial(&self) -> bool {
+        true
+    }
+
+    fn input_trim(&self) -> InputTrim {
+        InputTrim::Structured
     }
 
     fn label_key(&self) -> &'static str {

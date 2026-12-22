@@ -48,6 +48,10 @@ macro_rules! hash_op {
                 OpScope::Document
             }
 
+            fn report_replaces_input(&self) -> bool {
+                true
+            }
+
             fn apply(&self, input: OpInput<'_>) -> OpResult {
                 report::<$digest>(concat!("report.", $id), input.text)
             }

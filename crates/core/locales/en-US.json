@@ -177,7 +177,11 @@
     "sha1": "SHA-1",
     "sha256": "SHA-256",
     "copy": "Copy",
-    "close": "Close"
+    "close": "Close",
+    "copied": "Copied",
+    "replace": "Replace selection",
+    "new_tab": "Open in new tab",
+    "truncated": "Long result: only the beginning is shown. Copy, Replace and New tab use all of it."
   },
   "diff": {
     "title": "Compare: {left} → {right}",
@@ -352,7 +356,8 @@
     "toml_top_level": "The top level of TOML must be an object (key-value table)",
     "convert_failed": "Conversion failed",
     "convert_failed_detail": "Conversion failed: {detail}",
-    "invalid_time_format": "The time format for inserting is invalid; change it in Settings"
+    "invalid_time_format": "The time format for inserting is invalid; change it in Settings",
+    "source_changed": "The original text has changed, so nothing was replaced"
   },
   "theme": {
     "system": "System",

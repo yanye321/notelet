@@ -177,7 +177,11 @@
     "sha1": "SHA-1",
     "sha256": "SHA-256",
     "copy": "复制",
-    "close": "关闭"
+    "close": "关闭",
+    "copied": "已复制",
+    "replace": "替换原文",
+    "new_tab": "在新标签打开",
+    "truncated": "结果较长，只显示开头；复制、替换与新标签用的是完整结果"
   },
   "diff": {
     "title": "对比：{left} → {right}",
@@ -352,7 +356,8 @@
     "toml_top_level": "TOML 的顶层必须是对象（键值表）",
     "convert_failed": "转换失败",
     "convert_failed_detail": "转换失败：{detail}",
-    "invalid_time_format": "插入时间的格式串有误，请在设置里修改"
+    "invalid_time_format": "插入时间的格式串有误，请在设置里修改",
+    "source_changed": "原文已改动，没有替换"
   },
   "theme": {
     "system": "跟随系统",

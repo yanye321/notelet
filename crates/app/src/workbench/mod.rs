@@ -55,6 +55,7 @@ use notelet_core::settings::{CloseAction, Settings, Theme as ThemeSetting, Windo
 use notelet_core::store::DataDir;
 use notelet_core::textops::{
     OpCategory, OpInput, OpOutput, OpParams, OpScope, SystemEnv, TextLocation, TextOp, registry,
+    trim_range,
 };
 use notelet_shell::actions::{Replace, Search};
 use notelet_shell::{
@@ -1424,6 +1425,9 @@ impl Workbench {
     }
 
     /// 选中 → 处理 → 写回并重新选中。多个选区时每个选区独立执行；`Report` 只取主选区。
+    ///
+    /// 只有一个选区且只选了文档的一部分时：输入按算子的 [`notelet_core::textops::InputTrim`] 去掉两端多选的内容；
+    /// 声明了 `panel_for_partial` 的算子结果进结果浮窗，不原地替换；展示类结果可替换原文。
     fn run_op(&mut self, action: &RunTextOp, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.active_editor().cloned() else {
             return;
@@ -1440,11 +1444,15 @@ impl Workbench {
         };
         let mut whole_document = false;
         let selections = editor.read(cx).selections(cx);
+        let single = selections.len() == 1;
 
         let mut edits = Vec::new();
         let mut report = None;
         let mut new_tab = None;
+        let mut target = None;
+        let mut result = None;
         for (index, selection) in selections.into_iter().enumerate() {
+            let explicit = !selection.is_empty();
             let range = {
                 let editor = editor.read(cx);
                 Self::input_range(editor, scope, selection, cx)
@@ -1457,12 +1465,29 @@ impl Workbench {
                 }
                 continue;
             };
-            let text = match scope {
+            let mut text = match scope {
                 OpScope::Cursor => String::new(),
                 _ => editor.read(cx).text_in(range.clone(), cx),
             };
+            let partial = single && explicit && range != (0..editor.read(cx).len(cx));
             if index == 0 {
                 whole_document = range == (0..editor.read(cx).len(cx));
+            }
+            let mut range = range;
+            if partial {
+                let core = trim_range(&text, op.input_trim());
+                if core != (0..text.len()) {
+                    range = range.start + core.start..range.start + core.end;
+                    text = text[core].to_string();
+                }
+            }
+            let to_panel = partial && op.panel_for_partial();
+            if partial && (to_panel || op.report_replaces_input()) {
+                target = Some(report::ReplaceTarget {
+                    editor: editor.clone(),
+                    range: range.clone(),
+                    original: text.clone(),
+                });
             }
 
             let input = OpInput {
@@ -1487,6 +1512,7 @@ impl Workbench {
             };
 
             match output {
+                OpOutput::Replace { text, .. } if to_panel => result = Some(text),
                 OpOutput::Replace { text, selection } => {
                     let selection = selection.unwrap_or(0..text.len());
                     edits.push(Edit {
@@ -1512,7 +1538,10 @@ impl Workbench {
 
         self.set_status(String::new(), cx);
         if let Some(items) = report {
-            self.show_report(title, &items, cx);
+            self.show_report(title, &items, target, cx);
+        } else if let (Some(text), Some(target)) = (result, target) {
+            self.show_result(title, text, output_language, target, window, cx);
+            return;
         }
 
         let edited = !edits.is_empty();

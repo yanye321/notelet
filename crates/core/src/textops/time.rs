@@ -10,7 +10,9 @@
 use chrono::format::{Item, StrftimeItems};
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone as _, Utc};
 
-use super::{OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, ReportItem, TextOp};
+use super::{
+    InputTrim, OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, ReportItem, TextOp,
+};
 
 /// 插入时间的默认格式：ISO 8601，带本地时区，如 `2026-12-21T10:41:24+08:00`。
 pub const TIME_FORMAT_ISO: &str = "%Y-%m-%dT%H:%M:%S%:z";
@@ -127,6 +129,14 @@ pub struct Timestamp;
 impl TextOp for Timestamp {
     fn id(&self) -> &'static str {
         "timestamp"
+    }
+
+    fn input_trim(&self) -> InputTrim {
+        InputTrim::Structured
+    }
+
+    fn report_replaces_input(&self) -> bool {
+        true
     }
 
     fn label_key(&self) -> &'static str {

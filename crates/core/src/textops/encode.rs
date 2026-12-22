@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 
-use super::{OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, TextOp};
+use super::{InputTrim, OpCategory, OpError, OpInput, OpOutput, OpResult, OpScope, TextOp};
 
 /// URL 组件编码时保留的字符：RFC 3986 的 unreserved（字母、数字、`-` `.` `_` `~`）。
 const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -15,6 +15,9 @@ const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
 
 macro_rules! selection_op {
     ($name:ident, $id:literal, $key:literal, $apply:expr) => {
+        selection_op!($name, $id, $key, $apply, panel: false, trim: None);
+    };
+    ($name:ident, $id:literal, $key:literal, $apply:expr, panel: $panel:literal, trim: $trim:ident) => {
         pub struct $name;
 
         impl TextOp for $name {
@@ -32,6 +35,14 @@ macro_rules! selection_op {
 
             fn scope(&self) -> OpScope {
                 OpScope::Selection
+            }
+
+            fn panel_for_partial(&self) -> bool {
+                $panel
+            }
+
+            fn input_trim(&self) -> InputTrim {
+                InputTrim::$trim
             }
 
             fn apply(&self, input: OpInput<'_>) -> OpResult {
@@ -79,18 +90,29 @@ fn html_decode(text: &str) -> Result<String, OpError> {
 }
 
 selection_op!(UrlEncode, "url_encode", "op.url_encode", url_encode);
-selection_op!(UrlDecode, "url_decode", "op.url_decode", url_decode);
+selection_op!(
+    UrlDecode,
+    "url_decode",
+    "op.url_decode",
+    url_decode,
+    panel: false,
+    trim: Token
+);
 selection_op!(
     Base64Encode,
     "base64_encode",
     "op.base64_encode",
-    base64_encode
+    base64_encode,
+    panel: true,
+    trim: None
 );
 selection_op!(
     Base64Decode,
     "base64_decode",
     "op.base64_decode",
-    base64_decode
+    base64_decode,
+    panel: true,
+    trim: Token
 );
 selection_op!(HtmlEncode, "html_encode", "op.html_encode", html_encode);
 selection_op!(HtmlDecode, "html_decode", "op.html_decode", html_decode);
