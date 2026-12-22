@@ -77,9 +77,9 @@ scripts/bundle-macos.sh                                               # macOS：
 
 测试与性能脚本用环境变量 `NOTELET_DATA_DIR` 隔离数据目录，不要碰用户自己的草稿。
 
-## 当前阶段：v0.7
+## 当前阶段：v0.8
 
-v0.1 到 v0.7（含 v0.3.1）已发布（Windows 便携 zip；macOS dmg 由 CI 打包，暂为 ad-hoc 签名，macOS 真机适配推迟）。v0.6 做了收藏、JWT 解码、CSV 与 JSON 互转；v0.7 做了大文件内存（vendor `gpui-base`，不换行时不建逐行记录，已提上游 PR #5012），条目见 `docs/roadmap.md` 第 2.5、2.6 节。发布包预算 20 MB，加大依赖前先估体积。发布流程：改根 `Cargo.toml` 的版本号、把 `CHANGELOG.md` 的 `[Unreleased]` 改成版本段，打 `v*` tag 推送，`release.yml` 建草稿 Release，确认后手动发布。
+v0.1 到 v0.8（含 v0.3.1）已发布（Windows 便携 zip；macOS dmg 由 CI 打包，暂为 ad-hoc 签名，macOS 真机适配推迟）。v0.6 做了收藏、JWT 解码、CSV 与 JSON 互转；v0.7 做了大文件内存（vendor `gpui-base`，不换行时不建逐行记录，已提上游 PR #5012）；v0.8 做了工具结果浮窗、括号自动配对统一规则、智能 Home，条目见 `docs/roadmap.md` 第 2.5–2.7 节。下一步 v0.9：编辑器代码配色、自定义工具栏。发布包预算 20 MB，加大依赖前先估体积。发布流程：改根 `Cargo.toml` 的版本号、把 `CHANGELOG.md` 的 `[Unreleased]` 改成版本段，打 `v*` tag 推送，`release.yml` 建草稿 Release，确认后手动发布。
 
 不做多窗口：单实例保证只有一个进程写草稿。
 ## Rust 约定
