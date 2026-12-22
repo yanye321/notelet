@@ -118,6 +118,8 @@ v0.5 实测（release，Windows）：17 MB、132 万行的 JSON 进程约 206 MB
 - B. 不换行时不建逐行记录，行数、行号换算、最长行直接用 rope 的行索引：预计 60–80 MB。要像 `vendor/gpui_platform_windows` 一样 vendor `gpui-base`，改 `text_wrapper.rs` 里约 30 处用法，约 2–3 天；先做最小原型实测，再全面实现，并尝试提给上游。
 - C. 自写大文件控件（mmap、只排版可见行）：最低，但选区、复制、查找、输入法都要自研，数周，不做。
 
+0.7.1：上游评审指出编辑最长行时会整篇重扫（130 万行每次按键约 17 ms），改为每约 1024 行一块、各记最长行，编辑只重扫碰到的块，约 13 µs。
+
 补丁已提给上游（longbridge/gpui-kit#5012）；上游发布后升级 gpui-kit，删掉 `vendor/gpui-base` 与对应的 `[patch.crates-io]` 条目。
 
 ## 3. 性能与体验验证门
