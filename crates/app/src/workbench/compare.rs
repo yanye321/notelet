@@ -51,8 +51,20 @@ impl Workbench {
         };
         let old_name = self.display_title(old_tab);
         let new_name = self.display_title(new_tab);
+        self.show_diff(&old_name, &old_text, &new_name, &new_text, window, cx);
+    }
 
-        let Some(patch) = unified_patch(&old_name, &old_text, &new_name, &new_text) else {
+    /// 显示两段文本的对比：`old` 是原版，`new` 是新版。两段相同时只在状态栏说明。
+    pub(super) fn show_diff(
+        &mut self,
+        old_name: &str,
+        old_text: &str,
+        new_name: &str,
+        new_text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(patch) = unified_patch(old_name, old_text, new_name, new_text) else {
             let message = self.t("status.diff_identical");
             self.set_status(message, cx);
             return;
@@ -60,7 +72,7 @@ impl Workbench {
         // 标题里可能有补丁头不接受的字符；解析失败时换成固定名字再试一次。
         let files = DiffFile::parse(&patch).or_else(|_| {
             let fallback =
-                unified_patch("original", &old_text, "modified", &new_text).unwrap_or_default();
+                unified_patch("original", old_text, "modified", new_text).unwrap_or_default();
             DiffFile::parse(&fallback)
         });
         let files = match files {
@@ -75,7 +87,7 @@ impl Workbench {
 
         let mode = DiffMode::Split;
         let state = cx.new(|cx| DiffState::new(files, cx).with_mode(mode));
-        let title = i18n_title(self.locale, &old_name, &new_name);
+        let title = i18n_title(self.locale, old_name, new_name);
         self.compare = Some(CompareView {
             state,
             title,

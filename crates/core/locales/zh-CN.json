@@ -276,12 +276,25 @@
     "mica": "Mica",
     "frosted": "磨砂"
   },
+  "unsaved": {
+    "prompt": "「{name}」上次关闭时有未保存的修改（{count} 字）。现在显示的是磁盘上的文件。",
+    "restore": "恢复修改",
+    "compare": "对比",
+    "discard": "丢弃修改",
+    "disk": "磁盘上的文件",
+    "edits": "未保存的修改",
+    "missing": "找不到这份修改的内容，已从历史中移除"
+  },
   "history": {
     "selected": "已选 {count} 项",
     "open_selected": "打开",
     "clear_selection": "取消选择",
     "delete_selected_title": "删除选中的项？",
-    "delete_selected_message": "其中 {count} 份草稿会被删除，无法恢复；文件只是不再列出。",
+    "delete_selected_message": "其中 {count} 项的内容（草稿，或文件上次关闭时未保存的修改）会被删除，无法恢复；其余文件只是不再列出。",
+    "unsaved": "有未保存的修改 · {count} 字",
+    "open_original": "打开原文件（不恢复修改）",
+    "discard_edits_title": "删除这条历史？",
+    "discard_edits_message": "「{name}」上次关闭时未保存的修改会一起丢弃，无法恢复。磁盘上的文件不受影响。",
     "title": "历史",
     "search_placeholder": "搜索标题或路径",
     "filter_all": "全部",

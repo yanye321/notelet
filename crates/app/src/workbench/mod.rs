@@ -23,6 +23,7 @@ mod report;
 mod settings_page;
 mod style;
 mod toolbar;
+mod unsaved;
 
 pub(crate) use preview::LANGUAGES;
 pub(crate) use style::apply_palette;
@@ -347,6 +348,7 @@ impl Workbench {
         let status = this.status.clone();
         this.set_status(status, cx);
         this.sync_tray(window, cx);
+        this.dedupe_closed_files(cx);
 
         this.refresh_menus(cx);
         if let Some(id) = this.session.active {
@@ -842,7 +844,10 @@ impl Workbench {
             self.session.discard_tab(id);
             self.delete_draft_after_writes(id, cx);
         } else {
-            self.session.close_tab(id, Utc::now());
+            // 同一个文件只留一条：被替换掉的那条带着的草稿（旧的未保存修改）一起删掉。
+            for replaced in self.session.close_tab(id, now).unwrap_or_default() {
+                self.delete_draft_after_writes(replaced, cx);
+            }
         }
         self.purge_closed(cx);
         self.refresh_menus(cx);
@@ -910,6 +915,23 @@ impl Workbench {
     }
 
     /// 按保留天数清理「最近关闭」并删除过期的草稿文件。启动、关闭标签、改保留天数时调用，不靠定时器。
+    /// 启动时整理旧版本留下的重复：每个文件在「最近关闭」里只留一条，见 [`Session::dedupe_closed_files`]。
+    fn dedupe_closed_files(&mut self, cx: &mut Context<Self>) {
+        let removed = self.session.dedupe_closed_files();
+        if removed.is_empty() {
+            return;
+        }
+        if self.persist {
+            for id in &removed {
+                if let Err(error) = self.data.delete_draft(*id) {
+                    log::warn!("deleting duplicate closed draft {id}: {error}");
+                }
+            }
+        }
+        self.refresh_menus(cx);
+        self.schedule_save(cx);
+    }
+
     fn purge_closed(&mut self, cx: &mut Context<Self>) {
         let days = self.settings.closed_draft_days;
         let purged = self.session.purge_closed(Utc::now(), days);
@@ -982,6 +1004,21 @@ impl Workbench {
         else {
             return;
         };
+        // 文件已经开着：切过去，不再开第二个标签；最近关闭里的那条（可能带着修改）留着。
+        let open = self.session.recently_closed[index]
+            .tab
+            .file_path()
+            .and_then(|path| {
+                self.session
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.file_path() == Some(path))
+            })
+            .map(|tab| tab.id);
+        if let Some(open) = open {
+            self.activate(open, window, cx);
+            return;
+        }
         let closed = self.session.recently_closed.remove(index);
         self.session.tabs.push(closed.tab);
         self.session.assign_numbers();
@@ -1037,6 +1074,18 @@ impl Workbench {
 
     /// 打开文件：已打开的直接切过去；否则新建一个文件标签。
     pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_path_with(path, true, window, cx);
+    }
+
+    /// 打开文件。`prompt_edits` 时，这个文件上次关闭时留有未保存的修改就弹出提示（恢复 / 对比 / 丢弃）；
+    /// 从历史里明确选了「打开原文件」时不弹。
+    pub(super) fn open_path_with(
+        &mut self,
+        path: &Path,
+        prompt_edits: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(id) = self
             .session
             .tabs
@@ -1074,6 +1123,9 @@ impl Workbench {
         self.ensure_editor(id, Some(file.text), window, cx);
         self.activate(id, window, cx);
         self.schedule_save(cx);
+        if prompt_edits {
+            self.prompt_closed_edits(id, path, window, cx);
+        }
     }
 
     /// 丢掉文件标签里未保存的修改，从磁盘重新读取；`encoding` 为 `None` 时自动判断编码。

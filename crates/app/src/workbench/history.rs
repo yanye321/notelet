@@ -76,6 +76,8 @@ pub(super) struct HistoryEntry {
     detail: String,
     time: DateTime<Utc>,
     missing: bool,
+    /// 文件上次关闭时留有未保存的修改：修改的字数。
+    unsaved: Option<usize>,
 }
 
 impl Workbench {
@@ -173,6 +175,10 @@ impl Workbench {
                 detail: path.display().to_string(),
                 time,
                 missing: missing.is_some_and(|missing| missing.contains(path)),
+                unsaved: self
+                    .session
+                    .closed_edits(path)
+                    .map(|closed| closed.tab.chars),
             }
         };
 
@@ -225,6 +231,7 @@ impl Workbench {
                             detail,
                             time: closed.closed_at,
                             missing: false,
+                            unsaved: None,
                         }
                     }),
             );
@@ -277,6 +284,32 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match key {
+            // 收藏筛选里删除只是取消收藏；其它时候连同留下的未保存修改一起删，先确认。
+            HistoryKey::File(path)
+                if !self.in_favorites_filter() && self.session.closed_edits(&path).is_some() =>
+            {
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                let message = notelet_core::i18n::t_args(
+                    self.locale,
+                    "history.discard_edits_message",
+                    &[("name", name)],
+                );
+                self.confirm(
+                    self.t("history.discard_edits_title"),
+                    message,
+                    self.t("history.delete"),
+                    move |this, _, cx| {
+                        this.discard_closed_edits(&path, cx);
+                        this.forget_history_file(&path);
+                        this.history_changed(cx);
+                    },
+                    window,
+                    cx,
+                );
+            }
             HistoryKey::File(path) => {
                 self.forget_history_file(&path);
                 self.history_changed(cx);
@@ -469,15 +502,28 @@ impl Workbench {
         if keys.is_empty() {
             return;
         }
+        // 要确认的：草稿，以及留有未保存修改的文件（收藏筛选里删除只是取消收藏，不算）。
+        let favorites = self.in_favorites_filter();
         let drafts = keys
             .iter()
-            .filter(|key| matches!(key, HistoryKey::Draft(_)))
+            .filter(|key| match key {
+                HistoryKey::Draft(_) => true,
+                HistoryKey::File(path) => !favorites && self.session.closed_edits(path).is_some(),
+            })
             .count();
         let remove = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
             let mut ids = Vec::new();
             for key in &keys {
                 match key {
-                    HistoryKey::File(path) => this.forget_history_file(path),
+                    HistoryKey::File(path) => {
+                        if !favorites
+                            && let Some(id) = this.session.closed_edits(path).map(|c| c.tab.id)
+                            && this.session.forget_closed(id).is_some()
+                        {
+                            ids.push(id);
+                        }
+                        this.forget_history_file(path);
+                    }
                     HistoryKey::Draft(id) => {
                         if this.session.forget_closed(*id).is_some() {
                             ids.push(*id);
@@ -509,12 +555,14 @@ impl Workbench {
     }
 
     /// 删掉一个文件行：「收藏」筛选下是取消收藏，其余筛选下是从「最近文件」里去掉。
-    fn forget_history_file(&mut self, path: &std::path::Path) {
-        if self
-            .history
+    fn in_favorites_filter(&self) -> bool {
+        self.history
             .as_ref()
             .is_some_and(|history| history.filter == HistoryFilter::Favorites)
-        {
+    }
+
+    fn forget_history_file(&mut self, path: &std::path::Path) {
+        if self.in_favorites_filter() {
             self.session.remove_favorite(path);
         } else {
             self.session.forget_recent_file(path);
@@ -764,6 +812,14 @@ impl Workbench {
             .to_string();
         let relative = self.relative_time(entry.time);
         let mut detail = entry.detail.clone();
+        if let Some(count) = entry.unsaved {
+            let unsaved = notelet_core::i18n::t_args(
+                self.locale,
+                "history.unsaved",
+                &[("count", count.to_string())],
+            );
+            detail = format!("{unsaved} · {detail}");
+        }
         if entry.missing {
             detail = format!("{detail} · {}", self.t("history.missing"));
         } else if is_open {
@@ -811,6 +867,47 @@ impl Workbench {
                 )
             }
             HistoryKey::Draft(_) => None,
+        };
+        // 留有未保存修改的文件：标题旁一个和标签栏一样的圆点，悬停时多两个按钮。
+        let foreground = cx.theme().foreground;
+        let unsaved_dot = entry.unsaved.map(|_| {
+            div()
+                .size(px(7.))
+                .flex_none()
+                .rounded_full()
+                .bg(foreground.opacity(0.55))
+        });
+        let unsaved_actions = match (&entry.key, entry.unsaved) {
+            (HistoryKey::File(path), Some(_)) => {
+                let (original, discard) = (path.clone(), path.clone());
+                vec![
+                    Button::new(("history-open-original", index))
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(Lucide::FileText))
+                        .tooltip(SharedString::from(self.t("history.open_original")))
+                        .invisible()
+                        .group_hover(group.clone(), |style| style.visible())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.open_path_with(&original, false, window, cx);
+                        }))
+                        .into_any_element(),
+                    Button::new(("history-discard-edits", index))
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(Lucide::Trash))
+                        .tooltip(SharedString::from(self.t("unsaved.discard")))
+                        .invisible()
+                        .group_hover(group.clone(), |style| style.visible())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.discard_closed_edits(&discard, cx);
+                        }))
+                        .into_any_element(),
+                ]
+            }
+            _ => Vec::new(),
         };
 
         h_flex()
@@ -872,12 +969,18 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .child(
-                        div()
-                            .text_sm()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(entry.title),
+                        h_flex()
+                            .gap_1p5()
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(entry.title),
+                            )
+                            .children(unsaved_dot),
                     )
                     .child(
                         div()
@@ -898,6 +1001,7 @@ impl Workbench {
                     .tooltip(move |window, cx| Tooltip::new(exact.clone()).build(window, cx))
                     .child(relative),
             )
+            .children(unsaved_actions)
             .children(star)
             .child(
                 Button::new(("history-delete", index))

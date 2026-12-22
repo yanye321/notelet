@@ -468,13 +468,72 @@ impl Session {
     }
 
     /// 关闭标签，把它移入「最近关闭」。关闭活动标签时激活同一位置的下一个标签，
-    /// 没有下一个时激活上一个；关掉最后一个标签时自动新建草稿。标签不存在时返回 `false`。
-    pub fn close_tab(&mut self, id: TabId, closed_at: DateTime<Utc>) -> bool {
-        let Some(tab) = self.remove_tab(id) else {
-            return false;
-        };
+    /// 没有下一个时激活上一个；关掉最后一个标签时自动新建草稿。标签不存在时返回 `None`。
+    ///
+    /// 同一个文件在「最近关闭」里最多一条：带着未保存修改关闭时替换掉这个文件之前的那条；
+    /// 没修改就关闭时，如果这个文件之前留下过未保存的修改，那份修改保留，这次关闭不另记。
+    /// 返回被替换掉的条目 id，调用方删除它们的草稿文件。
+    pub fn close_tab(&mut self, id: TabId, closed_at: DateTime<Utc>) -> Option<Vec<TabId>> {
+        let tab = self.remove_tab(id)?;
+        let mut replaced = Vec::new();
+        if let TabKind::File { path, dirty, .. } = &tab.kind {
+            if !*dirty && self.closed_edits(path).is_some() {
+                return Some(replaced);
+            }
+            self.recently_closed.retain(|closed| {
+                let same = closed.tab.file_path() == Some(path.as_path());
+                if same {
+                    replaced.push(closed.tab.id);
+                }
+                !same
+            });
+        }
         self.recently_closed.push(ClosedTab { tab, closed_at });
-        true
+        Some(replaced)
+    }
+
+    /// 这个文件关闭时留下的未保存修改：「最近关闭」里带修改的那条文件标签。
+    pub fn closed_edits(&self, path: &Path) -> Option<&ClosedTab> {
+        self.recently_closed.iter().find(|closed| {
+            matches!(&closed.tab.kind, TabKind::File { path: closed_path, dirty: true, .. }
+                if closed_path == path)
+        })
+    }
+
+    /// 整理旧版本留下的重复：每个文件在「最近关闭」里只留一条，优先留最近一次带修改关闭的，
+    /// 没有带修改的就留最近关闭的那次。返回去掉的条目 id，调用方删除它们的草稿文件。
+    pub fn dedupe_closed_files(&mut self) -> Vec<TabId> {
+        let mut kept: std::collections::HashMap<PathBuf, (usize, bool)> =
+            std::collections::HashMap::new();
+        let mut keep = vec![true; self.recently_closed.len()];
+        // 从最近的往前看：后关闭的排在后面。
+        for (index, closed) in self.recently_closed.iter().enumerate().rev() {
+            let TabKind::File { path, dirty, .. } = &closed.tab.kind else {
+                continue;
+            };
+            match kept.get(path).copied() {
+                None => {
+                    kept.insert(path.clone(), (index, *dirty));
+                }
+                Some((kept_index, false)) if *dirty => {
+                    keep[kept_index] = false;
+                    kept.insert(path.clone(), (index, true));
+                }
+                Some(_) => keep[index] = false,
+            }
+        }
+
+        let mut removed = Vec::new();
+        let mut index = 0;
+        self.recently_closed.retain(|closed| {
+            let kept = keep[index];
+            index += 1;
+            if !kept {
+                removed.push(closed.tab.id);
+            }
+            kept
+        });
+        removed
     }
 
     /// 关闭标签，但不放进「最近关闭」：清空了的未命名草稿没有留下的必要。草稿文件由调用方删除。
@@ -649,8 +708,12 @@ impl Session {
 mod tests {
     use chrono::{TimeDelta, Utc};
 
-    use super::{CaretState, SESSION_VERSION, Scroll, Session, Tab, TabId, TabKind, TabLabel};
-    use crate::fileio::LineEnding;
+    use std::path::{Path, PathBuf};
+
+    use super::{
+        CaretState, ClosedTab, SESSION_VERSION, Scroll, Session, Tab, TabId, TabKind, TabLabel,
+    };
+    use crate::fileio::{FileEncoding, LineEnding};
 
     fn active_id(session: &Session) -> TabId {
         session.active_tab().expect("active tab").id
@@ -680,6 +743,104 @@ mod tests {
         assert!(matches!(session.tabs[0].kind, TabKind::Draft));
     }
 
+    /// 打开一个文件标签，`dirty` 表示有未保存的修改。
+    fn open_file(session: &mut Session, path: &str, dirty: bool) -> TabId {
+        let tab = Tab {
+            kind: TabKind::File {
+                path: PathBuf::from(path),
+                dirty,
+                line_ending: LineEnding::default(),
+                encoding: FileEncoding::default(),
+            },
+            ..Tab::new_draft()
+        };
+        let id = tab.id;
+        session.tabs.push(tab);
+        id
+    }
+
+    fn closed_ids(session: &Session) -> Vec<TabId> {
+        session
+            .recently_closed
+            .iter()
+            .map(|closed| closed.tab.id)
+            .collect()
+    }
+
+    #[test]
+    fn a_file_has_at_most_one_closed_entry_and_edits_win() {
+        let mut session = Session::new_empty();
+        let now = Utc::now();
+
+        // 没修改就关：一条，再开再关替换它。
+        let clean = open_file(&mut session, "a.json", false);
+        assert_eq!(session.close_tab(clean, now), Some(vec![]));
+        let clean_again = open_file(&mut session, "a.json", false);
+        assert_eq!(session.close_tab(clean_again, now), Some(vec![clean]));
+        assert_eq!(closed_ids(&session), vec![clean_again]);
+
+        // 带修改关：替换掉之前那条，返回它的 id 以便删草稿。
+        let edited = open_file(&mut session, "a.json", true);
+        assert_eq!(session.close_tab(edited, now), Some(vec![clean_again]));
+        assert_eq!(closed_ids(&session), vec![edited]);
+        let path = Path::new("a.json");
+        assert_eq!(
+            session.closed_edits(path).map(|closed| closed.tab.id),
+            Some(edited)
+        );
+
+        // 之后打开原文件、没改就关：那份修改留着，这次不另记。
+        let original = open_file(&mut session, "a.json", false);
+        assert_eq!(session.close_tab(original, now), Some(vec![]));
+        assert_eq!(closed_ids(&session), vec![edited]);
+
+        // 再带修改关：新的修改替换旧的。
+        let edited_again = open_file(&mut session, "a.json", true);
+        assert_eq!(session.close_tab(edited_again, now), Some(vec![edited]));
+        assert_eq!(closed_ids(&session), vec![edited_again]);
+
+        // 别的文件、草稿互不影响。
+        let other = open_file(&mut session, "b.json", true);
+        let draft = session.push_draft();
+        session.close_tab(other, now);
+        session.close_tab(draft, now);
+        assert_eq!(closed_ids(&session), vec![edited_again, other, draft]);
+    }
+
+    #[test]
+    fn old_duplicates_keep_the_latest_edits() {
+        let mut session = Session::new_empty();
+        let closed = |tab: Tab| ClosedTab {
+            tab,
+            closed_at: Utc::now(),
+        };
+        let file = |path: &str, dirty: bool| {
+            let mut scratch = Session::new_empty();
+            let id = open_file(&mut scratch, path, dirty);
+            scratch
+                .tabs
+                .into_iter()
+                .find(|tab| tab.id == id)
+                .expect("tab")
+        };
+        let entries = [
+            file("a.json", true),
+            file("a.json", true),
+            file("a.json", false),
+            file("b.json", false),
+            file("b.json", false),
+        ];
+        let ids: Vec<TabId> = entries.iter().map(|tab| tab.id).collect();
+        session.recently_closed = entries.into_iter().map(closed).collect();
+
+        let mut removed = session.dedupe_closed_files();
+        removed.sort();
+        let mut expected = vec![ids[0], ids[2], ids[3]];
+        expected.sort();
+        assert_eq!(removed, expected);
+        assert_eq!(closed_ids(&session), vec![ids[1], ids[4]]);
+    }
+
     #[test]
     fn close_active_tab_moves_to_neighbor() {
         let mut session = Session::new_empty();
@@ -689,15 +850,15 @@ mod tests {
 
         // 关闭中间的活动标签：激活同一位置的下一个。
         session.active = Some(second);
-        assert!(session.close_tab(second, Utc::now()));
+        assert!(session.close_tab(second, Utc::now()).is_some());
         assert_eq!(active_id(&session), third);
 
         // 关闭末尾的活动标签：激活上一个。
-        assert!(session.close_tab(third, Utc::now()));
+        assert!(session.close_tab(third, Utc::now()).is_some());
         assert_eq!(active_id(&session), first);
 
         // 关掉最后一个：自动新建草稿。
-        assert!(session.close_tab(first, Utc::now()));
+        assert!(session.close_tab(first, Utc::now()).is_some());
         assert_eq!(session.tabs.len(), 1);
         assert_ne!(active_id(&session), first);
         assert_eq!(session.recently_closed.len(), 3);
@@ -729,7 +890,7 @@ mod tests {
             session.push_draft()
         };
 
-        assert!(session.close_tab(first, Utc::now()));
+        assert!(session.close_tab(first, Utc::now()).is_some());
         assert_eq!(active_id(&session), third);
         assert_eq!(session.tabs.len(), 2);
     }
@@ -737,7 +898,7 @@ mod tests {
     #[test]
     fn close_unknown_tab_is_noop() {
         let mut session = Session::new_empty();
-        assert!(!session.close_tab(TabId::generate(), Utc::now()));
+        assert!(session.close_tab(TabId::generate(), Utc::now()).is_none());
         assert_eq!(session.tabs.len(), 1);
         assert!(session.recently_closed.is_empty());
     }

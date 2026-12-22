@@ -276,12 +276,25 @@
     "mica": "Mica",
     "frosted": "Frosted"
   },
+  "unsaved": {
+    "prompt": "\"{name}\" had unsaved changes when it was last closed ({count} characters). The file on disk is shown now.",
+    "restore": "Restore changes",
+    "compare": "Compare",
+    "discard": "Discard changes",
+    "disk": "File on disk",
+    "edits": "Unsaved changes",
+    "missing": "The saved changes could not be found and were removed from history"
+  },
   "history": {
     "selected": "{count} selected",
     "open_selected": "Open",
     "clear_selection": "Clear Selection",
     "delete_selected_title": "Remove selected items?",
-    "delete_selected_message": "{count} of them are drafts and will be deleted for good; files are only removed from the list.",
+    "delete_selected_message": "{count} of them hold content (drafts, or changes a file had when it was closed) that will be deleted for good; other files are only removed from the list.",
+    "unsaved": "Unsaved changes · {count} characters",
+    "open_original": "Open the file on disk (without the changes)",
+    "discard_edits_title": "Delete this entry?",
+    "discard_edits_message": "The changes \"{name}\" had when it was last closed will be discarded for good. The file on disk is not affected.",
     "title": "History",
     "search_placeholder": "Search titles or paths",
     "filter_all": "All",

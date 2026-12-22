@@ -2339,3 +2339,110 @@ fn right_click_in_the_editor_opens_a_drawn_menu(cx: &mut TestAppContext) {
     });
     assert!(!open, "Esc 关掉菜单");
 }
+
+/// 「最近关闭」里这个文件的条目：(id, 是否带着未保存的修改)。
+fn closed_for(
+    view: &Entity<Workbench>,
+    path: &std::path::Path,
+    cx: &mut VisualTestContext,
+) -> Vec<(notelet_core::session::TabId, bool)> {
+    view.read_with(cx, |view, _| {
+        view.session
+            .recently_closed
+            .iter()
+            .filter(|closed| closed.tab.file_path() == Some(path))
+            .map(|closed| {
+                let dirty = matches!(
+                    closed.tab.kind,
+                    notelet_core::session::TabKind::File { dirty: true, .. }
+                );
+                (closed.tab.id, dirty)
+            })
+            .collect()
+    })
+}
+
+fn close_tab(
+    view: &Entity<Workbench>,
+    id: notelet_core::session::TabId,
+    cx: &mut VisualTestContext,
+) {
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close(id, window, cx)));
+    flush(view, cx);
+}
+
+#[gpui_kit::test]
+fn a_file_keeps_one_copy_of_its_unsaved_changes(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, first) = open_file_tab(&fixture, &view, "a.json", "{}\n", cx);
+    type_text(&view, "{\"v\": 1}\n", cx);
+    close_tab(&view, first, cx);
+
+    // 再打开：显示磁盘上的文件，那份修改还在历史里；改了再关，新的修改替换旧的。
+    let (_, second) = open_file_tab(&fixture, &view, "a.json", "{}\n", cx);
+    assert_eq!(
+        active_text(&view, cx),
+        "{}\n",
+        "从别的入口打开显示磁盘上的文件"
+    );
+    assert_eq!(closed_for(&view, &path, cx), vec![(first, true)]);
+    type_text(&view, "{\"v\": 2}\n", cx);
+    close_tab(&view, second, cx);
+    assert_eq!(closed_for(&view, &path, cx), vec![(second, true)]);
+    let draft =
+        |id: notelet_core::session::TabId| fixture.data.drafts_dir().join(format!("{id}.txt"));
+    assert!(!draft(first).exists(), "旧的修改连同草稿文件删掉");
+    assert!(draft(second).exists());
+
+    // 打开原文件、没改就关：那份修改留着（不理会提示等于先留着）。
+    let (_, third) = open_file_tab(&fixture, &view, "a.json", "{}\n", cx);
+    close_tab(&view, third, cx);
+    assert_eq!(closed_for(&view, &path, cx), vec![(second, true)]);
+
+    // 「最近关闭」里重新打开：恢复修改；文件已开着时直接切过去，不开第二个标签。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.reopen(second, window, cx)));
+    assert_eq!(active_text(&view, cx), "{\"v\": 2}\n");
+    let tabs = view.read_with(cx, |view, _| view.session.tabs.len());
+    let (_, again) = open_file_tab(&fixture, &view, "a.json", "{}\n", cx);
+    assert_eq!(again, second, "开着的文件不再开第二次");
+    assert_eq!(view.read_with(cx, |view, _| view.session.tabs.len()), tabs);
+}
+
+#[gpui_kit::test]
+fn the_prompt_restores_or_discards_the_unsaved_changes(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, first) = open_file_tab(&fixture, &view, "b.json", "{}\n", cx);
+    type_text(&view, "{\"v\": 1}\n", cx);
+    close_tab(&view, first, cx);
+
+    // 恢复：整篇换成那份修改，标签变成有未保存修改，历史里的那份移除。
+    let (_, second) = open_file_tab(&fixture, &view, "b.json", "{}\n", cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.restore_closed_edits(second, window, cx))
+    });
+    assert_eq!(active_text(&view, cx), "{\"v\": 1}\n");
+    let dirty = view.read_with(cx, |view, _| {
+        view.tab(second).is_some_and(|tab| {
+            matches!(
+                tab.kind,
+                notelet_core::session::TabKind::File { dirty: true, .. }
+            )
+        })
+    });
+    assert!(dirty, "恢复后标签带修改标记");
+    assert!(closed_for(&view, &path, cx).is_empty());
+
+    // 丢弃：带修改关掉，再在提示里丢弃，只剩磁盘上的文件。
+    close_tab(&view, second, cx);
+    assert_eq!(closed_for(&view, &path, cx), vec![(second, true)]);
+    view.update(cx, |view, cx| view.discard_closed_edits(&path, cx));
+    assert!(closed_for(&view, &path, cx).is_empty());
+    flush(&view, cx);
+    assert!(
+        !fixture
+            .data
+            .drafts_dir()
+            .join(format!("{second}.txt"))
+            .exists()
+    );
+}
