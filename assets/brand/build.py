@@ -7,6 +7,7 @@
 """
 
 import json
+import math
 import shutil
 import struct
 import subprocess
@@ -20,14 +21,14 @@ ICONS = BRAND.parent / "icons"
 
 # ---------------------------------------------------------------- 品牌参数
 
-PAPER_FROM = "#6F98FF"  # 纸面渐变起点（左上）
-PAPER_TO = "#8890FF"  # 纸面渐变终点（右下）
-FLAP = "#D0D8FF"  # 翘角
+PAPER_FROM = "#5B9DFF"  # 纸面渐变起点（左上）
+PAPER_TO = "#8C7BFF"  # 纸面渐变终点（右下）
+FLAP = "#CFC8FF"  # 翘角
 TEXT_LINE = "#FFFFFF"  # 两行字
 CURSOR = "#45D19A"  # 光标
+CURSOR_SMALL = "#5EE8B0"  # 小尺寸光标：调亮一点，和蓝色纸面拉开亮度差
 INK = "#2D3142"  # 字标（浅底）
 INK_ON_DARK = "#F2F4F8"  # 字标（深底）
-MAC_TILE = "#FFFFFF"  # macOS 图标底板
 AVATAR_BG = "#F3F6FF"  # GitHub 头像底色
 
 CORNER = 16  # 翘角切边长度（纸边长 72）
@@ -35,9 +36,9 @@ CORNER = 16  # 翘角切边长度（纸边长 72）
 # 独立图标（Windows 图标、透明底 PNG）的裁切：纸占画布 90%，与常见 Windows 应用图标的留白一致
 MARK_VIEWBOX = "10 10 80 80"
 
-# 小尺寸（≤24px）与托盘用的裁切：纸占满更多像素
-SMALL_VIEWBOX = "11 11 78 78"
-SMALL_MAX = 24
+# 小尺寸（≤ HINTED_MAX）不缩放矢量，按像素重新排版，见 hinted_mark()
+HINTED_MAX = 64
+HINTED_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64)
 
 # ---------------------------------------------------------------- 几何
 
@@ -94,20 +95,70 @@ def svg(body: str, viewbox: str, width: float | None = None, height: float | Non
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{viewbox}"{size}>{body}</svg>\n'
 
 
+def hinted_mark(n: int) -> str:
+    """n×n 像素的彩色图形标：纸边、两行字、光标都落在整数像素上，线和光标比大图标细、至少 2px 粗。
+
+    直接缩小矢量时，30px 的纸边和 4.4px 的字线都落在半个像素上，边缘变成半透明，任务栏里看着发糊。
+    这里按纸的像素宽度重新取整各元素，并保证元素之间至少隔 1px。
+    """
+    margin = math.floor(n * 0.05 + 0.5)
+    p = n - 2 * margin
+    k = p / 72
+
+    def px(v: float) -> int:
+        return math.floor(v * k + 0.5)
+
+    # 线和光标比大图标细（8 / 7 单位，大图标是 11 / 9），中心线不变；细线在小尺寸里白色占比更高，不发灰
+    h = max(2, px(8))
+    x0, l1_end, l2_end = px(12), px(60), px(38)
+    l1_top = math.floor((13 + 5.5) * k - h / 2 + 0.5)
+    l2_top = max(math.floor((32 + 5.5) * k - h / 2 + 0.5), l1_top + h + 1)
+    cur_w = max(2, px(7))
+    cur_x = max(math.floor(48.5 * k - cur_w / 2 + 0.5), l2_end + 1)
+    cur_top = max(px(27), l1_top + h + 1)
+    cur_bottom = max(px(49), l2_top + h + 1)
+    radius, cut = max(2, px(12)), max(3, px(16))
+
+    c = p - cut
+    paper = (
+        f"M{radius} 0 H{p - radius} Q{p} 0 {p} {radius} V{c} L{c} {p} H{radius} "
+        f"Q0 {p} 0 {p - radius} V{radius} Q0 0 {radius} 0 Z"
+    )
+    a, m = c + 0.3 * cut, c + 0.15 * cut
+    flap = f"M{p} {c} Q{a:g} {c} {m:g} {m:g} Q{c} {a:g} {c} {p} Z"
+    # 两端只留 0.5px 圆角：半圆端头在 2–3px 粗的线上会糊成浅蓝
+    r = 0.5
+    return svg(
+        f'<defs><linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0" stop-color="{PAPER_FROM}"/><stop offset="1" stop-color="{PAPER_TO}"/>'
+        f"</linearGradient></defs>"
+        f'<g transform="translate({margin} {margin})">'
+        f'<path d="{paper}" fill="url(#paper)"/>'
+        f'<path d="{flap}" fill="{FLAP}"/>'
+        f'<g fill="{TEXT_LINE}">'
+        f'<rect x="{x0}" y="{l1_top}" width="{l1_end - x0}" height="{h}" rx="{r:g}"/>'
+        f'<rect x="{x0}" y="{l2_top}" width="{l2_end - x0}" height="{h}" rx="{r:g}"/>'
+        f"</g>"
+        f'<rect x="{cur_x}" y="{cur_top}" width="{cur_w}" height="{cur_bottom - cur_top}" '
+        f'rx="{r:g}" fill="{CURSOR_SMALL}"/>'
+        f"</g>",
+        f"0 0 {n} {n}",
+        n,
+    )
+
+
 def macos_icon() -> str:
-    """macOS 应用图标：1024 画布，按 Apple 网格留 100 边距，824 圆角方块底板。"""
-    k = 6.4  # 纸边长 72 × 6.4 ≈ 461，约占底板 56%
-    offset = 512 - 50 * k
+    """macOS 应用图标：1024 画布按 Apple 网格留 100 边距，便签自己就是 824 的方块，没有白底板。"""
+    k = 824 / 72  # 纸边长 72 铺满 824
+    offset = 100 - 14 * k
     return svg(
         '<defs><filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">'
         '<feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#1E2340" flood-opacity="0.18"/>'
         "</filter></defs>"
-        f'<rect x="100" y="100" width="824" height="824" rx="185" fill="{MAC_TILE}" filter="url(#shadow)"/>'
-        f'<g transform="translate({offset:g} {offset:g}) scale({k:g})">{mark_color()}</g>',
+        f'<g filter="url(#shadow)"><g transform="translate({offset:g} {offset:g}) scale({k:g})">{mark_color()}</g></g>',
         "0 0 1024 1024",
         1024,
     )
-
 
 def avatar() -> str:
     """GitHub 头像：满版浅底，图形标居中，圆形裁切后纸角仍在圆内。"""
@@ -254,9 +305,8 @@ def main() -> None:
 
     sources = {
         "notelet-mark.svg": svg(mark_color(), MARK_VIEWBOX, 512),
-        "notelet-mark-small.svg": svg(mark_color(), SMALL_VIEWBOX, 24),
         "notelet-mark-mono.svg": svg(mark_mono(), MARK_VIEWBOX, 512),
-        "notelet-mark-mono-small.svg": svg(mark_mono(), SMALL_VIEWBOX, 18),
+        "notelet-mark-mono-small.svg": svg(mark_mono(), "11 11 78 78", 18),
         "notelet-app-macos.svg": macos_icon(),
         "notelet-avatar.svg": avatar(),
         "notelet-logo.svg": lockup(INK),
@@ -264,28 +314,40 @@ def main() -> None:
     }
     for name, text in sources.items():
         (BRAND / name).write_text(text, encoding="utf-8", newline="\n")
+    (BRAND / "notelet-mark-small.svg").unlink(missing_ok=True)
 
-    mark, small = BRAND / "notelet-mark.svg", BRAND / "notelet-mark-small.svg"
+    mark = BRAND / "notelet-mark.svg"
     mono_small = BRAND / "notelet-mark-mono-small.svg"
     mac = BRAND / "notelet-app-macos.svg"
 
-    # 通用 PNG（透明底，Windows 风格）
-    png_dir = ICONS / "png"
-    pngs = {}
-    for size in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256, 512, 1024):
-        pngs[size] = png_dir / f"notelet-{size}.png"
-        render(small if size <= SMALL_MAX else mark, pngs[size], size)
-
-    # Windows 应用图标
-    write_ico({s: pngs[s] for s in (16, 20, 24, 32, 40, 48, 64, 96, 256)}, ICONS / "windows" / "notelet.ico")
-
-    # Windows 托盘：始终用小尺寸裁切，让纸占满托盘格
     with tempfile.TemporaryDirectory() as tmp:
-        tray = {}
-        for size in (16, 20, 24, 32, 40, 48):
-            tray[size] = Path(tmp) / f"tray-{size}.png"
-            render(small, tray[size], size)
-        write_ico(tray, ICONS / "windows" / "notelet-tray.ico")
+        # 小尺寸按像素排版的位图，应用图标、托盘和通用 PNG 共用
+        hinted = {}
+        for size in HINTED_SIZES:
+            src = Path(tmp) / f"hinted-{size}.svg"
+            src.write_text(hinted_mark(size), encoding="utf-8")
+            hinted[size] = Path(tmp) / f"hinted-{size}.png"
+            render(src, hinted[size], size)
+
+        # 通用 PNG（透明底，Windows 风格）
+        png_dir = ICONS / "png"
+        pngs = {}
+        for size in (16, 20, 24, 30, 32, 36, 40, 48, 64, 96, 128, 256, 512, 1024):
+            pngs[size] = png_dir / f"notelet-{size}.png"
+            if size <= HINTED_MAX:
+                pngs[size].parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(hinted[size], pngs[size])
+            else:
+                render(mark, pngs[size], size)
+
+        # Windows 应用图标：带上 30 / 36，125% 与 150% 缩放下任务栏不用再缩放别的尺寸
+        write_ico(
+            {s: pngs[s] for s in (16, 20, 24, 30, 32, 36, 40, 48, 64, 96, 256)},
+            ICONS / "windows" / "notelet.ico",
+        )
+
+        # Windows 托盘：系统按 DPI 取 16–32 的小图标
+        write_ico({s: hinted[s] for s in (16, 20, 24, 30, 32, 36, 40, 48)}, ICONS / "windows" / "notelet-tray.ico")
 
     # macOS 应用图标
     mac_pngs = {}
