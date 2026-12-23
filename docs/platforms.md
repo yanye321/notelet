@@ -17,7 +17,7 @@
 | Windows | 便携版 zip（解压即用） | 程序目录带一个空的 `portable` 文件（或 `data` 目录），数据存到程序目录下的 `data/`；没有它时数据放在 `%LOCALAPPDATA%\Notelet`。安装包 v0.1 不做 |
 | macOS | `.app` 打包为 `.dmg`，附到 GitHub Release | Developer ID 签名与公证需要 Apple Developer Program（不上 App Store 也要）。v0.1 先发 ad-hoc 签名版：用户首次打开被拦后，到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 15 起右键「打开」不再能绕过），发布说明里写明 |
 
-CI 用 GitHub Actions：Windows 与 macOS 上跑 fmt、clippy、test，两端都必须通过；推 `v*` tag 时由 `.github/workflows/release.yml` 构建 Windows 便携 zip（`scripts/package-windows.ps1`）与 macOS dmg（`scripts/bundle-macos.sh`），附校验值建成草稿 Release，检查后手动发布。本地用 `cargo run` 与 `cargo build --release`；macOS 用 `scripts/bundle-macos.sh` 打包 `.app` 与 `.dmg`，设了 `NOTELET_SIGN_IDENTITY`（Developer ID 证书）时正式签名，再设 `NOTELET_NOTARY_PROFILE` 时公证，都不设时 ad-hoc 签名。
+CI 用 GitHub Actions：Windows 与 macOS 上跑 fmt、clippy、test，两端都必须通过；推 `v*` tag 时由 `.github/workflows/release.yml` 构建 Windows 便携 zip（`scripts/package-windows.ps1`）与 macOS dmg（`scripts/bundle-macos.sh`），附校验值，两端分开发布、互不等待：Windows 建成 `vX.Y.Z` 的草稿 Release，macOS（ad-hoc 签名期间）建成 `vX.Y.Z-macos` 的草稿预发布，检查后各自手动发布。分开是因为 GitHub 的 macOS arm64 runner 常因容量不足排不上队，不能让它挡住 Windows 版；有了 Developer ID 签名后再考虑合回一个 Release。本地用 `cargo run` 与 `cargo build --release`；macOS 用 `scripts/bundle-macos.sh` 打包 `.app` 与 `.dmg`，设了 `NOTELET_SIGN_IDENTITY`（Developer ID 证书）时正式签名，再设 `NOTELET_NOTARY_PROFILE` 时公证，都不设时 ad-hoc 签名。
 
 ## 3. 平台代码约定
 

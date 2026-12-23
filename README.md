@@ -13,7 +13,7 @@
 到 [Releases](https://github.com/yanye321/notelet/releases) 下载：
 
 - **Windows（x64）**：`Notelet-<版本>-windows-x64.zip`，解压后运行 `Notelet.exe`。这是便携版：草稿、会话和设置都存在程序目录下的 `data/`，整个目录可以拷走；删掉 `portable` 文件后改存到 `%LOCALAPPDATA%\Notelet`。程序暂未签名，首次运行时 SmartScreen 若提示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
-- **macOS（Apple Silicon）**：`Notelet-<版本>-macos-arm64.dmg`，打开后把 Notelet 拖进「应用程序」。暂未用 Developer ID 签名与公证，首次打开会被拦下：到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。
+- **macOS（Apple Silicon）**：在单独的预发布「Notelet <版本> (macOS)」里，`Notelet-<版本>-macos-arm64.dmg`，打开后把 Notelet 拖进「应用程序」。暂未用 Developer ID 签名与公证，首次打开会被拦下：到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。
 
 每个文件都附有 `.sha256` 校验值。
 

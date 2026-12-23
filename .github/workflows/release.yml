@@ -1,9 +1,12 @@
 name: Release
 
-# 推 v* tag 时构建 Windows 便携 zip 与 macOS dmg，建一个草稿 Release；检查无误后在网页上手动发布。
+# 推 v* tag 时构建，两端分开发布，互不等待（GitHub 的 macOS runner 常排不上队）：
+# - Windows 便携 zip 建成 vX.Y.Z 的草稿 Release；
+# - macOS dmg 还是 ad-hoc 签名，建成 vX.Y.Z-macos 的草稿预发布（pre-release）。
+# 检查无误后在网页上手动发布。发布预发布时 GitHub 才建 vX.Y.Z-macos 这个 tag，这里排除它，免得再触发一次。
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-macos"]
 
 permissions:
   contents: read
@@ -35,26 +38,47 @@ jobs:
 
   macos:
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
+      - name: Check tag matches Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $version"; exit 1; fi
       # 还没有 Developer ID 证书：ad-hoc 签名，首次打开要在「隐私与安全性」里放行（见 README）。
       - run: bash scripts/bundle-macos.sh
       - name: Checksum
         run: |
           cd target/bundle
           for f in *.dmg; do shasum -a 256 "$f" > "$f.sha256"; done
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos
-          path: target/bundle/*.dmg*
-          if-no-files-found: error
+      - name: Create draft pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          {
+            echo "macOS（Apple Silicon）版，暂为 ad-hoc 签名，未经 Developer ID 签名与公证：首次打开被拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。Windows 版见 [Notelet ${version}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME})。"
+            echo
+            echo "macOS (Apple Silicon) build, ad-hoc signed and not notarized: if the first launch is blocked, go to System Settings → Privacy & Security and click \"Open Anyway\"."
+            echo
+            # 发布说明取 CHANGELOG 里这个版本的一段。
+            awk -v v="$version" '
+              index($0, "## [" v "]") == 1 { found = 1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md
+          } > notes.md
+          gh release create "${GITHUB_REF_NAME}-macos" target/bundle/*.dmg* \
+            --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Notelet ${version} (macOS)" --notes-file notes.md
 
   release:
-    needs: [windows, macos]
+    needs: [windows]
     runs-on: windows-latest
     permissions:
       contents: write
