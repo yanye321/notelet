@@ -18,15 +18,30 @@ use crate::netimg::{NetworkConfig, NetworkImages};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::text::{SelectionFormat, TextView, TextViewState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Image,
-    ImageFormat, ImageSource, IntoElement, ListOffset, ParentElement as _, Render, Styled as _,
-    Subscription, Task, Window, div, px,
+    App, AppContext as _, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, FocusHandle,
+    Focusable, Image, ImageFormat, ImageSource, InteractiveElement as _, IntoElement, ListOffset,
+    MouseButton, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
+    Subscription, Task, Window, actions, anchored, deferred, div, px,
 };
 use notelet_core::markdown::{HardBreaks, with_hard_breaks};
 use notelet_core::md_image::{ImageTarget, resolve_image};
+
+actions!(
+    notelet_preview,
+    [PreviewCopy, PreviewCopyMarkdown, PreviewSelectAll]
+);
+
+/// 预览右键菜单的文案，由应用按界面语言给出。
+#[derive(Debug, Clone, Default)]
+pub struct PreviewMenuLabels {
+    pub copy: SharedString,
+    pub copy_markdown: SharedString,
+    pub select_all: SharedString,
+}
 
 /// 预览发出的事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +76,9 @@ pub struct MarkdownPreview {
     task_tx: mpsc::UnboundedSender<(Range<usize>, bool)>,
     _task_rx: Task<()>,
     _scrolled: Subscription,
+    labels: PreviewMenuLabels,
+    /// 开着的右键菜单与它的位置；关掉时为 None。
+    context_menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
 }
 
 impl EventEmitter<MarkdownPreviewEvent> for MarkdownPreview {}
@@ -118,7 +136,75 @@ impl MarkdownPreview {
             task_tx,
             _task_rx: task_rx,
             _scrolled: scrolled,
+            labels: PreviewMenuLabels::default(),
+            context_menu: None,
         }
+    }
+
+    /// 设置右键菜单的文案。
+    pub fn set_menu_labels(&mut self, labels: PreviewMenuLabels) {
+        self.labels = labels;
+    }
+
+    /// 选中的文本，按 ormat 取：纯文本，或还原成 Markdown。
+    fn selected_in(&self, format: SelectionFormat, cx: &mut Context<Self>) -> String {
+        self.state.update(cx, |state, cx| {
+            state.set_selection_format(format, cx);
+            let text = state.selected_text();
+            state.set_selection_format(SelectionFormat::Plain, cx);
+            text
+        })
+    }
+
+    /// 选中的内容，纯文本。
+    pub fn selected_plain(&self, cx: &mut Context<Self>) -> String {
+        // 全选时控件会在末尾带一个换行，复制出去不需要。
+        let text = self.selected_in(SelectionFormat::Plain, cx);
+        text.trim_end_matches('\n').to_string()
+    }
+
+    /// 选中的内容还原成 Markdown。全选时是原文，其余按选中的节点重建（如选中粗体里的字得到 `**粗体**`）。
+    pub fn selected_markdown(&self, cx: &mut Context<Self>) -> String {
+        let whole = self.source.text.len();
+        if whole > 0 && self.state.read(cx).selected_source_range() == Some(0..whole) {
+            return self.source.original();
+        }
+        self.selected_in(SelectionFormat::Source, cx)
+    }
+
+    /// 全选。
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.state.update(cx, |state, cx| state.select_all(cx));
+    }
+
+    /// 在 position 弹出右键菜单：复制、复制为 Markdown、全选。没有选中内容时前两项置灰。
+    fn show_context_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let has_selection = !self.selected_plain(cx).is_empty();
+        let labels = self.labels.clone();
+        let focus = self.state.read(cx).focus_handle().clone();
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            menu.action_context(focus)
+                .menu_with_disabled(labels.copy.clone(), Box::new(PreviewCopy), !has_selection)
+                .menu_with_disabled(
+                    labels.copy_markdown.clone(),
+                    Box::new(PreviewCopyMarkdown),
+                    !has_selection,
+                )
+                .separator()
+                .menu(labels.select_all.clone(), Box::new(PreviewSelectAll))
+        });
+        let dismissed = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            this.context_menu = None;
+            cx.notify();
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        self.context_menu = Some((menu, position, dismissed));
+        cx.notify();
     }
 
     /// 设置相对路径图片的基准目录（当前文件所在目录，草稿传 None）。
@@ -192,6 +278,21 @@ impl MarkdownPreview {
         (top.item_ix, fraction)
     }
 
+    /// 已经滚到最底部（内容不足一屏时不算）。
+    pub fn is_scrolled_to_end(&self, cx: &App) -> bool {
+        let list = self.state.read(cx).list_state();
+        let max = f32::from(list.max_offset_for_scrollbar().y).abs();
+        let offset = f32::from(list.scroll_px_offset_for_scrollbar().y).abs();
+        max > 0.0 && offset + 1.0 >= max
+    }
+
+    /// 滚到最底部。不发 [`MarkdownPreviewEvent::Scrolled`]。
+    pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
+        let list = self.state.read(cx).list_state().clone();
+        list.scroll_to_end();
+        self.last_top = list.logical_scroll_top();
+        self.state.update(cx, |_, cx| cx.notify());
+    }
     /// 把第 `block` 块滚到顶部，再往下滚它高度的 `fraction`。不发 [`MarkdownPreviewEvent::Scrolled`]。
     pub fn scroll_to_block(&mut self, block: usize, fraction: f64, cx: &mut Context<Self>) {
         let list = self.state.read(cx).list_state().clone();
@@ -282,6 +383,7 @@ impl Focusable for MarkdownPreview {
 
 impl Render for MarkdownPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let weak = cx.entity().downgrade();
         let task_tx = self.task_tx.clone();
         // TextView 自己处理滚轮，不经列表的滚动回调，也不通知谁，但滚动会让窗口重绘、本视图重新渲染，
         // 在这里比对滚动位置。
@@ -296,6 +398,32 @@ impl Render for MarkdownPreview {
             .size_full()
             .min_h_0()
             .overflow_hidden()
+            .capture_any_mouse_up(move |event, window, cx| {
+                if event.button == MouseButton::Right {
+                    weak.update(cx, |this, cx| {
+                        this.show_context_menu(event.position, window, cx)
+                    })
+                    .ok();
+                }
+            })
+            .on_action(cx.listener(|this, _: &PreviewCopy, _, cx| {
+                let text = this.selected_plain(cx);
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }))
+            .on_action(cx.listener(|this, _: &PreviewCopyMarkdown, _, cx| {
+                let text = this.selected_markdown(cx);
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }))
+            .on_action(cx.listener(|this, _: &PreviewSelectAll, _, cx| this.select_all(cx)))
+            .children(self.context_menu.as_ref().map(|(menu, position, _)| {
+                deferred(
+                    anchored()
+                        .position(*position)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(menu.clone()),
+                )
+                .with_priority(1)
+            }))
             .when(scale != 1., |this| this.text_size(body * scale))
             .child(
                 TextView::new(&self.state)
@@ -325,7 +453,7 @@ impl Render for MarkdownPreview {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::{AppContext as _, Focusable as _, MouseButton, TestAppContext};
 
     use super::{MarkdownPreview, MarkdownPreviewEvent, block_starts};
 
@@ -391,6 +519,71 @@ mod tests {
         assert!((fraction - 0.5).abs() < 0.1, "fraction {fraction}");
     }
 
+    #[gpui_kit::test]
+    fn right_click_opens_a_menu_and_copies_plain_or_markdown(cx: &mut TestAppContext) {
+        use gpui_kit::{Modifiers, point, px};
+
+        cx.update(gpui_kit::init);
+        let (preview, cx) = cx.add_window_view(|_, cx| {
+            MarkdownPreview::new("# 标题\n\n一段 **粗体** 文字\n第二行", cx)
+        });
+        cx.run_until_parked();
+
+        // 没有选中内容：复制与复制为 Markdown 都得到空串。
+        assert_eq!(preview.update(cx, |p, cx| p.selected_plain(cx)), "");
+
+        cx.simulate_mouse_down(
+            point(px(40.), px(40.)),
+            MouseButton::Right,
+            Modifiers::default(),
+        );
+        cx.simulate_mouse_up(
+            point(px(40.), px(40.)),
+            MouseButton::Right,
+            Modifiers::default(),
+        );
+        cx.run_until_parked();
+        assert!(
+            preview.read_with(cx, |p, _| p.context_menu.is_some()),
+            "右键弹出菜单"
+        );
+
+        // 全选后：纯文本不带标记，Markdown 是原文（没有补的硬换行空格）。
+        preview.update(cx, |p, cx| p.select_all(cx));
+        cx.run_until_parked();
+        let plain = preview.update(cx, |p, cx| p.selected_plain(cx));
+        assert!(
+            plain.contains("标题") && !plain.contains('#') && !plain.contains("**"),
+            "{plain:?}"
+        );
+        let markdown = preview.update(cx, |p, cx| p.selected_markdown(cx));
+        assert_eq!(markdown, "# 标题\n\n一段 **粗体** 文字\n第二行");
+    }
+
+    #[gpui_kit::test]
+    fn menu_actions_reach_the_preview_through_the_focus_handle(cx: &mut TestAppContext) {
+        use super::{PreviewCopy, PreviewCopyMarkdown};
+
+        cx.update(gpui_kit::init);
+        let (preview, cx) = cx.add_window_view(|_, cx| MarkdownPreview::new("a **b**", cx));
+        cx.run_until_parked();
+        preview.update(cx, |p, cx| p.select_all(cx));
+        cx.update(|window, cx| {
+            let focus = preview.read(cx).focus_handle(cx);
+            focus.focus(window, cx);
+        });
+
+        cx.dispatch_action(PreviewCopy);
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some(String::from("a b"))
+        );
+        cx.dispatch_action(PreviewCopyMarkdown);
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some(String::from("a **b**"))
+        );
+    }
     #[test]
     fn blocks_start_at_each_top_level_node() {
         let text = "# 标题\n\n段落一\n段落二\n\n- a\n- b\n";

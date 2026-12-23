@@ -238,6 +238,8 @@ pub struct Workbench {
     preview_subscription: Option<Subscription>,
     /// 防抖中的预览刷新。
     preview_task: Option<Task<()>>,
+    /// 分屏时最近一次由哪一边带动滚动、在什么时候，见 [preview::ScrollDriver]。
+    scroll_driver: Option<(preview::ScrollDriver, std::time::Instant)>,
     /// 任何按键都取消「单独按 Alt」。被快捷键处理掉的按键（如 `Alt+↑`）不会走到按键监听，只能在这里看到。
     _keystrokes: Subscription,
     /// 窗口失去焦点时让光标停闪，见 [`set_cursor_blink`]。
@@ -322,6 +324,7 @@ impl Workbench {
             preview: None,
             preview_subscription: None,
             preview_task: None,
+            scroll_driver: None,
             _keystrokes: cx.observe_keystrokes(|this, _, _, _| this.alt_armed = false),
             _activation: cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();
@@ -539,7 +542,11 @@ impl Workbench {
                 TextEditorEvent::Changed => this.on_text_changed(id, cx),
                 // 状态栏显示光标位置。
                 TextEditorEvent::CursorMoved => cx.notify(),
-                TextEditorEvent::Scrolled => this.sync_preview_scroll(id, cx),
+                TextEditorEvent::Scrolled => {
+                    if this.take_scroll_lead(preview::ScrollDriver::Editor) {
+                        this.sync_preview_scroll(id, cx);
+                    }
+                }
             }
         });
         self.editors.insert(id, editor);

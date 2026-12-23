@@ -70,6 +70,7 @@
     "copy": "复制",
     "paste": "粘贴",
     "select_all": "全选",
+    "copy_markdown": "复制为 Markdown",
     "find": "查找",
     "replace": "替换",
     "toggle_menu_bar": "菜单栏",

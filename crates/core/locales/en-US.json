@@ -70,6 +70,7 @@
     "copy": "Copy",
     "paste": "Paste",
     "select_all": "Select All",
+    "copy_markdown": "Copy as Markdown",
     "find": "Find",
     "replace": "Replace",
     "toggle_menu_bar": "Menu Bar",

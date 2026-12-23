@@ -18,6 +18,19 @@ pub struct HardBreaks {
 const PAD: &str = "  ";
 
 impl HardBreaks {
+    /// 去掉补的空格，还原成原文。
+    pub fn original(&self) -> String {
+        let mut out = String::with_capacity(self.text.len());
+        let mut last = 0;
+        for (index, &at) in self.inserted.iter().enumerate() {
+            let start = at + index * PAD.len();
+            out.push_str(&self.text[last..start]);
+            last = start + PAD.len();
+        }
+        out.push_str(&self.text[last..]);
+        out
+    }
+
     /// 原文偏移换算成预览源文本的偏移。
     pub fn to_preview(&self, offset: usize) -> usize {
         let before = self.inserted.partition_point(|&at| at < offset);
@@ -110,6 +123,18 @@ mod tests {
     fn single_newlines_in_paragraphs_become_hard_breaks() {
         let out = with_hard_breaks("第一行\n第二行\n\n新段落\n");
         assert_eq!(out.text, "第一行  \n第二行\n\n新段落\n");
+    }
+
+    #[test]
+    fn original_removes_only_the_inserted_spaces() {
+        for source in [
+            "ab\ncd\nef",
+            "a\\\nb  \nc\n```\nx\ny\n```\nd\ne",
+            "",
+            "一\n二\n",
+        ] {
+            assert_eq!(with_hard_breaks(source).original(), source);
+        }
     }
 
     #[test]

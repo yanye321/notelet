@@ -1846,6 +1846,103 @@ fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
     assert!((row - 30.0).abs() < 0.5, "row {row}");
 }
 
+/// 分屏的 Markdown 标签：长文本，返回主视图、编辑器与预览。
+fn open_split_markdown(
+    cx: &mut TestAppContext,
+) -> (
+    Fixture,
+    Entity<Workbench>,
+    Entity<notelet_shell::TextEditor>,
+    Entity<notelet_shell::MarkdownPreview>,
+    notelet_core::session::TabId,
+    &mut VisualTestContext,
+) {
+    use notelet_core::session::PreviewMode;
+
+    let (fixture, view, cx) = open(cx);
+    let text: String = (0..120).map(|i| format!("段落 {i}\n第二行\n\n")).collect();
+    type_text(&view, &text, cx);
+    let id = view.read_with(cx, |view, _| view.session.active.expect("active"));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_set_language(
+                &super::SetLanguage {
+                    language: "markdown",
+                },
+                window,
+                cx,
+            );
+            view.set_preview_mode(PreviewMode::Split, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    let editor = view.read_with(cx, |view, _| view.editors[&id].clone());
+    let preview = view.read_with(cx, |view, _| view.preview.clone().expect("preview").1);
+    (fixture, view, editor, preview, id, cx)
+}
+
+#[gpui_kit::test]
+fn split_editor_scrolled_to_the_bottom_takes_the_preview_along(cx: &mut TestAppContext) {
+    let (_fixture, view, editor, preview, id, cx) = open_split_markdown(cx);
+
+    for _ in 0..3 {
+        editor.update(cx, |editor, cx| editor.scroll_to_end(cx));
+        cx.run_until_parked();
+    }
+    view.update(cx, |view, cx| view.sync_preview_scroll(id, cx));
+    cx.run_until_parked();
+    let at_end = cx.update(|_, cx| {
+        (
+            editor.read(cx).is_scrolled_to_end(cx),
+            preview.read(cx).is_scrolled_to_end(cx),
+        )
+    });
+    assert_eq!(at_end, (true, true), "编辑器到底，预览也到底，并且不往回弹");
+}
+
+#[gpui_kit::test]
+fn split_preview_scrolled_to_the_bottom_takes_the_editor_along(cx: &mut TestAppContext) {
+    let (_fixture, view, editor, preview, id, cx) = open_split_markdown(cx);
+
+    for _ in 0..3 {
+        preview.update(cx, |preview, cx| preview.scroll_to_end(cx));
+        cx.run_until_parked();
+    }
+    view.update(cx, |view, cx| view.sync_editor_scroll(id, cx));
+    cx.run_until_parked();
+    let at_end = cx.update(|_, cx| {
+        (
+            editor.read(cx).is_scrolled_to_end(cx),
+            preview.read(cx).is_scrolled_to_end(cx),
+        )
+    });
+    assert_eq!(at_end, (true, true), "预览到底，编辑器也到底，并且不往回弹");
+}
+#[gpui_kit::test]
+fn split_scroll_echo_from_the_other_side_is_ignored(cx: &mut TestAppContext) {
+    use super::preview::ScrollDriver;
+
+    let (_fixture, view, cx) = open(cx);
+    view.update(cx, |view, _| {
+        assert!(view.take_scroll_lead(ScrollDriver::Editor));
+        assert!(
+            view.take_scroll_lead(ScrollDriver::Editor),
+            "同一边连续滚动照常同步"
+        );
+        assert!(
+            !view.take_scroll_lead(ScrollDriver::Preview),
+            "刚被同步的预览报的滚动是回声"
+        );
+        view.scroll_driver = Some((
+            ScrollDriver::Editor,
+            std::time::Instant::now() - std::time::Duration::from_secs(1),
+        ));
+        assert!(
+            view.take_scroll_lead(ScrollDriver::Preview),
+            "过一会儿换一边滚动照常同步"
+        );
+    });
+}
 // macOS 用系统菜单栏，Option 键不展开菜单栏。
 #[cfg(not(target_os = "macos"))]
 #[gpui_kit::test]

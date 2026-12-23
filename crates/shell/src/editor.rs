@@ -122,6 +122,8 @@ pub struct TextEditor {
     cursor: CursorInfo,
     /// 上次报告过的纵向滚动偏移，用来判断是否真的滚动了。
     scroll_y: f64,
+    /// 程序要求的滚动还没应用时：（要求前的偏移，目标偏移）。
+    pending_scroll: Option<(f64, f64)>,
     /// 光标旁配对括号的方框。
     brackets: RangeDecorationCollection,
     /// 查找的全部匹配，由应用的查找栏设置。
@@ -224,6 +226,7 @@ impl TextEditor {
             edit_labels: EditMenuLabels::default(),
             cursor,
             scroll_y: 0.0,
+            pending_scroll: None,
             brackets,
             search_matches,
             brackets_stale: false,
@@ -296,18 +299,55 @@ impl TextEditor {
         let Some(line_height) = self.state.read(cx).line_height() else {
             return;
         };
-        let y = -row.max(0.0) * f64::from(f32::from(line_height));
+        self.scroll_to_y(-row.max(0.0) * f64::from(f32::from(line_height)), cx);
+    }
+
+    /// 最多能滚多远（像素）：内容高度减去视口高度，内容不足一屏时为 0。
+    fn max_scroll(&self, cx: &App) -> f64 {
+        let state = self.state.read(cx);
+        let viewport = f64::from(f32::from(state.input_bounds().size.height));
+        (state.content_height_f64() - viewport).max(0.0)
+    }
+
+    /// 已经滚到最底部（内容不足一屏时不算）。
+    pub fn is_scrolled_to_end(&self, cx: &App) -> bool {
+        let max = self.max_scroll(cx);
+        max > 0.0 && -self.state.read(cx).scroll_y_f64() >= max - 1.0
+    }
+
+    /// 滚到最底部，不发 [`TextEditorEvent::Scrolled`]。
+    pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
+        let max = self.max_scroll(cx);
+        self.scroll_to_y(-max, cx);
+    }
+
+    fn scroll_to_y(&mut self, y: f64, cx: &mut Context<Self>) {
+        let y = y.clamp(-self.max_scroll(cx), 0.0);
         if (y - self.scroll_y).abs() < 0.5 {
             return;
         }
+        // 编辑器在下一次绘制时才应用新的偏移，而 set_scroll_y_f64 立刻通知观察者；
+        // 记下来，report_scroll 在偏移应用前读到的旧值不当作用户滚动。
+        let from = self.state.read(cx).scroll_y_f64();
+        self.pending_scroll = Some((from, y));
         self.scroll_y = y;
         self.state
             .update(cx, |state, cx| state.set_scroll_y_f64(y, cx));
     }
-
     /// 滚动偏移变了就发 [`TextEditorEvent::Scrolled`]。
     fn report_scroll(&mut self, cx: &mut Context<Self>) {
         let y = self.state.read(cx).scroll_y_f64();
+        if let Some((from, target)) = self.pending_scroll {
+            // 程序刚要求的滚动还没应用：不是用户滚的。
+            if (y - from).abs() < 0.5 && (y - target).abs() >= 0.5 {
+                return;
+            }
+            self.pending_scroll = None;
+            if (y - target).abs() < 0.5 {
+                self.scroll_y = y;
+                return;
+            }
+        }
         if (y - self.scroll_y).abs() >= 0.5 {
             self.scroll_y = y;
             cx.emit(TextEditorEvent::Scrolled);

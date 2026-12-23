@@ -4,7 +4,7 @@
 //! 预览只为活动标签创建，切回编辑或切走标签即释放；编辑后 300 ms 防抖重新解析。
 //! 只显示预览时焦点放在预览上，键盘输入不会落到看不见的编辑器里。
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex};
@@ -15,12 +15,23 @@ use gpui_kit::{
 };
 use notelet_core::session::PreviewMode;
 use notelet_core::session::TabId;
-use notelet_shell::{Edit, MarkdownPreview, MarkdownPreviewEvent, NetworkConfig, TextEditor};
+use notelet_shell::{
+    Edit, MarkdownPreview, MarkdownPreviewEvent, NetworkConfig, PreviewMenuLabels, TextEditor,
+};
 
 use super::{ChangeLanguage, CyclePreview, SetLanguage, SetPreview, Workbench};
 
 /// 编辑后重新解析预览的防抖时间。
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(300);
+/// 一边带动滚动后，这么久之内另一边报的滚动当作同步的回声，不反过来同步。
+const SCROLL_ECHO: Duration = Duration::from_millis(200);
+
+/// 分屏时带动滚动的一边。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ScrollDriver {
+    Editor,
+    Preview,
+}
 
 /// 语言选择里列出的语言，与 tree-sitter feature 对应。
 pub(crate) const LANGUAGES: [&str; 16] = [
@@ -114,9 +125,22 @@ impl Workbench {
             .get(&id)
             .map(|editor| editor.read(cx).text(cx))
             .unwrap_or_default();
-        let preview = cx.new(|cx| MarkdownPreview::new(&text, cx));
+        let labels = PreviewMenuLabels {
+            copy: self.t("command.copy").into(),
+            copy_markdown: self.t("command.copy_markdown").into(),
+            select_all: self.t("command.select_all").into(),
+        };
+        let preview = cx.new(|cx| {
+            let mut preview = MarkdownPreview::new(&text, cx);
+            preview.set_menu_labels(labels);
+            preview
+        });
         let subscription = cx.subscribe(&preview, move |this, _, event, cx| match event {
-            MarkdownPreviewEvent::Scrolled => this.sync_editor_scroll(id, cx),
+            MarkdownPreviewEvent::Scrolled => {
+                if this.take_scroll_lead(ScrollDriver::Preview) {
+                    this.sync_editor_scroll(id, cx);
+                }
+            }
             MarkdownPreviewEvent::TaskToggled { marker, checked } => {
                 this.toggle_task(id, marker.clone(), *checked, cx);
             }
@@ -180,6 +204,20 @@ impl Workbench {
             total,
         })
     }
+    /// 一边滚动时记下由它带动；另一边因为被同步而报的滚动（如预览在最后一屏被夹到底）在
+    /// [`SCROLL_ECHO`] 内不再反过来同步，否则会把刚滚的那一边拉回去，表现为回弹。
+    /// 返回这次滚动要不要同步到另一边。只比较时间，不用定时器。
+    pub(super) fn take_scroll_lead(&mut self, side: ScrollDriver) -> bool {
+        let now = Instant::now();
+        if let Some((driver, at)) = self.scroll_driver
+            && driver != side
+            && now.duration_since(at) < SCROLL_ECHO
+        {
+            return false;
+        }
+        self.scroll_driver = Some((side, now));
+        true
+    }
     /// 编辑器滚动后，分屏的预览跟着滚：顶部是同一块，块内滚过的比例也一样。
     pub(super) fn sync_preview_scroll(&mut self, id: TabId, cx: &mut Context<Self>) {
         let Some(SplitPair {
@@ -191,6 +229,11 @@ impl Workbench {
         else {
             return;
         };
+        // 编辑器滚到底时预览也滚到底：两边的总高度不成比例，按块对齐顶部的话到不了底。
+        if editor.read(cx).is_scrolled_to_end(cx) {
+            preview.update(cx, |preview, cx| preview.scroll_to_end(cx));
+            return;
+        }
         let top = editor.read(cx).top_row(cx);
         let (block, fraction) = block_at_row(&rows, total, top);
         preview.update(cx, |preview, cx| {
@@ -209,6 +252,11 @@ impl Workbench {
         else {
             return;
         };
+        // 预览滚到底时编辑器也滚到底，原因同上。
+        if preview.read(cx).is_scrolled_to_end(cx) {
+            editor.update(cx, |editor, cx| editor.scroll_to_end(cx));
+            return;
+        }
         let (block, fraction) = preview.read(cx).top_block(cx);
         let row = row_at_block(&rows, total, block, fraction);
         editor.update(cx, |editor, cx| editor.scroll_to_row(row, cx));
