@@ -108,6 +108,7 @@ impl Workbench {
             return;
         };
         self.close_report(cx);
+        self.time_tool = None;
 
         let selection = editor
             .read(cx)

@@ -125,6 +125,7 @@
     "reverse_lines": "反转行序",
     "remove_empty_lines": "删除空行",
     "trim_lines": "去除首尾空白",
+    "insert_now_custom": "插入时间…",
     "join_lines": "合并行",
     "join_lines_clean": "合并行（去空白与空行）",
     "join_lines_custom": "合并行…",
@@ -343,6 +344,25 @@
     "replace_all": "全部替换",
     "replaced": "已替换 {count} 处",
     "invalid_regex": "正则有误"
+  },
+  "time_tool": {
+    "title": "插入时间",
+    "placeholder": "格式，如 %Y-%m-%d %H:%M:%S",
+    "presets": "常用",
+    "iso": "ISO 8601",
+    "datetime": "日期时间",
+    "date": "日期",
+    "time": "时间",
+    "compact": "紧凑",
+    "millis": "毫秒",
+    "rfc2822": "RFC 2822",
+    "hint": "%Y 年 %m 月 %d 日 %H 时 %M 分 %S 秒 %.3f 毫秒 %:z 时区 %a 星期",
+    "preview": "此刻",
+    "invalid": "格式串有误",
+    "set_default": "设为默认格式",
+    "default_saved": "已设为「插入当前时间」的默认格式",
+    "copy": "复制",
+    "insert": "插入"
   },
   "line_tool": {
     "join_title": "合并行",

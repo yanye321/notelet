@@ -262,6 +262,7 @@ pub fn registry() -> Vec<Box<dyn TextOp>> {
         Box::new(hash::Sha256Hash),
         Box::new(time::Timestamp),
         Box::new(time::InsertNow),
+        Box::new(time::InsertNowCustom),
         Box::new(time::InsertTimestamp),
         Box::new(time::InsertTimestampMillis),
         Box::new(lines::DedupeLines),

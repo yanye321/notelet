@@ -125,6 +125,7 @@
     "reverse_lines": "Reverse lines",
     "remove_empty_lines": "Remove empty lines",
     "trim_lines": "Trim lines",
+    "insert_now_custom": "Insert time…",
     "join_lines": "Join lines",
     "join_lines_clean": "Join lines (trim and skip blanks)",
     "join_lines_custom": "Join lines…",
@@ -343,6 +344,25 @@
     "replace_all": "Replace All",
     "replaced": "Replaced {count}",
     "invalid_regex": "Invalid regex"
+  },
+  "time_tool": {
+    "title": "Insert time",
+    "placeholder": "Format, e.g. %Y-%m-%d %H:%M:%S",
+    "presets": "Presets",
+    "iso": "ISO 8601",
+    "datetime": "Date and time",
+    "date": "Date",
+    "time": "Time",
+    "compact": "Compact",
+    "millis": "Millis",
+    "rfc2822": "RFC 2822",
+    "hint": "%Y year %m month %d day %H hour %M minute %S second %.3f millis %:z zone %a weekday",
+    "preview": "Now",
+    "invalid": "Invalid format",
+    "set_default": "Set as default",
+    "default_saved": "Saved as the default format for Insert current time",
+    "copy": "Copy",
+    "insert": "Insert"
   },
   "line_tool": {
     "join_title": "Join lines",

@@ -424,6 +424,43 @@ fn line_tools_ask_for_parameters_then_run_and_remember_them(cx: &mut TestAppCont
     assert_eq!(active_text(&view, cx), "x\ny;z");
 }
 #[gpui_kit::test]
+fn insert_time_tool_uses_its_own_format_and_can_set_the_default(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    run_op(&view, "insert_now_custom", cx);
+    assert!(view.read_with(cx, |view, _| view.time_tool.is_some()));
+    assert_eq!(active_text(&view, cx), "", "弹窗时不插入");
+
+    // 格式有误：不插入，浮窗保持打开。
+    view.update(cx, |view, cx| view.set_time_tool_format("%Q".into(), cx));
+    cx.update(|window, cx| view.update(cx, |view, cx| view.apply_time_tool(window, cx)));
+    assert!(view.read_with(cx, |view, _| view.time_tool.is_some()));
+    assert_eq!(active_text(&view, cx), "");
+
+    view.update(cx, |view, cx| view.set_time_tool_format("%Y".into(), cx));
+    view.update(cx, |view, cx| view.copy_time_tool_result(cx));
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert!(copied.is_some_and(|year| year.len() == 4 && year.parse::<u32>().is_ok()));
+    assert_eq!(active_text(&view, cx), "", "复制不插入");
+
+    view.update(cx, |view, cx| view.set_time_tool_default(cx));
+    assert_eq!(
+        view.read_with(cx, |view, _| view.settings.time_format.clone()),
+        "%Y"
+    );
+
+    view.update(cx, |view, cx| view.set_time_tool_format("%Y-x".into(), cx));
+    cx.update(|window, cx| view.update(cx, |view, cx| view.apply_time_tool(window, cx)));
+    cx.run_until_parked();
+    let text = active_text(&view, cx);
+    assert!(text.ends_with("-x") && text.len() == 6, "{text}");
+    assert!(view.read_with(cx, |view, _| view.time_tool.is_none()));
+    assert_eq!(
+        view.read_with(cx, |view, _| view.settings.time_format.clone()),
+        "%Y",
+        "插入不改默认格式"
+    );
+}
+#[gpui_kit::test]
 fn converting_a_whole_draft_changes_its_language(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
     type_text(

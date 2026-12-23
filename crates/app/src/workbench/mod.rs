@@ -23,6 +23,7 @@ mod preview;
 mod report;
 mod settings_page;
 mod style;
+mod time_tool;
 mod toolbar;
 mod unsaved;
 
@@ -255,6 +256,8 @@ pub struct Workbench {
     report: Option<report::ReportPanel>,
     /// 「合并行…」「拆分行…」的参数浮窗。
     line_tool: Option<line_tool::LineTool>,
+    /// 「插入时间…」的格式浮窗。
+    time_tool: Option<time_tool::TimeTool>,
     /// 在结果浮窗里按下鼠标时焦点移到这里，Ctrl+C 才复制浮窗里选中的字，而不是编辑器的选区。
     report_focus: FocusHandle,
     /// 查找替换栏；第一次打开时创建。
@@ -338,6 +341,7 @@ impl Workbench {
             status_task: None,
             report: None,
             line_tool: None,
+            time_tool: None,
             report_focus: cx.focus_handle(),
             find: None,
             find_decorated: None,
@@ -772,6 +776,7 @@ impl Workbench {
             self.note_tab_switch();
             self.report = None;
             self.line_tool = None;
+            self.time_tool = None;
         }
         self.hide_pages();
         self.stop_shortcut_recording(cx);
@@ -1498,12 +1503,34 @@ impl Workbench {
         match action.id {
             "join_lines_custom" => self.open_line_tool(false, window, cx),
             "split_lines_custom" => self.open_line_tool(true, window, cx),
+            "insert_now_custom" => self.open_time_tool(window, cx),
             id => self.run_op_by_id(id, window, cx),
         }
     }
 
     /// 执行指定算子，不经过参数浮窗。
     fn run_op_by_id(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_op_inner(id, None, window, cx);
+    }
+
+    /// 执行算子，「插入当前时间」的格式用 time_format（浮窗里选的）代替设置里的默认格式。
+    fn run_op_with_time_format(
+        &mut self,
+        id: &'static str,
+        time_format: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_op_inner(id, Some(time_format), window, cx);
+    }
+
+    fn run_op_inner(
+        &mut self,
+        id: &'static str,
+        time_format: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.active_editor().cloned() else {
             return;
         };
@@ -1515,7 +1542,7 @@ impl Workbench {
         let output_language = op.output_language();
         let title = self.t(op.label_key());
         let params = OpParams {
-            time_format: self.settings.time_format.clone(),
+            time_format: time_format.unwrap_or_else(|| self.settings.time_format.clone()),
             join: self.settings.join.clone(),
             split: self.settings.split.clone(),
         };
@@ -1989,6 +2016,7 @@ impl Render for Workbench {
                     .children(status)
                     .children(self.render_report(cx))
                     .children(self.render_line_tool(cx))
+                    .children(self.render_time_tool(cx))
                     .children(
                         (!self.page_open() && self.compare.is_none())
                             .then(|| self.render_find_bar(cx))

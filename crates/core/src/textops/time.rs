@@ -200,6 +200,31 @@ impl TextOp for InsertNow {
     }
 }
 
+/// 「插入时间…」：先弹格式浮窗，确认后由浮窗按选定的格式调 [InsertNow]。直接执行时与 [InsertNow] 相同。
+pub struct InsertNowCustom;
+
+impl TextOp for InsertNowCustom {
+    fn id(&self) -> &'static str {
+        "insert_now_custom"
+    }
+
+    fn label_key(&self) -> &'static str {
+        "op.insert_now_custom"
+    }
+
+    fn category(&self) -> OpCategory {
+        OpCategory::Time
+    }
+
+    fn scope(&self) -> OpScope {
+        OpScope::Cursor
+    }
+
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        InsertNow.apply(input)
+    }
+}
+
 /// 在光标处插入当前的秒级时间戳。
 pub struct InsertTimestamp;
 
