@@ -370,6 +370,60 @@ fn reports_open_a_panel_that_copies_and_closes_on_escape(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn line_tools_ask_for_parameters_then_run_and_remember_them(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "a\n b\n\nc", cx);
+
+    run_op(&view, "join_lines_custom", cx);
+    assert!(view.read_with(cx, |view, _| view.line_tool.is_some()));
+    assert_eq!(active_text(&view, cx), "a\n b\n\nc", "弹窗时不改文本");
+
+    view.update(cx, |view, cx| {
+        view.change_line_tool(
+            |tool| {
+                tool.join.separator = ", ".into();
+                tool.join.trim = true;
+                tool.join.skip_empty = true;
+                tool.join.quote = notelet_core::textops::JoinQuote::Double;
+                tool.join.wrap = notelet_core::textops::JoinWrap::Square;
+            },
+            cx,
+        )
+    });
+    view.update(cx, |view, cx| view.copy_line_tool_result(cx));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(String::from(r#"["a", "b", "c"]"#))
+    );
+    assert_eq!(active_text(&view, cx), "a\n b\n\nc", "复制不改原文");
+    assert!(view.read_with(cx, |view, _| view.line_tool.is_some()));
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.apply_line_tool(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(active_text(&view, cx), r#"["a", "b", "c"]"#);
+    assert!(view.read_with(cx, |view, _| view.line_tool.is_none()));
+    assert_eq!(
+        view.read_with(cx, |view, _| view.settings.join.separator.clone()),
+        ", "
+    );
+
+    type_text(&view, "x, y;z", cx);
+    run_op(&view, "split_lines_custom", cx);
+    view.update(cx, |view, cx| {
+        view.change_line_tool(|tool| tool.splitting.separator = ",".into(), cx)
+    });
+    cx.update(|window, cx| view.update(cx, |view, cx| view.apply_line_tool(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(active_text(&view, cx), "x\ny;z");
+
+    // Esc 关掉参数浮窗，不执行。
+    run_op(&view, "join_lines_custom", cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_content(window, cx)));
+    cx.simulate_keystrokes("escape");
+    assert!(view.read_with(cx, |view, _| view.line_tool.is_none()));
+    assert_eq!(active_text(&view, cx), "x\ny;z");
+}
+#[gpui_kit::test]
 fn converting_a_whole_draft_changes_its_language(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
     type_text(

@@ -125,6 +125,11 @@
     "reverse_lines": "反转行序",
     "remove_empty_lines": "删除空行",
     "trim_lines": "去除首尾空白",
+    "join_lines": "合并行",
+    "join_lines_clean": "合并行（去空白与空行）",
+    "join_lines_custom": "合并行…",
+    "split_lines": "拆分行",
+    "split_lines_custom": "拆分行…",
     "upper_case": "转为大写",
     "lower_case": "转为小写",
     "snake_case": "转为 snake_case",
@@ -339,6 +344,28 @@
     "replaced": "已替换 {count} 处",
     "invalid_regex": "正则有误"
   },
+  "line_tool": {
+    "join_title": "合并行",
+    "split_title": "拆分行",
+    "join_placeholder": "分隔符，如 , 或 \\t",
+    "split_placeholder": "分隔符，留空按空白拆分",
+    "presets": "常用",
+    "space": "空格",
+    "tab": "Tab",
+    "whitespace": "空白",
+    "trim_lines": "去掉每行首尾空白",
+    "skip_lines": "跳过空行",
+    "trim_parts": "去掉每段首尾空白",
+    "skip_parts": "丢弃空段",
+    "regex": "正则",
+    "quote": "引号",
+    "wrap": "括号",
+    "none": "无",
+    "preview": "预览",
+    "copy": "复制结果",
+    "copy_tooltip": "把结果复制到剪贴板，不修改原文",
+    "apply": "执行"
+  },
   "dialog": {
     "ok": "确定",
     "cancel": "取消"
@@ -384,7 +411,8 @@
     "convert_failed": "转换失败",
     "convert_failed_detail": "转换失败：{detail}",
     "invalid_time_format": "插入时间的格式串有误，请在设置里修改",
-    "source_changed": "原文已改动，没有替换"
+    "source_changed": "原文已改动，没有替换",
+    "invalid_split_regex": "拆分用的正则有误：{detail}"
   },
   "theme": {
     "system": "跟随系统",

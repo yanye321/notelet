@@ -13,6 +13,7 @@ mod find;
 #[cfg(test)]
 mod flow_tests;
 mod history;
+mod line_tool;
 mod material;
 mod menus;
 mod mini;
@@ -252,6 +253,8 @@ pub struct Workbench {
     status_task: Option<Task<()>>,
     /// 结果浮窗；没有结果时为 None。
     report: Option<report::ReportPanel>,
+    /// 「合并行…」「拆分行…」的参数浮窗。
+    line_tool: Option<line_tool::LineTool>,
     /// 在结果浮窗里按下鼠标时焦点移到这里，Ctrl+C 才复制浮窗里选中的字，而不是编辑器的选区。
     report_focus: FocusHandle,
     /// 查找替换栏；第一次打开时创建。
@@ -334,6 +337,7 @@ impl Workbench {
             close_remember: false,
             status_task: None,
             report: None,
+            line_tool: None,
             report_focus: cx.focus_handle(),
             find: None,
             find_decorated: None,
@@ -767,6 +771,7 @@ impl Workbench {
         if self.session.active != Some(id) || self.page_open() {
             self.note_tab_switch();
             self.report = None;
+            self.line_tool = None;
         }
         self.hide_pages();
         self.stop_shortcut_recording(cx);
@@ -1489,11 +1494,21 @@ impl Workbench {
     /// 只有一个选区且只选了文档的一部分时：输入按算子的 [`notelet_core::textops::InputTrim`] 去掉两端多选的内容；
     /// 声明了 `panel_for_partial` 的算子结果进结果浮窗，不原地替换；展示类结果可替换原文。
     fn run_op(&mut self, action: &RunTextOp, window: &mut Window, cx: &mut Context<Self>) {
+        // 「合并行…」「拆分行…」先弹参数浮窗，确认后由浮窗再调 un_op_by_id。
+        match action.id {
+            "join_lines_custom" => self.open_line_tool(false, window, cx),
+            "split_lines_custom" => self.open_line_tool(true, window, cx),
+            id => self.run_op_by_id(id, window, cx),
+        }
+    }
+
+    /// 执行指定算子，不经过参数浮窗。
+    fn run_op_by_id(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.active_editor().cloned() else {
             return;
         };
         self.close_report(cx);
-        let Some(op) = self.ops.iter().find(|op| op.id() == action.id) else {
+        let Some(op) = self.ops.iter().find(|op| op.id() == id) else {
             return;
         };
         let scope = op.scope();
@@ -1501,6 +1516,8 @@ impl Workbench {
         let title = self.t(op.label_key());
         let params = OpParams {
             time_format: self.settings.time_format.clone(),
+            join: self.settings.join.clone(),
+            split: self.settings.split.clone(),
         };
         let mut whole_document = false;
         let selections = editor.read(cx).selections(cx);
@@ -1971,6 +1988,7 @@ impl Render for Workbench {
                     .child(body)
                     .children(status)
                     .children(self.render_report(cx))
+                    .children(self.render_line_tool(cx))
                     .children(
                         (!self.page_open() && self.compare.is_none())
                             .then(|| self.render_find_bar(cx))

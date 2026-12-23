@@ -20,6 +20,7 @@ mod time;
 use std::ops::Range;
 
 pub use env::{OpEnv, SystemEnv};
+pub use lines::{JoinOptions, JoinQuote, JoinWrap, SplitOptions, join, split};
 pub use time::{TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time};
 
 /// 算子期望的输入范围。没有选区时，由调用方按此决定取当前行还是整篇。
@@ -40,12 +41,18 @@ pub enum OpScope {
 pub struct OpParams {
     /// 「插入当前时间」的格式，strftime 写法；空串按 ISO 8601。
     pub time_format: String,
+    /// 「合并行…」的参数。
+    pub join: JoinOptions,
+    /// 「拆分行…」的参数。
+    pub split: SplitOptions,
 }
 
 impl Default for OpParams {
     fn default() -> Self {
         Self {
             time_format: TIME_FORMAT_ISO.to_string(),
+            join: JoinOptions::default(),
+            split: SplitOptions::default(),
         }
     }
 }
@@ -262,6 +269,11 @@ pub fn registry() -> Vec<Box<dyn TextOp>> {
         Box::new(lines::ReverseLines),
         Box::new(lines::RemoveEmptyLines),
         Box::new(lines::TrimLines),
+        Box::new(lines::JoinLines),
+        Box::new(lines::JoinLinesClean),
+        Box::new(lines::JoinLinesCustom),
+        Box::new(lines::SplitLines),
+        Box::new(lines::SplitLinesCustom),
         Box::new(case::UpperCase),
         Box::new(case::LowerCase),
         Box::new(case::SnakeCase),
@@ -421,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn panels_are_for_conversions_and_base64() {
+    fn panels_are_for_conversions_base64_and_split() {
         let panel: Vec<_> = registry()
             .iter()
             .filter(|op| op.panel_for_partial())
@@ -440,6 +452,8 @@ mod tests {
                 "json_to_csv",
                 "base64_encode",
                 "base64_decode",
+                "split_lines",
+                "split_lines_custom",
             ]
         );
     }

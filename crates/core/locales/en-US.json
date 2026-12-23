@@ -125,6 +125,11 @@
     "reverse_lines": "Reverse lines",
     "remove_empty_lines": "Remove empty lines",
     "trim_lines": "Trim lines",
+    "join_lines": "Join lines",
+    "join_lines_clean": "Join lines (trim and skip blanks)",
+    "join_lines_custom": "Join lines…",
+    "split_lines": "Split lines",
+    "split_lines_custom": "Split lines…",
     "upper_case": "UPPERCASE",
     "lower_case": "lowercase",
     "snake_case": "to_snake_case",
@@ -339,6 +344,28 @@
     "replaced": "Replaced {count}",
     "invalid_regex": "Invalid regex"
   },
+  "line_tool": {
+    "join_title": "Join lines",
+    "split_title": "Split lines",
+    "join_placeholder": "Separator, e.g. , or \\t",
+    "split_placeholder": "Separator; empty splits on whitespace",
+    "presets": "Presets",
+    "space": "Space",
+    "tab": "Tab",
+    "whitespace": "Whitespace",
+    "trim_lines": "Trim each line",
+    "skip_lines": "Skip blank lines",
+    "trim_parts": "Trim each part",
+    "skip_parts": "Drop empty parts",
+    "regex": "Regex",
+    "quote": "Quote",
+    "wrap": "Wrap",
+    "none": "None",
+    "preview": "Preview",
+    "copy": "Copy result",
+    "copy_tooltip": "Copy the result to the clipboard without changing the text",
+    "apply": "Apply"
+  },
   "dialog": {
     "ok": "OK",
     "cancel": "Cancel"
@@ -384,7 +411,8 @@
     "convert_failed": "Conversion failed",
     "convert_failed_detail": "Conversion failed: {detail}",
     "invalid_time_format": "The time format for inserting is invalid; change it in Settings",
-    "source_changed": "The original text has changed, so nothing was replaced"
+    "source_changed": "The original text has changed, so nothing was replaced",
+    "invalid_split_regex": "Invalid split regex: {detail}"
   },
   "theme": {
     "system": "System",

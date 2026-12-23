@@ -661,7 +661,10 @@ impl Workbench {
         if event.keystroke.key == "escape" {
             self.close_menu_bar(cx);
             // 结果浮窗开着时 Esc 只关它，不再交给编辑器（如取消多光标）。
-            if self.report.is_some() {
+            if self.line_tool.is_some() {
+                self.dismiss_line_tool(window, cx);
+                cx.stop_propagation();
+            } else if self.report.is_some() {
                 self.dismiss_report(window, cx);
                 cx.stop_propagation();
             } else if self.find_is_open() {

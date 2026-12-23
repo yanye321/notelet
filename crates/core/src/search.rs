@@ -158,7 +158,7 @@ fn clamp(text: &str, range: Range<usize>) -> Range<usize> {
 
 /// 解释扩展转义：`\n`、`\r`、`\t`、`\0`、`\\`、`\xHH`、`\uXXXX`。认不出的转义原样保留。
 /// `for_regex` 时（正则模式的替换串）`\1`–`\9` 改写成 `${1}`–`${9}`，`$` 原样保留给 `expand`。
-fn unescape(input: &str, for_regex: bool) -> String {
+pub(crate) fn unescape(input: &str, for_regex: bool) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
     while let Some(c) = chars.next() {

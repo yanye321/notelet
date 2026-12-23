@@ -196,6 +196,10 @@ pub struct Settings {
     pub wheel_zoom: bool,
     /// 「插入当前时间」的格式，strftime 写法，默认 ISO 8601（带本地时区）。
     pub time_format: String,
+    /// 「合并行…」上次用的参数。
+    pub join: crate::textops::JoinOptions,
+    /// 「拆分行…」上次用的参数。
+    pub split: crate::textops::SplitOptions,
     /// Markdown 预览里加载网络图片（http / https）。默认关闭：打开预览不联网。
     pub network_images: bool,
     /// 网络图片缓存的总大小上限，MB。
@@ -237,6 +241,8 @@ impl Default for Settings {
             reduce_motion: false,
             wheel_zoom: true,
             time_format: crate::textops::TIME_FORMAT_ISO.to_string(),
+            join: crate::textops::JoinOptions::default(),
+            split: crate::textops::SplitOptions::default(),
             network_images: false,
             image_cache_mb: 200,
             image_cache_days: 30,

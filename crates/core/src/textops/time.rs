@@ -315,6 +315,7 @@ mod tests {
     fn inserted(op: &dyn TextOp, time_format: &str) -> Result<String, String> {
         let params = OpParams {
             time_format: time_format.to_string(),
+            ..OpParams::default()
         };
         let output = op
             .apply(OpInput {
