@@ -1,0 +1,73 @@
+# 体积与外挂语法
+
+记录 exe 体积的构成、编译参数的试验结果，以及「把 tree-sitter 语法外挂」的设计。外挂语法**暂不做**，这里只留方案，等体积真成问题时再启用。
+
+## 1. 现状（v0.9.3，Windows x64，release）
+
+exe 约 50.4 MB（发布 zip 压缩后约 12 MB，预算 20 MB 指的是包）。用 `cargo bloat --release --crates`（需要 `CARGO_PROFILE_RELEASE_STRIP=false`）与 PE 节表量得：
+
+| 部分 | 大小 | 主要内容 |
+| --- | --- | --- |
+| 代码 `.text` | 26 MB | gpui 3.1 MB、Rust 标准库 3.0 MB、gpui-base 2.0 MB、gpui-component 1.7 MB；Mermaid（merman 系列）合计约 3.8 MB；LaTeX 约 0.8 MB；JPEG 解码 0.8 MB；notelet 自己约 1.1 MB |
+| 只读数据 `.rdata` | 24.9 MB | 内置字体约 4.3 MB（cosmic-text 的 Inter、Noto，latex-rust 的 STIX 数学字体）；其余绝大部分是 tree-sitter 语法表 |
+
+cargo-bloat 只统计代码段，量不出数据，所以语法表的大小是**估算**：按各语法库 `parser.c` 的源码大小排序，再用加入 PowerShell 与批处理两个语法时 exe 实际多出的约 1.1 MB 反推（约为源码大小的 20%），所有语法合计约 20 MB。
+
+| 语法库 | `parser.c` 源码 | 估计占 exe |
+| --- | --- | --- |
+| tree-sitter-sequel（SQL） | 44.8 MB | 约 9 MB |
+| tree-sitter-typescript（含 TSX） | 16.7 MB | 约 3 MB |
+| tree-sitter-bash | 9.7 MB | 约 2 MB |
+| tree-sitter-rust | 6.2 MB | 约 1.2 MB |
+| tree-sitter-powershell | 4.6 MB | 约 0.9 MB |
+| tree-sitter-md | 4.2 MB | 约 0.8 MB |
+| 其余（python、java、javascript、go、yaml、batch、css、xml、toml、html、json、ini） | 合计约 13 MB | 约 3 MB |
+
+结论：新增一种语法通常只加 0.1 到 1 MB，PowerShell 约占 2%；真正的大头是 SQL。
+
+## 2. 编译参数
+
+已经开启：`opt-level = 3`、`lto = "thin"`、`codegen-units = 1`、`panic = "abort"`（省约 8.7 MB）、`strip = true`。
+
+不能指望编译参数缩小语法表：它们是数据，不受优化等级影响。`opt-level` 只影响 `.text`，而渲染相关的 gpui、gpui-base 必须保持 3（M0 实测降到 `z` 每帧耗时翻倍）。
+
+### 试验（2026-12-24，Windows x64，同一份代码，均为从零构建）
+
+| 配置 | exe 字节 | 相对基线 |
+| --- | --- | --- |
+| 基线：`lto = "thin"` | 53,058,560（50.6 MiB） | |
+| `lto = "fat"` | 52,118,528 | −0.94 MB（−1.8%） |
+| `lto = "fat"` + 下列依赖 `opt-level = "s"` | 49,757,696 | −3.30 MB（−6.2%） |
+
+第三行的依赖是不在按键与绘制热路径上的：merman 系列（Mermaid）、latex-rust、image 与各图片解码器（zune-*、png、gif、qoi、exr、tiff、ravif、rav1e、image-webp）、resvg、usvg、tiny-skia、svgtypes。只对它们降到 `s`，gpui、gpui-base、gpui-component、文本排版与字体库仍是 3。
+
+没有量的：这些依赖降级后的运行速度（Mermaid 图、LaTeX 公式、大图解码与 SVG 渲染的耗时），以及 `scripts/idle-wakeups.ps1` 和绘制耗时的复测；采用前要补。`fat` 与基线的差别主要在编译时间（每次从零构建约 8 分钟，两种配置相近）。
+
+要采用时写进根 `Cargo.toml` 的 `[profile.release]` 与 `[profile.release.package."<crate>"]`，名单见上，改完更新本节。
+
+## 3. 外挂语法（暂不做）
+
+### 做法
+
+- 把语法编译成动态库（Windows 的 dll，macOS 的 dylib），放在 exe 旁边的 `grammars/` 目录，第一次用到某种语言时才用 `libloading` 加载，取符号 `tree_sitter_<name>`，包成 `tree_sitter::Language` 后注册到 gpui-kit 的 `LanguageRegistry`。注册要从启动时一次性改成按语言名延迟进行：创建编辑器前先确保这种语言已加载。
+- 高亮规则（`highlights.scm` 等）随语法放在同一目录，是数据文件，不是代码。
+- 没有这个动态库时退回纯文本，状态栏提示一次。
+- 常驻内置：体积小又总会用到的（JSON、Markdown、TOML、YAML、INI、CSS、HTML、XML）。外挂：SQL、TypeScript、JavaScript、Bash、Rust、Python、Java、Go、PowerShell、批处理。预计 exe 缩到约 30 MB。
+
+### 不选的做法
+
+- WASM 语法：tree-sitter 支持，但要带 WASM 运行时（wasmtime），比省下的体积还大。
+- 不做 Lite 与 Full 两个发布版本：维护成本高，用户要选。
+
+### 边界与代价
+
+- **不是插件系统**：只加载 exe 同目录里随版本发布的官方动态库，不开放用户自己添加、不从数据目录或别的位置加载。exe 里记下每个动态库的 SHA-256，加载前校验。便携版的目录本来就是用户可写的，攻击者能改动态库也就能换 exe，所以这没有引入新的信任边界。
+- **ABI**：加载后要检查语法的 ABI 版本在 tree-sitter 支持的范围内；升级 tree-sitter 时语法要一起重编。
+- **CI**：Windows 与 macOS 各自编译全部外挂语法；macOS 的每个 dylib 要单独 ad-hoc 签名，放进 `.app` 的资源目录，`bundle-macos.sh` 要改。
+- **包大小不变**：下载包里仍要带这些动态库，省下的是 exe 大小、冷启动时的映射与内存（不用的语法不加载）。想缩小下载包只能删语言。
+- **首次延迟**：第一次打开某种外挂语言的文件时要读动态库，SQL 这类大库要测量；常用的 SQL 可以考虑启动后在后台预加载。
+- 估计工作量 2 到 3 天：加载器、延迟注册、构建脚本、CI、macOS 打包、测试、文档。
+
+### 启用的触发条件
+
+满足任一项再做：exe 超过 70 MB；要新增的语法单个超过 3 MB；冷启动被 exe 体积拖慢（实测超过 300 ms 的门槛）。

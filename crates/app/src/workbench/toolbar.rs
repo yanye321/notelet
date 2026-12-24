@@ -6,8 +6,9 @@
 
 use gpui_kit::Action;
 use gpui_kit::assets::IconName as Lucide;
+use notelet_core::settings::ToolPrefs;
 use notelet_core::settings::{Settings, TOOLBAR_SEPARATOR};
-use notelet_core::textops::{OpCategory, TextOp};
+use notelet_core::textops::TextOp;
 use notelet_shell::actions::{Redo, Replace, Search, Undo};
 
 use super::{
@@ -121,18 +122,6 @@ static COMMAND_TOOLS: &[CommandTool] = &[
     tool!("settings", Settings, "command.settings", OpenSettings),
 ];
 
-/// 算子按钮的图标：JSON 格式化用花括号，其余按分类。同一分类的算子图标相同，靠提示区分。
-fn op_icon(op: &dyn TextOp) -> Lucide {
-    match op.category() {
-        OpCategory::Json => Lucide::Braces,
-        OpCategory::Encode => Lucide::Binary,
-        OpCategory::Time => Lucide::CalendarClock,
-        OpCategory::Lines => Lucide::ListOrdered,
-        OpCategory::Case => Lucide::CaseSensitive,
-        OpCategory::Generate => Lucide::Sparkles,
-    }
-}
-
 fn command_tool(tool: &CommandTool) -> Tool {
     Tool {
         id: tool.id.to_string(),
@@ -143,10 +132,10 @@ fn command_tool(tool: &CommandTool) -> Tool {
     }
 }
 
-fn op_tool(op: &dyn TextOp) -> Tool {
+fn op_tool(op: &dyn TextOp, prefs: &ToolPrefs) -> Tool {
     Tool {
         id: format!("{OP_PREFIX}{}", op.id()),
-        icon: op_icon(op),
+        icon: super::tool_icons::icon_of(op, prefs),
         label_key: op.label_key(),
         action: Box::new(RunTextOp { id: op.id() }),
         toggled: None,
@@ -154,12 +143,12 @@ fn op_tool(op: &dyn TextOp) -> Tool {
 }
 
 /// 按 id 找按钮；认不出时为 `None`。分隔线不是按钮，也返回 `None`。
-pub(super) fn tool(id: &str, ops: &[Box<dyn TextOp>]) -> Option<Tool> {
+pub(super) fn tool(id: &str, ops: &[Box<dyn TextOp>], prefs: &ToolPrefs) -> Option<Tool> {
     if let Some(op_id) = id.strip_prefix(OP_PREFIX) {
         return ops
             .iter()
             .find(|op| op.id() == op_id)
-            .map(|op| op_tool(op.as_ref()));
+            .map(|op| op_tool(op.as_ref(), prefs));
     }
     COMMAND_TOOLS
         .iter()
@@ -174,7 +163,7 @@ pub(super) enum Slot {
 }
 
 /// 按设置排出工具栏：跳过认不出的 id，去掉开头、结尾与连续的分隔线。
-pub(super) fn slots(ids: &[String], ops: &[Box<dyn TextOp>]) -> Vec<Slot> {
+pub(super) fn slots(ids: &[String], ops: &[Box<dyn TextOp>], prefs: &ToolPrefs) -> Vec<Slot> {
     let mut slots: Vec<Slot> = Vec::new();
     for id in ids {
         if id == TOOLBAR_SEPARATOR {
@@ -183,7 +172,7 @@ pub(super) fn slots(ids: &[String], ops: &[Box<dyn TextOp>]) -> Vec<Slot> {
             }
             continue;
         }
-        if let Some(tool) = tool(id, ops) {
+        if let Some(tool) = tool(id, ops, prefs) {
             slots.push(Slot::Tool(tool));
         }
     }
@@ -194,20 +183,19 @@ pub(super) fn slots(ids: &[String], ops: &[Box<dyn TextOp>]) -> Vec<Slot> {
 }
 
 /// 设置页「添加」菜单：命令一组，算子按分类各一组。返回（分组的词条键，按钮）。
-pub(super) fn catalog(ops: &[Box<dyn TextOp>]) -> Vec<(&'static str, Vec<Tool>)> {
+pub(super) fn catalog(
+    ops: &[Box<dyn TextOp>],
+    prefs: &ToolPrefs,
+) -> Vec<(&'static str, Vec<Tool>)> {
     let mut groups = vec![(
         "settings.toolbar_commands",
         COMMAND_TOOLS.iter().map(command_tool).collect(),
     )];
-    for category in OpCategory::ALL {
-        let tools: Vec<Tool> = ops
-            .iter()
-            .filter(|op| op.category() == category)
-            .map(|op| op_tool(op.as_ref()))
-            .collect();
-        if !tools.is_empty() {
-            groups.push((category.label_key(), tools));
-        }
+    for (category, group) in notelet_core::textops::arrange(ops, prefs) {
+        groups.push((
+            category.label_key(),
+            group.into_iter().map(|op| op_tool(op, prefs)).collect(),
+        ));
     }
     groups
 }
@@ -216,7 +204,7 @@ pub(super) fn catalog(ops: &[Box<dyn TextOp>]) -> Vec<(&'static str, Vec<Tool>)>
 mod tests {
     use super::{COMMAND_TOOLS, Slot, catalog, slots, tool};
     use notelet_core::i18n;
-    use notelet_core::settings::Settings;
+    use notelet_core::settings::{Settings, ToolPrefs};
     use notelet_core::textops::registry;
 
     #[test]
@@ -225,7 +213,7 @@ mod tests {
         let settings = Settings::default();
         for id in &settings.toolbar {
             assert!(
-                id == "|" || tool(id, &ops).is_some(),
+                id == "|" || tool(id, &ops, &ToolPrefs::default()).is_some(),
                 "unknown default tool {id}"
             );
         }
@@ -238,7 +226,7 @@ mod tests {
             .iter()
             .map(ToString::to_string)
             .collect();
-        let slots = slots(&ids, &ops);
+        let slots = slots(&ids, &ops, &ToolPrefs::default());
         assert_eq!(slots.len(), 1);
         assert!(matches!(&slots[0], Slot::Tool(tool) if tool.id == "save"));
     }
@@ -246,13 +234,13 @@ mod tests {
     #[test]
     fn every_op_can_be_put_on_the_toolbar() {
         let ops = registry();
-        let listed: usize = catalog(&ops)
+        let listed: usize = catalog(&ops, &Default::default())
             .iter()
             .skip(1)
             .map(|(_, tools)| tools.len())
             .sum();
         assert_eq!(listed, ops.len());
-        assert!(tool("op:base64_decode", &ops).is_some());
+        assert!(tool("op:base64_decode", &ops, &ToolPrefs::default()).is_some());
     }
 
     #[test]

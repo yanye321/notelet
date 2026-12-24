@@ -5,6 +5,7 @@
 //! 字段的写回调只拿得到 `App`，所以推迟到当前事件处理完，再经窗口句柄更新主视图，避免重入。
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::link::Link;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -254,7 +255,9 @@ const TOOLBAR_ITEM_ID: &str = "settings-toolbar-buttons";
 #[cfg(test)]
 pub(super) const PAGE_GENERAL: usize = 0;
 #[cfg(test)]
-pub(super) const PAGE_SHORTCUTS: usize = 4;
+pub(super) const PAGE_SHORTCUTS: usize = 5;
+#[cfg(test)]
+pub(super) const PAGE_TOOLS: usize = 3;
 
 /// 0 表示永久保留。
 const CLOSED_DRAFT_DAYS_RANGE: (f64, f64) = (0.0, 365.0);
@@ -277,6 +280,7 @@ impl Workbench {
                 names.into_iter().map(SharedString::from).collect(),
             ));
         }
+        self.create_tools_search(window, cx);
         if !self.settings_open {
             self.note_tab_switch();
         }
@@ -305,6 +309,21 @@ impl Workbench {
         self.tab_scroll.scroll_to_item(self.session.tabs.len());
         self.settings_focus.focus(window, cx);
         cx.notify();
+    }
+
+    /// 「工具」页的搜索框；已经有就不动。
+    pub(super) fn create_tools_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tools_search.is_some() {
+            return;
+        }
+        let placeholder = self.t("settings.tools_search_placeholder");
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let subscription = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        self.tools_search = Some((search, subscription));
     }
 
     /// 打开设置页的「外观」页，滚到「工具栏按钮」并高亮。
@@ -338,6 +357,7 @@ impl Workbench {
         self.settings_tab = false;
         self.settings_open = false;
         self.settings_state = None;
+        self.tools_search = None;
         if was_open {
             self.focus_content(window, cx);
         }
@@ -892,7 +912,9 @@ impl Workbench {
                 })),
             );
 
-        vec![general, appearance, editor, storage, keys, about]
+        let tools = self.tools_page(entity.clone(), cx);
+
+        vec![general, appearance, editor, tools, storage, keys, about]
     }
 
     /// 「清除图片缓存」按钮，说明里显示当前占用。
@@ -1182,7 +1204,7 @@ impl Workbench {
                 if id == notelet_core::settings::TOOLBAR_SEPARATOR {
                     return (None, t("settings.toolbar_separator"));
                 }
-                match super::toolbar::tool(id, &self.ops) {
+                match super::toolbar::tool(id, &self.ops, &self.settings.tools) {
                     Some(tool) => (Some(tool.icon), t(tool.label_key)),
                     None => (None, SharedString::from(id.clone())),
                 }
@@ -1288,7 +1310,7 @@ impl Workbench {
 
         // 「添加」菜单：每组一个子菜单，末尾是分隔线。点一项加到最后。
         let groups: Vec<(SharedString, Vec<(String, SharedString)>)> =
-            super::toolbar::catalog(&self.ops)
+            super::toolbar::catalog(&self.ops, &self.settings.tools)
                 .into_iter()
                 .map(|(key, tools)| {
                     let tools = tools

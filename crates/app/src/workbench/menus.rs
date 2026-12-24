@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use notelet_core::session::PreviewMode;
 use notelet_core::settings::Theme as ThemeSetting;
-use notelet_core::textops::{OpCategory, OpScope};
+use notelet_core::textops::OpScope;
 use notelet_shell::actions::{
     Copy, CopyLineDown, CopyLineUp, Cut, DeleteLine, MoveLineDown, MoveLineUp, Paste, Redo,
     Replace, Search, SelectAll, SelectAllOccurrences, SelectNextOccurrence, ToggleLineComment,
@@ -340,11 +340,10 @@ impl Workbench {
         }
 
         let mut tools = vec![Entry::action(t("command.compare"), CompareTabs)];
-        for category in OpCategory::ALL {
-            let ops: Vec<Entry> = self
-                .ops
+        for (category, group) in self.arranged_ops() {
+            let ops: Vec<Entry> = group
                 .iter()
-                .filter(|op| op.category() == category)
+                .filter(|op| self.settings.tools.in_menu(op.id()))
                 .map(|op| Entry::action(t(op.label_key()), RunTextOp { id: op.id() }))
                 .collect();
             if ops.is_empty() {

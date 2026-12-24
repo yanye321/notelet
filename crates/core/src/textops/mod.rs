@@ -5,6 +5,7 @@
 //! 再按 [`OpOutput`] 的类型写回编辑器、展示结果或新建标签。写回时撤销栈合并为一步。
 //! 多光标时每个选区独立执行一次，从文档末尾往前写回；`Report` 只取主选区。
 
+mod arrange;
 mod case;
 mod convert;
 mod csv;
@@ -19,6 +20,7 @@ mod time;
 
 use std::ops::Range;
 
+pub use arrange::{DropAt, arrange, category_of, move_tool};
 pub use env::{OpEnv, SystemEnv};
 pub use lines::{
     AffixOptions, FilterOptions, Filtered, JoinOptions, JoinQuote, JoinWrap, SplitOptions, affix,
@@ -183,6 +185,11 @@ pub enum OpCategory {
     Json,
     Encode,
     Time,
+    /// 排序与去重。
+    Sort,
+    /// 合并与拆分。
+    JoinSplit,
+    /// 其余行编辑：反转、去空行、加前缀后缀、按文本过滤等。
     Lines,
     Case,
     Generate,
@@ -190,14 +197,35 @@ pub enum OpCategory {
 
 impl OpCategory {
     /// 全部分类，顺序即菜单顺序。
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Json,
         Self::Encode,
         Self::Time,
+        Self::Sort,
+        Self::JoinSplit,
         Self::Lines,
         Self::Case,
         Self::Generate,
     ];
+
+    /// 存进设置的稳定名字。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Json => "json",
+            Self::Encode => "encode",
+            Self::Time => "time",
+            Self::Sort => "sort",
+            Self::JoinSplit => "join_split",
+            Self::Lines => "lines",
+            Self::Case => "case",
+            Self::Generate => "generate",
+        }
+    }
+
+    /// [`Self::key`] 的反过来；认不出时为 `None`。
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|category| category.key() == key)
+    }
 
     /// 分类名称的词条键。
     pub fn label_key(self) -> &'static str {
@@ -205,6 +233,8 @@ impl OpCategory {
             Self::Json => "menu.group_json",
             Self::Encode => "menu.group_encode",
             Self::Time => "menu.group_time",
+            Self::Sort => "menu.group_sort",
+            Self::JoinSplit => "menu.group_join_split",
             Self::Lines => "menu.group_lines",
             Self::Case => "menu.group_case",
             Self::Generate => "menu.group_generate",

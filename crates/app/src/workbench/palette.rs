@@ -13,7 +13,6 @@ use gpui_kit::{
 };
 use notelet_core::i18n;
 use notelet_core::session::TabId;
-use notelet_core::textops::OpCategory;
 use notelet_shell::actions::{
     CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
     SelectNextOccurrence, ToggleLineComment,
@@ -124,11 +123,10 @@ impl Workbench {
             targets.push(commands.into_iter().map(|(_, target)| target).collect());
         }
 
-        for category in OpCategory::ALL {
-            let ops: Vec<_> = self
-                .ops
-                .iter()
-                .filter(|op| op.category() == category)
+        for (category, group) in self.arranged_ops() {
+            let ops: Vec<_> = group
+                .into_iter()
+                .filter(|op| self.settings.tools.in_palette(op.id()))
                 .collect();
             if ops.is_empty() {
                 continue;

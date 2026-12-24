@@ -128,11 +128,7 @@ impl Workbench {
             .get(&id)
             .map(|editor| editor.read(cx).text(cx))
             .unwrap_or_default();
-        let labels = PreviewMenuLabels {
-            copy: self.t("command.copy").into(),
-            copy_markdown: self.t("command.copy_markdown").into(),
-            select_all: self.t("command.select_all").into(),
-        };
+        let labels = self.preview_menu_labels();
         let preview = cx.new(|cx| {
             let mut preview = MarkdownPreview::new(&text, cx);
             preview.set_menu_labels(labels);
@@ -153,6 +149,15 @@ impl Workbench {
         self.apply_preview_zoom(cx);
         self.apply_preview_base_dir(cx);
         self.apply_preview_network(cx);
+    }
+
+    /// 预览右键菜单的文案。
+    pub(super) fn preview_menu_labels(&self) -> PreviewMenuLabels {
+        PreviewMenuLabels {
+            copy: self.t("command.copy").into(),
+            copy_markdown: self.t("command.copy_markdown").into(),
+            select_all: self.t("command.select_all").into(),
+        }
     }
 
     /// 把「加载网络图片」的设置交给预览：关闭时传 None，预览不联网。

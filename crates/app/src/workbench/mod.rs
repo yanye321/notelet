@@ -15,6 +15,8 @@ mod find;
 mod flow_tests;
 mod history;
 mod line_tool;
+mod tool_icons;
+mod tools_page;
 use line_tool::LineToolKind;
 mod material;
 mod menus;
@@ -41,7 +43,7 @@ use std::time::Duration;
 use chrono::Utc;
 use futures::StreamExt as _;
 use gpui_kit::component::command::CommandState;
-use gpui_kit::component::input::CursorBlink;
+use gpui_kit::component::input::{CursorBlink, InputState};
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -229,6 +231,8 @@ pub struct Workbench {
     /// 标签条上有「历史」标签，规则同 [`Self::settings_tab`]。
     history_tab: bool,
     history_focus: FocusHandle,
+    /// 设置页「工具」里的搜索框，打开设置页时创建。
+    tools_search: Option<(Entity<InputState>, Subscription)>,
     /// 「历史」页的搜索框与筛选；第一次打开时创建。
     history: Option<history::HistoryView>,
     /// 主视图自己的焦点：编辑器不显示时（对比视图）落在这里，快捷键与菜单命令才有人接。
@@ -325,6 +329,7 @@ impl Workbench {
             history_open: false,
             history_tab: false,
             history_focus: cx.focus_handle(),
+            tools_search: None,
             history: None,
             root_focus: cx.focus_handle(),
             font_names: None,
@@ -566,16 +571,22 @@ impl Workbench {
         self.update_summary(id, cx);
     }
 
-    /// 右键菜单：每个算子分类一个子菜单。
+    /// 按设置里的分组与顺序排好的文本工具。
+    pub(super) fn arranged_ops(
+        &self,
+    ) -> Vec<(OpCategory, Vec<&dyn notelet_core::textops::TextOp>)> {
+        notelet_core::textops::arrange(&self.ops, &self.settings.tools)
+    }
+
+    /// 右键菜单：每个算子分类一个子菜单（设置里隐藏的不列）。
     fn menu_groups(&self) -> Vec<MenuGroup> {
-        OpCategory::ALL
-            .iter()
-            .map(|category| MenuGroup {
+        self.arranged_ops()
+            .into_iter()
+            .map(|(category, group)| MenuGroup {
                 label: self.t(category.label_key()).into(),
-                items: self
-                    .ops
+                items: group
                     .iter()
-                    .filter(|op| op.category() == *category)
+                    .filter(|op| self.settings.tools.in_menu(op.id()))
                     .map(|op| MenuItem {
                         label: self.t(op.label_key()).into(),
                         action: Box::new(RunTextOp { id: op.id() }),
@@ -1807,8 +1818,53 @@ impl Workbench {
             }
             cx.notify();
         }
+        let locale_changed = self.settings.locale != before.locale;
+        if locale_changed {
+            self.apply_locale(window, cx);
+        }
+        if locale_changed || self.settings.tools != before.tools {
+            // 菜单栏重建；每个编辑器的右键菜单是创建时设好的，要逐个换上新的分组。
+            let (labels, groups) = (self.edit_menu_labels(), self.menu_groups());
+            for editor in self.editors.values() {
+                editor.update(cx, |editor, _| {
+                    editor.set_context_menu(labels.clone(), groups.clone())
+                });
+            }
+            self.refresh_menus(cx);
+            cx.notify();
+        }
         if material_changed {
             self.apply_material(window, cx);
+        }
+    }
+
+    /// 立即切换界面语言：更新语言，重建带着文字的控件（菜单栏、右键菜单、托盘、预览菜单、各处输入框的提示）。
+    /// 已经显示在状态栏的消息、已打开的标签标题不重译（标题每次重绘时本来就按语言取）。
+    fn apply_locale(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let system = sys_locale::get_locale();
+        self.locale = i18n::resolve(&self.settings.locale, system.as_deref());
+        gpui_kit::component::set_locale(if self.locale == "zh-CN" {
+            "zh-CN"
+        } else {
+            "en"
+        });
+
+        // 输入框的提示文字是创建时定下的：查找栏、历史页、设置页的搜索框下次用到时按新语言重建。
+        self.close_find(window, cx);
+        self.find = None;
+        self.history = None;
+        self.tools_search = None;
+        if self.settings_open {
+            self.create_tools_search(window, cx);
+        }
+
+        if let Some((_, preview)) = &self.preview {
+            let labels = self.preview_menu_labels();
+            preview.update(cx, |preview, _| preview.set_menu_labels(labels));
+        }
+        if self.tray.is_some() {
+            self.tray = None;
+            self.ensure_tray(window, cx);
         }
     }
 

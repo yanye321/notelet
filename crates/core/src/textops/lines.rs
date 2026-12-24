@@ -27,7 +27,7 @@ impl TextOp for DedupeLines {
     }
 
     fn category(&self) -> OpCategory {
-        OpCategory::Lines
+        OpCategory::Sort
     }
 
     fn scope(&self) -> OpScope {
@@ -59,7 +59,7 @@ impl TextOp for SortLines {
     }
 
     fn category(&self) -> OpCategory {
-        OpCategory::Lines
+        OpCategory::Sort
     }
 
     fn scope(&self) -> OpScope {
@@ -328,7 +328,7 @@ pub fn split(input: &str, options: &SplitOptions) -> Result<String, OpError> {
 
 /// 声明合并类算子共有的元信息，只有 id、词条键与 `apply` 不同。
 macro_rules! line_tool {
-    ($name:ident, $id:literal, $label:literal, $panel:literal, |$input:ident| $body:expr) => {
+    ($name:ident, $category:ident, $id:literal, $label:literal, $panel:literal, |$input:ident| $body:expr) => {
         pub struct $name;
 
         impl TextOp for $name {
@@ -341,7 +341,7 @@ macro_rules! line_tool {
             }
 
             fn category(&self) -> OpCategory {
-                OpCategory::Lines
+                OpCategory::$category
             }
 
             fn scope(&self) -> OpScope {
@@ -359,12 +359,18 @@ macro_rules! line_tool {
     };
 }
 
-line_tool!(JoinLines, "join_lines", "op.join_lines", false, |input| Ok(
-    OpOutput::replace(join(input.text, &JoinOptions::default()))
-));
+line_tool!(
+    JoinLines,
+    JoinSplit,
+    "join_lines",
+    "op.join_lines",
+    false,
+    |input| Ok(OpOutput::replace(join(input.text, &JoinOptions::default())))
+);
 
 line_tool!(
     JoinLinesClean,
+    JoinSplit,
     "join_lines_clean",
     "op.join_lines_clean",
     false,
@@ -373,18 +379,25 @@ line_tool!(
 
 line_tool!(
     JoinLinesCustom,
+    JoinSplit,
     "join_lines_custom",
     "op.join_lines_custom",
     false,
     |input| Ok(OpOutput::replace(join(input.text, &input.params.join)))
 );
 
-line_tool!(SplitLines, "split_lines", "op.split_lines", true, |input| {
-    split(input.text, &SplitOptions::default()).map(OpOutput::replace)
-});
+line_tool!(
+    SplitLines,
+    JoinSplit,
+    "split_lines",
+    "op.split_lines",
+    true,
+    |input| split(input.text, &SplitOptions::default()).map(OpOutput::replace)
+);
 
 line_tool!(
     SplitLinesCustom,
+    JoinSplit,
     "split_lines_custom",
     "op.split_lines_custom",
     true,
@@ -473,6 +486,7 @@ fn numeric_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 line_tool!(
     SortLinesDesc,
+    Sort,
     "sort_lines_desc",
     "op.sort_lines_desc",
     false,
@@ -481,6 +495,7 @@ line_tool!(
 
 line_tool!(
     SortLinesNoCase,
+    Sort,
     "sort_lines_nocase",
     "op.sort_lines_nocase",
     false,
@@ -489,6 +504,7 @@ line_tool!(
 
 line_tool!(
     SortLinesNatural,
+    Sort,
     "sort_lines_natural",
     "op.sort_lines_natural",
     false,
@@ -497,6 +513,7 @@ line_tool!(
 
 line_tool!(
     SortLinesNumeric,
+    Sort,
     "sort_lines_numeric",
     "op.sort_lines_numeric",
     false,
@@ -505,6 +522,7 @@ line_tool!(
 
 line_tool!(
     DedupeLinesNoCase,
+    Sort,
     "dedupe_lines_nocase",
     "op.dedupe_lines_nocase",
     false,
@@ -520,6 +538,7 @@ line_tool!(
 
 line_tool!(
     DedupeAdjacentLines,
+    Sort,
     "dedupe_adjacent_lines",
     "op.dedupe_adjacent_lines",
     false,
@@ -568,6 +587,7 @@ pub fn affix(input: &str, options: &AffixOptions) -> String {
 
 line_tool!(
     AffixLinesCustom,
+    Lines,
     "affix_lines_custom",
     "op.affix_lines_custom",
     false,
@@ -656,6 +676,7 @@ pub fn filter(input: &str, options: &FilterOptions) -> Result<Filtered, OpError>
 
 line_tool!(
     FilterLinesCustom,
+    Lines,
     "filter_lines_custom",
     "op.filter_lines_custom",
     false,

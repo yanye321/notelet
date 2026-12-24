@@ -133,6 +133,50 @@ pub enum CloseLastTab {
     CloseWindow,
 }
 
+/// 文本工具的显示设置：哪些在菜单与命令面板里隐藏、换了分组、自定义顺序。
+/// 只存与默认不同的部分，以后新增的工具按默认位置出现，不会因为这份设置而消失。
+/// 工具栏有自己的列表（`toolbar`），不在这里。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "snake_case")]
+pub struct ToolPrefs {
+    /// 从菜单栏「工具」与右键菜单里隐藏的工具 id。
+    pub hide_in_menu: Vec<String>,
+    /// 从命令面板里隐藏的工具 id。
+    pub hide_in_palette: Vec<String>,
+    /// 换了分组的工具：工具 id → 分组名（`OpCategory::key`）。
+    pub groups: std::collections::BTreeMap<String, String>,
+    /// 自定义顺序（工具 id）。没列出的排在列出的后面，保持默认顺序。
+    pub order: Vec<String>,
+    /// 换了图标的工具：工具 id → 图标名（Lucide 的文件名，可选的见应用里的图标表）。
+    pub icons: std::collections::BTreeMap<String, String>,
+}
+
+impl ToolPrefs {
+    pub fn in_menu(&self, id: &str) -> bool {
+        !self.hide_in_menu.iter().any(|hidden| hidden == id)
+    }
+
+    pub fn in_palette(&self, id: &str) -> bool {
+        !self.hide_in_palette.iter().any(|hidden| hidden == id)
+    }
+
+    pub fn set_in_menu(&mut self, id: &str, shown: bool) {
+        set_listed(&mut self.hide_in_menu, id, !shown);
+    }
+
+    pub fn set_in_palette(&mut self, id: &str, shown: bool) {
+        set_listed(&mut self.hide_in_palette, id, !shown);
+    }
+}
+
+/// 让 `id` 在（`listed` 为真）或不在 `list` 里。
+fn set_listed(list: &mut Vec<String>, id: &str, listed: bool) {
+    list.retain(|item| item != id);
+    if listed {
+        list.push(id.to_string());
+    }
+}
+
 /// 工具栏里的分隔线。
 pub const TOOLBAR_SEPARATOR: &str = "|";
 
@@ -193,6 +237,8 @@ pub struct Settings {
     pub show_toolbar: bool,
     /// 工具栏上的按钮，从左到右：命令 id、`op:` 加算子 id，或分隔线 `|`。认不出的 id 跳过。
     pub toolbar: Vec<String>,
+    /// 文本工具在菜单、命令面板里的显示、分组与顺序。
+    pub tools: ToolPrefs,
     /// 菜单栏常驻展开；默认折叠成标题栏左侧的菜单按钮，按 Alt 临时展开。
     pub show_menu_bar: bool,
     /// 底部状态栏。
@@ -251,6 +297,7 @@ impl Default for Settings {
             closed_draft_days: 7,
             show_toolbar: true,
             toolbar: DEFAULT_TOOLBAR.iter().map(ToString::to_string).collect(),
+            tools: ToolPrefs::default(),
             show_menu_bar: false,
             show_status_bar: true,
             close_action: CloseAction::Ask,

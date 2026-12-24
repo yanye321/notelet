@@ -424,6 +424,93 @@ fn the_filter_tool_keeps_or_deletes_matching_lines(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn tool_prefs_hide_move_and_reorder_tools_in_the_menus(cx: &mut TestAppContext) {
+    use notelet_core::textops::{DropAt, OpCategory};
+
+    let (_fixture, view, cx) = open(cx);
+    let ids = |view: &super::Workbench, category: OpCategory| -> Vec<&'static str> {
+        view.arranged_ops()
+            .into_iter()
+            .find(|(listed, _)| *listed == category)
+            .map(|(_, group)| group.iter().map(|op| op.id()).collect())
+            .unwrap_or_default()
+    };
+    let in_menu = |view: &super::Workbench, id: &str| {
+        view.menu_groups().iter().any(|group| {
+            group
+                .items
+                .iter()
+                .any(|item| item.label.as_ref() == view.t(&format!("op.{id}")))
+        })
+    };
+    assert!(view.read_with(cx, |view, _| in_menu(view, "sort_lines")));
+
+    // 隐藏：菜单里没有，命令面板的设置另算。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.tools.set_in_menu("sort_lines", false))
+        })
+    });
+    assert!(!view.read_with(cx, |view, _| in_menu(view, "sort_lines")));
+    assert!(view.read_with(cx, |view, _| view.settings.tools.in_palette("sort_lines")));
+
+    // 换分组：从「排序与去重」换到「大小写」，放在末尾。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.move_tool_to("sort_lines", DropAt::End(OpCategory::Case), window, cx)
+        })
+    });
+    view.read_with(cx, |view, _| {
+        assert_eq!(ids(view, OpCategory::Case).last(), Some(&"sort_lines"));
+        assert!(!ids(view, OpCategory::Sort).contains(&"sort_lines"));
+    });
+
+    // 恢复默认。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.tools = Default::default())
+        })
+    });
+    view.read_with(cx, |view, _| {
+        assert!(ids(view, OpCategory::Sort).contains(&"sort_lines"));
+        assert!(in_menu(view, "sort_lines"));
+    });
+}
+
+#[gpui_kit::test]
+fn changing_the_language_takes_effect_without_a_restart(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    let label = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            (
+                view.locale,
+                view.t("command.save"),
+                view.menu_groups()
+                    .first()
+                    .map(|group| group.label.to_string())
+                    .unwrap_or_default(),
+            )
+        })
+    };
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.locale = "zh-CN".into())
+        })
+    });
+    let (locale_zh, save_zh, menu_zh) = label(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| s.locale = "en-US".into())
+        })
+    });
+    let (locale_en, save_en, menu_en) = label(cx);
+
+    assert_eq!((locale_zh, locale_en), ("zh-CN", "en-US"));
+    assert_ne!(save_zh, save_en);
+    assert_ne!(menu_zh, menu_en, "右键菜单的分组名也换了");
+}
+
+#[gpui_kit::test]
 fn closing_the_last_tab_keeps_a_blank_tab_or_closes_the_window(cx: &mut TestAppContext) {
     use gpui_kit::component::WindowExt as _;
     use notelet_core::settings::{CloseAction, CloseLastTab};
@@ -1752,6 +1839,34 @@ fn the_shortcuts_page_draws_every_command(cx: &mut TestAppContext) {
         let selector: &'static str = Box::leak(format!("shortcut-{id}").into_boxed_str());
         assert!(cx.debug_bounds(selector).is_some(), "{id} 没画出来");
     }
+}
+
+#[gpui_kit::test]
+fn the_tools_page_lists_tools_and_filters_them_by_the_search(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.settings_start_page = super::settings_page::PAGE_TOOLS;
+            view.on_open_settings(&super::OpenSettings, window, cx);
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    for id in ["sort_lines", "json_format", "filter_lines_custom"] {
+        let selector: &'static str = Box::leak(format!("tools-row-{id}").into_boxed_str());
+        assert!(cx.debug_bounds(selector).is_some(), "{id} 没画出来");
+    }
+
+    // 搜索后只剩匹配的工具。
+    let search = view.read_with(cx, |view, _| {
+        view.tools_search.as_ref().map(|(input, _)| input.clone())
+    });
+    let search = search.expect("search box");
+    cx.update(|window, cx| search.update(cx, |input, cx| input.set_value("natural", window, cx)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("tools-row-sort_lines_natural").is_some());
+    assert!(cx.debug_bounds("tools-row-json_format").is_none());
 }
 
 #[gpui_kit::test]

@@ -719,7 +719,7 @@ impl Workbench {
                 })
         };
         let separator = || div().w(px(1.)).h(px(18.)).mx_2().bg(cx.theme().border);
-        let slots = super::toolbar::slots(&self.settings.toolbar, &self.ops);
+        let slots = super::toolbar::slots(&self.settings.toolbar, &self.ops, &self.settings.tools);
         let items: Vec<AnyElement> = slots
             .into_iter()
             .enumerate()
