@@ -209,6 +209,7 @@
     "zoom": "Editor Zoom",
     "zoom_tooltip": "Editor zoom (this session only)",
     "explorer_menu_failed": "Could not update the Explorer context menu: {error}",
+    "file_assoc_failed": "Could not update file associations: {error}",
     "image_cache_cleared": "Image cache cleared",
     "diff_identical": "The two tabs are identical",
     "cursor": "Ln {line}, Col {column}",
@@ -231,6 +232,19 @@
     "exit": "Exit Mini Window",
     "close": "Close"
   },
+  "file_assoc": {
+    "type_name": "Notelet text file",
+    "description": "Lightweight tabbed notepad",
+    "dialog_title": "Choose file types to associate",
+    "dialog_hint": "Checked types list Notelet under Open with; uncheck to undo. Changes apply when you click OK.",
+    "group_text": "Text and logs",
+    "group_markdown": "Markdown",
+    "group_data": "Data formats",
+    "group_config": "Configuration",
+    "group_sql": "SQL",
+    "select_all": "Select all",
+    "select_none": "Select none"
+  },
   "explorer": {
     "open_with": "Open with Notelet"
   },
@@ -240,7 +254,8 @@
   "close": {
     "title": "Close Notelet",
     "message": "Quit Notelet or hide it to the tray? Your drafts are saved either way.",
-    "remember": "Remember my choice and don't ask again (change it in Settings)",
+    "remember": "Remember my choice and don't ask again",
+    "remember_hint": "You can change it later in Settings → General → When Closing the Window.",
     "ask": "Ask Every Time",
     "tray": "Hide to Tray",
     "quit": "Quit",
@@ -456,6 +471,7 @@
     "sql": "SQL",
     "bash": "Shell",
     "html": "HTML",
+    "xml": "XML",
     "css": "CSS",
     "java": "Java"
   },
@@ -556,6 +572,15 @@
     "explorer_menu_add": "Add",
     "explorer_menu_readd": "Add Again",
     "explorer_menu_remove": "Remove",
+    "file_assoc": "File associations",
+    "file_assoc_hint_off": "Choose file types to list Notelet under Open with for them, for the current user only. You can undo it any time.",
+    "file_assoc_hint_on": "To open them with Notelet on double-click, click Set as default… and confirm in Windows Settings.",
+    "file_assoc_summary": "Associated with {count} types: {list}",
+    "file_assoc_choose": "Choose file types…",
+    "file_assoc_hint_stale": "Associated, but with another copy of the program ({path}), which happens after it was moved. Associate again to use it.",
+    "file_assoc_default": "Set as default…",
+    "file_assoc_clear": "Remove all",
+    "file_assoc_readd": "Associate again",
     "ui_font": "Interface Font",
     "ui_font_hint": "Text in tabs, menus and settings; System uses the system UI font",
     "font_system": "System",

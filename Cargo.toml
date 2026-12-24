@@ -82,6 +82,8 @@ toml = { version = "1", features = ["preserve_order"] }
 # gpui-kit 没有内置 INI 语法，由 notelet-shell 注册到它的语言表。tree-sitter 要与 gpui-component 用的同一版本。
 tree-sitter = "0.27"
 tree-sitter-ini = "1"
+# XML 同上，gpui-kit 没有内置；只用其中的 XML 语法，高亮规则自己写（见 notelet-shell 的 languages.rs）。
+tree-sitter-xml = "0.7"
 uuid = { version = "1", features = ["v4", "serde"] }
 # 托盘图标等少量 Win32 调用；与 gpui 的 Windows 后端用同一版本，不额外编译一份。
 windows = { version = "0.62", features = [

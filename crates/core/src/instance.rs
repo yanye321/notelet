@@ -127,6 +127,19 @@ fn random_token() -> io::Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// 把系统发来的 `file://` 地址换成路径，如 macOS 上从 Finder 打开文件时收到的地址。
+/// 不是本机文件地址时返回 `None`。
+pub fn path_from_file_url(url: &str) -> Option<PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !rest.starts_with('/') {
+        return None;
+    }
+    let decoded = percent_encoding::percent_decode_str(rest)
+        .decode_utf8()
+        .ok()?;
+    Some(PathBuf::from(decoded.as_ref()))
+}
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -174,5 +187,19 @@ mod tests {
     fn sending_without_a_running_instance_fails() {
         let dir = tempfile::tempdir().expect("tempdir");
         assert!(send(&DataDir::new(dir.path()), &Request::default()).is_err());
+    }
+
+    #[test]
+    fn file_urls_become_paths() {
+        assert_eq!(
+            path_from_file_url("file:///Users/a/My%20Notes/%E7%AC%94%E8%AE%B0.md"),
+            Some(PathBuf::from("/Users/a/My Notes/笔记.md"))
+        );
+        assert_eq!(
+            path_from_file_url("file://localhost/tmp/a.txt"),
+            Some(PathBuf::from("/tmp/a.txt"))
+        );
+        assert_eq!(path_from_file_url("https://example.com/a.txt"), None);
+        assert_eq!(path_from_file_url("file://server/share/a.txt"), None);
     }
 }

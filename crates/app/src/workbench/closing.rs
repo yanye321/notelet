@@ -5,8 +5,8 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
-use gpui_kit::{Context, ParentElement as _, SharedString, Styled as _, Window, px};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::{Context, ParentElement as _, SharedString, Styled as _, Window, div, px};
 use notelet_core::settings::CloseAction;
 
 use super::{Quit, Workbench};
@@ -46,7 +46,10 @@ impl Workbench {
     }
 
     /// 询问退出还是隐藏到托盘。
+    ///
+    /// 窗口最小化时（如在任务栏上右键关闭）询问框画在看不见的窗口里，看起来像没反应；先把窗口还原并带到前台。
     fn prompt_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::tray::show_window(window);
         // 别的对话框（重命名、命令面板）开着时先关掉，免得叠在一起。
         window.close_all_dialogs(cx);
         self.close_remember = false;
@@ -55,6 +58,7 @@ impl Workbench {
         let title = self.t("close.title");
         let message = self.t(close_key("close.message"));
         let remember_label = self.t("close.remember");
+        let remember_hint = self.t("close.remember_hint");
         let tray_label = self.t(close_key("close.tray"));
         let quit_label = self.t("close.quit");
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -62,22 +66,34 @@ impl Workbench {
             let toggle = entity.clone();
             let to_tray = entity.clone();
             let to_quit = entity.clone();
+            let muted = cx.theme().muted_foreground;
             dialog
                 .w(px(400.))
                 .title(SharedString::from(title.clone()))
                 .child(
                     v_flex().gap_3().child(message.clone()).child(
-                        Checkbox::new("close-remember")
-                            .label(remember_label.clone())
-                            .checked(remember)
-                            .on_click(move |checked, window, cx| {
-                                let checked = *checked;
-                                toggle.update(cx, |this, cx| {
-                                    this.close_remember = checked;
-                                    cx.notify();
-                                });
-                                window.refresh();
-                            }),
+                        v_flex()
+                            .gap_1()
+                            .child(
+                                Checkbox::new("close-remember")
+                                    .label(remember_label.clone())
+                                    .checked(remember)
+                                    .on_click(move |checked, window, cx| {
+                                        let checked = *checked;
+                                        toggle.update(cx, |this, cx| {
+                                            this.close_remember = checked;
+                                            cx.notify();
+                                        });
+                                        window.refresh();
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .pl(px(24.))
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(remember_hint.clone()),
+                            ),
                     ),
                 )
                 .footer(

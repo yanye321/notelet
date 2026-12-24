@@ -34,7 +34,7 @@ pub(super) enum ScrollDriver {
 }
 
 /// 语言选择里列出的语言，与 tree-sitter feature 对应。
-pub(crate) const LANGUAGES: [&str; 16] = [
+pub(crate) const LANGUAGES: [&str; 17] = [
     "plain",
     "markdown",
     "json",
@@ -50,6 +50,7 @@ pub(crate) const LANGUAGES: [&str; 16] = [
     "typescript",
     "java",
     "html",
+    "xml",
     "css",
 ];
 

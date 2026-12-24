@@ -160,11 +160,18 @@ v0.5 实测（release，Windows）：17 MB、132 万行的 JSON 进程约 206 MB
 4. **插入时间…**（已完成）：时间组新增 `insert_now_custom`（菜单项「插入时间…」），弹格式浮窗，原有的「插入当前时间」仍按设置里的默认格式一键插入。浮窗：strftime 格式输入框（初始是默认格式）、常用格式（ISO 8601、日期时间、日期、时间、紧凑、毫秒、RFC 2822）、此刻的预览，格式有误时提示并不执行。回车或「插入」按格式调 `insert_now`；「复制」只复制不插入；「设为默认格式」写回设置里的 `time_format`。插入本身不改默认格式。代码在 `crates/app/src/workbench/time_tool.rs`。
 
 候选（未排期）：排序选项（降序、忽略大小写、自然排序、按数值）、每行加前缀 / 后缀、保留或删除含某文本的行、删除相邻重复行、Tab 与空格互转、行书签、十六进制查看。
-## 2.10 v0.9.1 随附：预览
+## 2.10 v0.9.1（已发布）随附：预览
 
 1. **预览右键菜单**（已完成）：Markdown 预览原先右键没有反应。现在右键弹出 gpui-kit 画的菜单（Windows 与 macOS 一致）：复制（纯文本）、复制为 Markdown、全选。复制为 Markdown 用 TextView 的 `SelectionFormat::Source`：全选时返回原文（去掉预览为硬换行补的空格，见 `HardBreaks::original`），部分选中按节点重建标记；没有选中内容时前两项置灰。代码在 `crates/shell/src/mdview.rs`，文案键 `command.copy_markdown`。
 2. **分屏滚动到底**（已完成）：滚动同步按块对齐顶部，源码与预览的总高度不成比例，一边到底时另一边到不了；一边被同步后夹到底又报一次滚动，反过来把刚滚的一边拉回去，表现为回弹。改为：一边滚到底时另一边直接滚到底；一边带动滚动后 200 ms 内另一边报的滚动当作回声，不反向同步（只比较时间，不用定时器）；编辑器程序滚动在应用前不当作用户滚动。
 
+## 2.11 v0.9.2（开发中）：系统集成
+
+1. **文件关联**（已完成，Windows 已实测注册表读写；macOS 待真机验证）
+   - Windows：设置「通用 → 系统集成」里「选择文件类型…」打开弹窗，按类别（文本与日志、Markdown、数据格式、配置文件、SQL）勾选，点「确定」生效，取消勾选即撤销；写 `HKCU`（ProgID `Notelet.File`、`OpenWithProgids`、`Capabilities` 与 `RegisteredApplications`），不需要管理员权限。不写 `UserChoice`（哈希保护）；「设为默认…」打开 `ms-settings:defaultapps?registeredAppUser=Notelet`。便携版挪了目录时提示重新关联。代码在 `crates/app/src/file_assoc.rs`。
+   - macOS：Info.plist 声明同一组文本类文件（`CFBundleDocumentTypes`，`Alternate`，系统没有的扩展名用 `UTImportedTypeDeclarations`），接收系统的打开文件事件（`on_open_urls`）。待真机验证：「打开方式」里出现、双击与拖到程序坞能打开、应用已运行时也能打开（带隔离标记的文件有已知坑）。
+2. **XML 高亮与 JSON 变体**（已完成）：XML 经 `tree-sitter-xml`（MIT）注册到 gpui-kit 的语言表，高亮规则自己写，只用 gpui-kit 认识的捕获名（上游规则的 `markup.*` 等它不认）；扩展名 `xml xsd xsl xslt svg plist`。`jsonc json5 jsonl ndjson` 按 JSON 高亮。体积：parser 源码约 240 KB，编译后百 KB 量级。
+3. **替换 Windows 记事本**（调研过，暂不做）：只能用 IFEO（`HKLM\...\Image File Execution Options\notepad.exe` 的 `Debugger`），要管理员权限；命令行带着原来的 notepad 路径、文件名可能没加引号，要读原始命令行；等编辑器退出的调用方（如 git）会因单实例立即退出而出错，要做「等标签关闭再退出」；对 Windows 11 商店版记事本只覆盖命令行启动；部分安全软件把 IFEO 当作持久化手法报警。
 ## 3. 性能与体验验证门
 
 最初在 M0 阶段定下的门槛，之后每次发布前对照复测（脚本见 `scripts/`）。两个平台（Windows x64、macOS Apple Silicon）各测一遍，release 构建；macOS 暂缺真机。

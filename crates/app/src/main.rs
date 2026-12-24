@@ -12,6 +12,7 @@ extern crate gpui_kit as gpui;
 mod assets;
 mod bench;
 mod explorer_menu;
+mod file_assoc;
 mod keymap;
 mod tray;
 mod window_ops;
@@ -233,6 +234,8 @@ fn main() {
 
     // 拿到锁才接收其它进程的请求，否则会覆盖正在运行的实例的连接信息。
     let (request_tx, request_rx) = futures::channel::mpsc::unbounded();
+    #[cfg(target_os = "macos")]
+    let open_tx = request_tx.clone();
     if _lock.is_some()
         && let Err(error) = instance::serve(&data, move |request| {
             request_tx.unbounded_send(request).ok();
@@ -252,6 +255,18 @@ fn main() {
             if let Err(error) = activated {
                 log::warn!("activating window on reopen: {error}");
             }
+        }
+    });
+    // macOS：从 Finder 双击、「打开方式」或拖到程序坞图标打开文件时，路径不在命令行里，而是由系统发来；
+    // 启动时与运行中都走这里。交给和其它实例的请求同一条通道：窗口建好后把窗口带到前台并打开文件。
+    #[cfg(target_os = "macos")]
+    application.on_open_urls(move |urls| {
+        let open: Vec<PathBuf> = urls
+            .iter()
+            .filter_map(|url| instance::path_from_file_url(url))
+            .collect();
+        if !open.is_empty() {
+            open_tx.unbounded_send(instance::Request { open }).ok();
         }
     });
     application.run(move |cx: &mut App| {

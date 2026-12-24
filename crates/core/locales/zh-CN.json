@@ -209,6 +209,7 @@
     "zoom": "编辑区缩放",
     "zoom_tooltip": "编辑区缩放（只在本次运行有效）",
     "explorer_menu_failed": "修改资源管理器右键菜单失败：{error}",
+    "file_assoc_failed": "修改文件关联失败：{error}",
     "image_cache_cleared": "已清除图片缓存",
     "diff_identical": "两个标签的内容相同",
     "cursor": "行 {line}，列 {column}",
@@ -231,6 +232,19 @@
     "exit": "退出小窗",
     "close": "关闭"
   },
+  "file_assoc": {
+    "type_name": "Notelet 文本文件",
+    "description": "轻量多标签记事本",
+    "dialog_title": "选择要关联的文件类型",
+    "dialog_hint": "勾选的类型会在「打开方式」里列出 Notelet；取消勾选即撤销。点「确定」后生效。",
+    "group_text": "文本与日志",
+    "group_markdown": "Markdown",
+    "group_data": "数据格式",
+    "group_config": "配置文件",
+    "group_sql": "SQL",
+    "select_all": "全选",
+    "select_none": "全不选"
+  },
   "explorer": {
     "open_with": "用 Notelet 打开"
   },
@@ -240,7 +254,8 @@
   "close": {
     "title": "关闭 Notelet",
     "message": "关闭窗口后，要退出 Notelet 还是隐藏到托盘？草稿都已保存。",
-    "remember": "记住我的选择，不再询问（可在设置里修改）",
+    "remember": "记住我的选择，不再询问",
+    "remember_hint": "之后可在「设置 → 通用 → 关闭窗口时」修改。",
     "ask": "每次询问",
     "tray": "隐藏到托盘",
     "quit": "退出",
@@ -456,6 +471,7 @@
     "sql": "SQL",
     "bash": "Shell",
     "html": "HTML",
+    "xml": "XML",
     "css": "CSS",
     "java": "Java"
   },
@@ -556,6 +572,15 @@
     "explorer_menu_add": "添加",
     "explorer_menu_readd": "重新添加",
     "explorer_menu_remove": "删除",
+    "file_assoc": "文件关联",
+    "file_assoc_hint_off": "选择文件类型后，这些文件的「打开方式」里会列出 Notelet，只对当前用户生效，随时可以撤销。",
+    "file_assoc_hint_on": "要双击直接用 Notelet 打开，点「设为默认…」在 Windows 设置里确认。",
+    "file_assoc_summary": "已关联 {count} 种：{list}",
+    "file_assoc_choose": "选择文件类型…",
+    "file_assoc_hint_stale": "已关联，但指向的程序不是现在这个（{path}），程序挪过位置时会这样。重新关联后才能用。",
+    "file_assoc_default": "设为默认…",
+    "file_assoc_clear": "全部取消关联",
+    "file_assoc_readd": "重新关联",
     "ui_font": "界面字体",
     "ui_font_hint": "标签、菜单、设置页等界面文字；跟随系统时使用系统界面字体",
     "font_system": "跟随系统",

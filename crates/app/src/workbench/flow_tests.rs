@@ -1784,7 +1784,7 @@ fn tab_tooltips_show_the_file_path_even_when_renamed(cx: &mut TestAppContext) {
     type_text(&view, "# changed\n", cx);
     assert_eq!(detail(cx), format!("{} · unsaved", path.display()));
 }
-/// 只读注册表看状态，不添加也不删除，不碰真正的右键菜单。
+/// 只读注册表看状态，不添加也不删除，不碰真正的右键菜单与文件关联。
 #[gpui_kit::test]
 fn the_general_page_draws_the_explorer_menu_status(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
@@ -1799,6 +1799,8 @@ fn the_general_page_draws_the_explorer_menu_status(cx: &mut TestAppContext) {
 
     let status = view.read_with(cx, |view, _| view.explorer_menu.clone());
     assert_eq!(status, crate::explorer_menu::status());
+    let assoc = view.read_with(cx, |view, _| view.file_assoc.clone());
+    assert_eq!(assoc, crate::file_assoc::status());
 }
 #[gpui_kit::test]
 fn split_preview_scrolls_with_the_editor_both_ways(cx: &mut TestAppContext) {
@@ -1942,6 +1944,27 @@ fn split_scroll_echo_from_the_other_side_is_ignored(cx: &mut TestAppContext) {
             "过一会儿换一边滚动照常同步"
         );
     });
+}
+/// 只改弹窗里的草稿，不点「确定」，不碰真正的文件关联。
+#[gpui_kit::test]
+fn file_assoc_dialog_edits_a_draft_by_group_and_extension(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_file_assoc_dialog(window, cx)));
+    cx.run_until_parked();
+    let before = view.read_with(cx, |view, _| view.file_assoc.clone());
+
+    view.update(cx, |view, _| {
+        view.file_assoc_draft.clear();
+        view.set_file_assoc_draft(&["json", "jsonc", "csv"], true);
+        view.set_file_assoc_draft(&["txt"], true);
+        view.set_file_assoc_draft(&["jsonc"], false);
+    });
+    let draft = view.read_with(cx, |view, _| view.file_assoc_draft.clone());
+    assert_eq!(draft, ["txt", "json", "csv"], "按列表顺序排好");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.file_assoc.clone()),
+        before
+    );
 }
 // macOS 用系统菜单栏，Option 键不展开菜单栏。
 #[cfg(not(target_os = "macos"))]

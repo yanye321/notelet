@@ -9,6 +9,7 @@ mod closing;
 mod code_theme;
 mod compare;
 mod external;
+mod file_assoc_dialog;
 mod find;
 #[cfg(test)]
 mod flow_tests;
@@ -278,6 +279,10 @@ pub struct Workbench {
     zoom: zoom::ZoomState,
     /// 资源管理器右键菜单的状态，打开设置页时从注册表读一次。
     explorer_menu: crate::explorer_menu::MenuStatus,
+    /// 文件关联的状态（仅 Windows），打开设置页时从注册表读一次。
+    file_assoc: crate::file_assoc::AssocStatus,
+    /// 文件类型选择弹窗里勾着的扩展名，点「确定」才写进注册表。
+    file_assoc_draft: Vec<&'static str>,
     /// 网络图片缓存占用的字节数，打开设置页和清除后刷新。
     image_cache_bytes: u64,
 }
@@ -354,6 +359,8 @@ impl Workbench {
             mini: None,
             zoom: zoom::ZoomState::new(window, cx),
             explorer_menu: crate::explorer_menu::MenuStatus::Absent,
+            file_assoc: crate::file_assoc::AssocStatus::default(),
+            file_assoc_draft: Vec::new(),
             image_cache_bytes: 0,
         };
         let status = this.status.clone();
@@ -2158,7 +2165,8 @@ pub fn language_for(path: &Path) -> &'static str {
         .and_then(|ext| ext.to_str())
         .map(str::to_ascii_lowercase);
     match ext.as_deref() {
-        Some("json") => "json",
+        // JSON 的语法认注释，也认多个顶层值，JSONC 与 JSON Lines 按 JSON 高亮。
+        Some("json" | "jsonc" | "json5" | "jsonl" | "ndjson") => "json",
         Some("md" | "markdown") => "markdown",
         Some("rs") => "rust",
         Some("go") => "go",
@@ -2171,6 +2179,7 @@ pub fn language_for(path: &Path) -> &'static str {
         Some("sql") => "sql",
         Some("sh" | "bash") => "bash",
         Some("html" | "htm") => "html",
+        Some("xml" | "xsd" | "xsl" | "xslt" | "svg" | "plist") => "xml",
         Some("css") => "css",
         Some("java") => "java",
         _ => "plain",
@@ -2196,6 +2205,9 @@ mod tests {
     fn language_follows_extension() {
         assert_eq!(language_for(Path::new("a/B.JSON")), "json");
         assert_eq!(language_for(Path::new("notes")), "plain");
+        assert_eq!(language_for(Path::new("tsconfig.jsonc")), "json");
+        assert_eq!(language_for(Path::new("events.jsonl")), "json");
+        assert_eq!(language_for(Path::new("pom.XML")), "xml");
         assert_eq!(language_for(Path::new("/etc/my.cnf")), "ini");
         assert_eq!(language_for(Path::new("app.properties")), "ini");
         assert_eq!(language_for(Path::new("C:/repo/.env.local")), "ini");

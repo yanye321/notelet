@@ -62,6 +62,180 @@ cat > "$app/Contents/Info.plist" <<EOF
     <string>public.app-category.developer-tools</string>
     <key>LSMinimumSystemVersion</key>
     <string>11.0</string>
+    <!-- 文件类型：出现在 Finder 的「打开方式」里，不抢默认（Alternate）。设成默认要用户在「显示简介 → 打开方式 → 全部更改」里选。
+         扩展名与 Windows 的文件关联（crates/app/src/file_assoc.rs 的 EXTENSIONS）一致：只放文本类，不碰代码类。 -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Text document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.plain-text</string>
+                <string>public.log</string>
+                <string>public.json</string>
+                <string>public.xml</string>
+                <string>public.yaml</string>
+                <string>net.daringfireball.markdown</string>
+                <string>public.comma-separated-values-text</string>
+                <string>public.tab-separated-values-text</string>
+                <string>$bundle_id.ini</string>
+                <string>$bundle_id.conf</string>
+                <string>$bundle_id.properties</string>
+                <string>$bundle_id.env</string>
+                <string>$bundle_id.toml</string>
+                <string>$bundle_id.sql</string>
+                <string>$bundle_id.jsonc</string>
+                <string>$bundle_id.jsonl</string>
+            </array>
+        </dict>
+    </array>
+    <!-- 系统没有声明的扩展名，按纯文本声明；别的应用已经声明过时以系统里的为准。 -->
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>$bundle_id.ini</string>
+            <key>UTTypeDescription</key>
+            <string>INI file</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>ini</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>$bundle_id.conf</string>
+            <key>UTTypeDescription</key>
+            <string>Configuration file</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>conf</string>
+                    <string>cfg</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>$bundle_id.properties</string>
+            <key>UTTypeDescription</key>
+            <string>Properties file</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>properties</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>$bundle_id.env</string>
+            <key>UTTypeDescription</key>
+            <string>Environment file</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>env</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>$bundle_id.toml</string>
+            <key>UTTypeDescription</key>
+            <string>TOML file</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>toml</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>$bundle_id.sql</string>
+            <key>UTTypeDescription</key>
+            <string>SQL file</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>sql</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>$bundle_id.jsonc</string>
+            <key>UTTypeDescription</key>
+            <string>JSON with comments</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>jsonc</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>$bundle_id.jsonl</string>
+            <key>UTTypeDescription</key>
+            <string>JSON Lines</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>jsonl</string>
+                    <string>ndjson</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>

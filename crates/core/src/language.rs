@@ -23,9 +23,8 @@ pub fn language_kind(language: &str) -> LanguageKind {
         "yaml" | "toml" | "ini" => LanguageKind::Config,
         "sql" => LanguageKind::Sql,
         "bash" => LanguageKind::Shell,
-        "rust" | "go" | "python" | "javascript" | "typescript" | "java" | "html" | "css" => {
-            LanguageKind::Code
-        }
+        "rust" | "go" | "python" | "javascript" | "typescript" | "java" | "html" | "xml"
+        | "css" => LanguageKind::Code,
         _ => LanguageKind::Text,
     }
 }

@@ -23,13 +23,13 @@ pub enum MenuStatus {
 
 /// 菜单项的命令：`"程序路径" "%1"`。
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn command_for(exe: &Path) -> String {
+pub(crate) fn command_for(exe: &Path) -> String {
     format!("\"{}\" \"%1\"", exe.display())
 }
 
 /// 从命令里取出程序路径：第一个引号里的部分；没有引号时取第一个空格前的部分。
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn exe_of(command: &str) -> &str {
+pub(crate) fn exe_of(command: &str) -> &str {
     let command = command.trim();
     if let Some(rest) = command.strip_prefix('"') {
         return rest.split('"').next().unwrap_or_default();

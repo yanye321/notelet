@@ -272,7 +272,9 @@ macOS 上关闭窗口的「隐藏到托盘」换成「保留在程序坞」（�
 
 设置页随主视图每次重绘重建，字段读构建时拷贝的设置快照；字段的写回调只拿得到 `App`，推迟到当前事件处理完，再经窗口句柄更新主视图，避免重入。
 
-资源管理器右键菜单（`app::explorer_menu`，仅 Windows）：设置页「通用 → 系统集成」里添加或删除，写 `HKCU\Software\Classes\*\shell\Notelet`（菜单文字用添加时的界面语言，命令是 `"程序路径" "%1"`），不需要管理员权限。打开设置页时读一次注册表，按命令里的程序路径判断：没有、已添加，或指向别处（便携版挪过位置，提示重新添加）。在 Explorer 里选多个文件时每个文件启动一次程序，由单实例交给已有窗口打开。Windows 11 的新右键菜单只列 MSIX 打包应用注册的项，所以这一项在「显示更多选项」里。TODO(macOS)：Finder 的「打开方式」由 Info.plist 声明文档类型。
+资源管理器右键菜单（`app::explorer_menu`，仅 Windows）：设置页「通用 → 系统集成」里添加或删除，写 `HKCU\Software\Classes\*\shell\Notelet`（菜单文字用添加时的界面语言，命令是 `"程序路径" "%1"`），不需要管理员权限。打开设置页时读一次注册表，按命令里的程序路径判断：没有、已添加，或指向别处（便携版挪过位置，提示重新添加）。在 Explorer 里选多个文件时每个文件启动一次程序，由单实例交给已有窗口打开。Windows 11 的新右键菜单只列 MSIX 打包应用注册的项，所以这一项在「显示更多选项」里。
+
+文件关联（`app::file_assoc`，Windows）：同一组里一项，说明里列出已关联的扩展名；「选择文件类型…」打开弹窗（`workbench::file_assoc_dialog`），按类别分组勾选（只列文本类，见 `GROUPS`），点「确定」才一次写入，取消勾选即撤销；以注册表为准、不另存设置。写在 `HKCU`：所有扩展名共用 ProgID `Notelet.File`（命令同上），挂在 `.<扩展名>\OpenWithProgids` 下；`Software\Notelet\Capabilities` 加 `RegisteredApplications` 向「默认应用」登记，写完发 `SHCNE_ASSOCCHANGED`。不写 `UserChoice`（有哈希保护），「设为默认…」打开 `ms-settings:defaultapps?registeredAppUser=Notelet` 让用户确认。macOS：文件类型在 `.app` 的 Info.plist（`scripts/bundle-macos.sh`）里声明，`LSHandlerRank` 为 `Alternate`，只出现在「打开方式」里；系统发来的打开文件事件（`on_open_urls`，`file://` 地址经 `instance::path_from_file_url` 换成路径）走和其它实例请求同一条通道。
 
 **(i) 快捷键**
 

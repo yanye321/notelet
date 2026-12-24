@@ -32,6 +32,7 @@ use notelet_shell::binding_label;
 
 use super::Workbench;
 use crate::explorer_menu::{self, MenuStatus};
+use crate::file_assoc;
 use crate::keymap;
 
 fn color_theme_key(theme: ColorTheme) -> &'static str {
@@ -265,6 +266,7 @@ impl Workbench {
         }
         self.compare = None;
         self.explorer_menu = explorer_menu::status();
+        self.file_assoc = file_assoc::status();
         self.image_cache_bytes = notelet_core::imgcache::usage(&self.data.image_cache_dir());
         self.history_open = false;
         if self.settings_state.is_none() {
@@ -594,9 +596,12 @@ impl Workbench {
                     .item(close_action)
                     .item(tab_double_click),
             );
-        // TODO(macOS)：Finder 的「打开方式」另做，见 `explorer_menu`。
+        // macOS 的「打开方式」由 .app 的 Info.plist 声明（见 scripts/bundle-macos.sh），设置页里没有这两项。
         let general = if cfg!(target_os = "windows") {
-            general.group(self.explorer_menu_group(entity.clone()))
+            general.group(
+                self.explorer_menu_group(entity.clone())
+                    .item(self.file_assoc_item(entity.clone())),
+            )
         } else {
             general
         };
@@ -1452,6 +1457,114 @@ impl Workbench {
             .item(SettingItem::new(t("settings.explorer_menu"), field).description(description))
     }
 
+    /// 文件关联：说明里列出已关联的扩展名；「选择文件类型…」打开弹窗勾选，另有「设为默认…」与「全部取消关联」。
+    fn file_assoc_item(&self, entity: WeakEntity<Self>) -> SettingItem {
+        let t = |key: &str| SharedString::from(self.t(key));
+        let status = self.file_assoc.clone();
+        let description: SharedString = match &status.stale {
+            Some(path) => notelet_core::i18n::t_args(
+                self.locale,
+                "settings.file_assoc_hint_stale",
+                &[("path", path.clone())],
+            ),
+            None if status.extensions.is_empty() => self.t("settings.file_assoc_hint_off"),
+            None => {
+                let list = status
+                    .extensions
+                    .iter()
+                    .map(|ext| format!(".{ext}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let summary = notelet_core::i18n::t_args(
+                    self.locale,
+                    "settings.file_assoc_summary",
+                    &[
+                        ("count", status.extensions.len().to_string()),
+                        ("list", list),
+                    ],
+                );
+                format!("{summary}\n{}", self.t("settings.file_assoc_hint_on"))
+            }
+        }
+        .into();
+        let (choose, set_default, clear, readd) = (
+            t("settings.file_assoc_choose"),
+            t("settings.file_assoc_default"),
+            t("settings.file_assoc_clear"),
+            t("settings.file_assoc_readd"),
+        );
+
+        let field = SettingField::render(move |_, _, _| {
+            let any = !status.extensions.is_empty();
+            let button = |id: &'static str, label: &SharedString| {
+                Button::new(id).small().label(label.clone())
+            };
+            let open = entity.clone();
+            let mut buttons =
+                h_flex()
+                    .gap_2()
+                    .child(
+                        button("file-assoc-choose", &choose).on_click(move |_, window, cx| {
+                            open.update(cx, |this, cx| this.open_file_assoc_dialog(window, cx))
+                                .ok();
+                        }),
+                    );
+            if status.stale.is_some() {
+                let entity = entity.clone();
+                buttons = buttons.child(button("file-assoc-readd", &readd).on_click(
+                    move |_, _, cx| {
+                        entity
+                            .update(cx, |this, cx| this.refresh_file_assoc(cx))
+                            .ok();
+                    },
+                ));
+            }
+            if any {
+                let entity = entity.clone();
+                buttons = buttons
+                    .child(
+                        button("file-assoc-default", &set_default).on_click(|_, _, cx| {
+                            cx.open_url(file_assoc::DEFAULT_APPS_URI);
+                        }),
+                    )
+                    .child(
+                        button("file-assoc-clear", &clear).on_click(move |_, _, cx| {
+                            entity
+                                .update(cx, |this, cx| this.set_file_assoc(&[], cx))
+                                .ok();
+                        }),
+                    );
+            }
+            buttons
+        });
+
+        SettingItem::new(t("settings.file_assoc"), field).description(description)
+    }
+    /// 程序挪过位置后，按原来勾选的扩展名重新关联到现在的程序。
+    fn refresh_file_assoc(&mut self, cx: &mut Context<Self>) {
+        let extensions = self.file_assoc.extensions.clone();
+        self.set_file_assoc(&extensions, cx);
+    }
+
+    /// 写注册表，再按注册表重新读状态；失败时在状态信息里提示。
+    pub(super) fn set_file_assoc(&mut self, extensions: &[&str], cx: &mut Context<Self>) {
+        let result = file_assoc::set(
+            extensions,
+            &self.t("file_assoc.type_name"),
+            &self.t("file_assoc.description"),
+        );
+        if let Err(error) = result {
+            log::warn!("updating file associations: {error}");
+            let message = notelet_core::i18n::t_args(
+                self.locale,
+                "status.file_assoc_failed",
+                &[("error", error)],
+            );
+            self.set_status(message, cx);
+        }
+        self.file_assoc = file_assoc::status();
+        cx.notify();
+    }
     /// 添加或删除资源管理器右键菜单，然后按注册表重新读状态；失败时在状态信息里提示。
     pub(super) fn set_explorer_menu(&mut self, install: bool, cx: &mut Context<Self>) {
         let result = if install {
