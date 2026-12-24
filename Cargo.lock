@@ -4795,7 +4795,7 @@ dependencies = [
 
 [[package]]
 name = "notelet-app"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
@@ -4819,7 +4819,7 @@ dependencies = [
 
 [[package]]
 name = "notelet-core"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4848,7 +4848,7 @@ dependencies = [
 
 [[package]]
 name = "notelet-shell"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "futures",
  "gpui-kit",
