@@ -36,6 +36,7 @@ pub(super) enum Entry {
         checked: bool,
         /// macOS 上对应的系统命令。设了之后菜单项走响应链，系统的打开 / 保存对话框里 ⌘C、⌘V 也能用。
         os_action: Option<OsAction>,
+        disabled: bool,
     },
     Separator,
     Submenu {
@@ -61,7 +62,15 @@ impl Entry {
             action: Box::new(action),
             checked: false,
             os_action: None,
+            disabled: false,
         }
+    }
+
+    fn disabled(mut self, value: bool) -> Self {
+        if let Self::Action { disabled, .. } = &mut self {
+            *disabled = value;
+        }
+        self
     }
 
     fn os(label: String, action: impl Action, os_action: OsAction) -> Self {
@@ -70,6 +79,7 @@ impl Entry {
             action: Box::new(action),
             checked: false,
             os_action: Some(os_action),
+            disabled: false,
         }
     }
 
@@ -79,6 +89,7 @@ impl Entry {
             action: Box::new(action),
             checked,
             os_action: None,
+            disabled: false,
         }
     }
 
@@ -96,12 +107,13 @@ impl Entry {
                 action,
                 checked,
                 os_action,
+                disabled,
             } => AppMenuItem::Action {
                 name: label.clone(),
                 action: action.boxed_clone(),
                 os_action: *os_action,
                 checked: *checked,
-                disabled: false,
+                disabled: *disabled,
             },
             Self::Separator => AppMenuItem::Separator,
             Self::Submenu { label, entries } => AppMenuItem::Submenu(Menu {
@@ -129,8 +141,14 @@ pub(super) fn fill_popup(
                 label,
                 action,
                 checked,
+                disabled,
                 ..
-            } => menu.menu_with_check(label.clone(), *checked, action.boxed_clone()),
+            } => menu.menu_with_check_and_disabled(
+                label.clone(),
+                *checked,
+                action.boxed_clone(),
+                *disabled,
+            ),
             Entry::Separator => menu.separator(),
             // 只出现在 macOS 的系统菜单里，弹出菜单不用。
             Entry::Services { .. } => menu,
@@ -175,14 +193,15 @@ impl Workbench {
             entries: Rc::new(entries),
         };
 
+        let disk = self.disk_actions_available();
         let mut file = vec![
             Entry::action(t("command.new_tab"), NewTab),
             Entry::action(t("command.open_file"), OpenFile),
             Entry::action(t("command.save"), SaveFile),
             Entry::action(t("command.save_as"), SaveFileAs),
             Entry::Separator,
-            Entry::action(t("command.compare_with_disk"), CompareWithDisk),
-            Entry::action(t("command.reload_from_disk"), ReloadFromDisk),
+            Entry::action(t("command.compare_with_disk"), CompareWithDisk).disabled(!disk),
+            Entry::action(t("command.reload_from_disk"), ReloadFromDisk).disabled(!disk),
         ];
         let mut closed: Vec<Entry> = self
             .session
@@ -407,8 +426,26 @@ impl Workbench {
         ]
     }
 
+    /// 当前标签是文件、且没有被设置页或历史页盖住：「与磁盘文件对比」与「从磁盘重新载入」才有意义。
+    fn disk_actions_available(&self) -> bool {
+        !self.page_open()
+            && self
+                .session
+                .active
+                .and_then(|id| self.tab(id))
+                .is_some_and(|tab| tab.file_path().is_some())
+    }
+
+    /// 可用状态变了才重装菜单。
+    pub(super) fn sync_disk_menu(&mut self, cx: &mut Context<Self>) {
+        if self.disk_menu_enabled != self.disk_actions_available() {
+            self.refresh_menus(cx);
+        }
+    }
+
     /// 菜单内容随设置与会话变化，变化后重新安装。
     pub(super) fn refresh_menus(&mut self, cx: &mut Context<Self>) {
+        self.disk_menu_enabled = self.disk_actions_available();
         let specs = self.menu_specs();
         install(&specs, cx);
         self.menu_bar.update(cx, |bar, cx| bar.reload(cx));

@@ -133,6 +133,7 @@ impl Workbench {
         self.history_tab = true;
         self.tab_scroll.scroll_to_item(self.session.tabs.len());
         self.focus_history(window, cx);
+        self.sync_disk_menu(cx);
         cx.notify();
     }
 
@@ -150,6 +151,7 @@ impl Workbench {
         if was_open {
             self.focus_content(window, cx);
         }
+        self.sync_disk_menu(cx);
         cx.notify();
     }
 

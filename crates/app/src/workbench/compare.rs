@@ -98,6 +98,7 @@ impl Workbench {
         self.status = SharedString::default();
         // 编辑器不再显示，焦点交给主视图，快捷键与菜单命令才有人接。
         self.focus_content(window, cx);
+        self.sync_disk_menu(cx);
         cx.notify();
     }
 

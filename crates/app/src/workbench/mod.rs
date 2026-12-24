@@ -193,6 +193,8 @@ pub struct Workbench {
     dirty: HashSet<TabId>,
     /// 文件标签对应的磁盘文件上次读写后的状态，用来发现文件被别的程序改过，见 [`external`]。
     disk_stamps: HashMap<TabId, DiskStamp>,
+    /// 当前安装的菜单里，「与磁盘文件对比 / 从磁盘重新载入」是否可用。
+    disk_menu_enabled: bool,
     /// 打开后在磁盘上消失了的文件标签。
     missing_files: HashSet<TabId>,
     ops: Vec<Box<dyn TextOp>>,
@@ -309,6 +311,7 @@ impl Workbench {
             large: HashSet::new(),
             dirty: HashSet::new(),
             disk_stamps: HashMap::new(),
+            disk_menu_enabled: false,
             missing_files: HashSet::new(),
             ops: registry(),
             status: startup.status.unwrap_or_default().into(),
@@ -825,6 +828,7 @@ impl Workbench {
         };
         self.set_status(status, cx);
         self.schedule_save(cx);
+        self.sync_disk_menu(cx);
         cx.notify();
         self.check_external_change(id, window, cx);
     }

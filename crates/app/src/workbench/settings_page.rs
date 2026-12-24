@@ -308,6 +308,7 @@ impl Workbench {
         // 设置标签排在会话标签后面。
         self.tab_scroll.scroll_to_item(self.session.tabs.len());
         self.settings_focus.focus(window, cx);
+        self.sync_disk_menu(cx);
         cx.notify();
     }
 
@@ -361,6 +362,7 @@ impl Workbench {
         if was_open {
             self.focus_content(window, cx);
         }
+        self.sync_disk_menu(cx);
         cx.notify();
     }
 

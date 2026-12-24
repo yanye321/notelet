@@ -2957,6 +2957,23 @@ fn a_restored_dirty_file_tab_can_compare_with_and_reload_from_disk(cx: &mut Test
     assert!(closed_for(&view, &path, cx).is_empty());
 }
 #[gpui_kit::test]
+fn disk_menu_items_follow_the_active_tab(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let enabled = |view: &Entity<Workbench>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.disk_menu_enabled)
+    };
+    assert!(!enabled(&view, cx), "草稿标签上不可用");
+
+    let (_, file) = open_file_tab(&fixture, &view, "m.json", "{}\n", cx);
+    assert!(enabled(&view, cx), "文件标签上可用");
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.open_history_page(window, cx)));
+    assert!(!enabled(&view, cx), "历史页盖住时不可用");
+
+    cx.update(|window, cx| view.update(cx, |view, cx| view.activate(file, window, cx)));
+    assert!(enabled(&view, cx));
+}
+#[gpui_kit::test]
 fn the_prompt_restores_or_discards_the_unsaved_changes(cx: &mut TestAppContext) {
     let (fixture, view, cx) = open(cx);
     let (path, first) = open_file_tab(&fixture, &view, "b.json", "{}\n", cx);
