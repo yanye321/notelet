@@ -318,6 +318,8 @@
     "disk": "File on disk",
     "edits": "Unsaved changes",
     "missing": "The saved changes could not be found and were removed from history",
+    "reopened_prompt": "\"{name}\" was reopened with the unsaved changes it had when closed ({count} characters).",
+    "load_disk": "Load file from disk (discard changes)",
     "reload_title": "Reload the file from disk?",
     "reload_message": "Unsaved changes in \"{name}\" will be discarded and replaced by the content on disk.",
     "reload_confirm": "Reload"

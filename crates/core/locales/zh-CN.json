@@ -318,6 +318,8 @@
     "disk": "磁盘上的文件",
     "edits": "未保存的修改",
     "missing": "找不到这份修改的内容，已从历史中移除",
+    "reopened_prompt": "「{name}」带着上次关闭时未保存的修改打开（{count} 字）。",
+    "load_disk": "载入源文件（放弃修改）",
     "reload_title": "重新载入磁盘上的文件？",
     "reload_message": "「{name}」未保存的修改会被丢弃，换成磁盘上的内容。",
     "reload_confirm": "重新载入"

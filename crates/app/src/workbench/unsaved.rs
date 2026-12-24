@@ -118,6 +118,71 @@ impl Workbench {
         window.push_notification(notification, cx);
     }
 
+    /// 从历史或「最近关闭」重新打开了带未保存修改的文件标签 `id` 时弹出提示：
+    /// 当时关闭时也许就是不想要这些修改，给个快捷途径对比或载入磁盘上的源文件。
+    pub(super) fn prompt_reopened_edits(
+        &mut self,
+        id: TabId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tab(id) else {
+            return;
+        };
+        let TabKind::File {
+            path, dirty: true, ..
+        } = &tab.kind
+        else {
+            return;
+        };
+        let path = path.clone();
+        let message = t_args(
+            self.locale,
+            "unsaved.reopened_prompt",
+            &[
+                ("name", self.display_title(tab)),
+                ("count", tab.chars.to_string()),
+            ],
+        );
+        let labels = [self.t("unsaved.compare"), self.t("unsaved.load_disk")];
+        let entity = cx.entity().downgrade();
+        let notification = Notification::info(message)
+            .id1::<ClosedEditsPrompt>(path.display().to_string())
+            .autohide(false)
+            .content(move |_, _, cx| {
+                let this = cx.entity();
+                let [compare, load] = labels.clone();
+                let (compare_entity, load_entity) = (entity.clone(), entity.clone());
+                let button = |id: &'static str, label: String| Button::new(id).small().label(label);
+                h_flex()
+                    .gap_2()
+                    .child(
+                        button("reopened-compare", compare).on_click(move |_, window, cx| {
+                            compare_entity
+                                .update(cx, |this, cx| this.compare_with_disk(id, window, cx))
+                                .ok();
+                        }),
+                    )
+                    .child(
+                        button("reopened-load", load)
+                            .ghost()
+                            .on_click(move |_, window, cx| {
+                                load_entity
+                                    .update(cx, |this, cx| {
+                                        this.reload_from_disk(id, None, true, window, cx);
+                                        if this.compare.is_some() {
+                                            this.close_compare(window, cx);
+                                        }
+                                    })
+                                    .ok();
+                                this.update(cx, |n, cx| n.dismiss(window, cx));
+                            }),
+                    )
+                    .into_any_element()
+            });
+        window.push_notification(notification, cx);
+    }
+
     /// 把留下的修改放回开着的文件标签 `id`：整篇替换成那份正文（可以撤销回磁盘上的版本），
     /// 标签变成有未保存修改，历史里的那份随之移除。
     pub(super) fn restore_closed_edits(

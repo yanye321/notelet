@@ -1068,6 +1068,7 @@ impl Workbench {
         self.session.assign_numbers();
         self.refresh_menus(cx);
         self.activate(id, window, cx);
+        self.prompt_reopened_edits(id, window, cx);
     }
 
     fn on_rename_tab(&mut self, _: &RenameTab, window: &mut Window, cx: &mut Context<Self>) {
