@@ -477,6 +477,7 @@
   },
   "about": {
     "version": "版本 {version}",
+    "releases": "下载新版本：",
     "data_dir": "数据目录：{path}",
     "description": "轻量的多标签记事本，打开就能写，界面现代、干净。草稿自动保存，关掉也不丢。"
   },

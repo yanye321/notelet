@@ -148,13 +148,17 @@ pub(super) struct AboutText {
     tagline: SharedString,
     description: SharedString,
     version: SharedString,
+    /// 发布页那一行的说明，如「下载新版本」。
+    releases: SharedString,
 }
 
 impl AboutText {
-    /// 名称（`with_name` 为假时省略，对话框标题里已经有了）、简介、说明、版本与源代码链接。
+    /// 名称（`with_name` 为假时省略，对话框标题里已经有了）、简介、说明、版本、源代码与发布页链接。
     pub(super) fn render(&self, with_name: bool, cx: &App) -> gpui_kit::Div {
         let muted = cx.theme().muted_foreground;
         let repository = REPOSITORY_URL.trim_start_matches("https://");
+        let releases_url = format!("{REPOSITORY_URL}/releases");
+        let releases = releases_url.trim_start_matches("https://").to_string();
 
         v_flex()
             .gap_1()
@@ -185,6 +189,17 @@ impl AboutText {
                         .child(repository.to_string()),
                 ),
             )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .text_sm()
+                    .child(div().text_color(muted).child(self.releases.clone()))
+                    .child(
+                        Link::new("about-releases")
+                            .href(releases_url.clone())
+                            .child(releases),
+                    ),
+            )
     }
 }
 
@@ -200,6 +215,7 @@ impl Workbench {
             tagline: self.t("app.tagline").into(),
             description: self.t("about.description").into(),
             version: version.into(),
+            releases: self.t("about.releases").into(),
         }
     }
 }

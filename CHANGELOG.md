@@ -13,6 +13,7 @@
 - 文件关联（Windows）：设置「通用 → 系统集成」里点「选择文件类型…」，在弹窗里按类别勾选（txt、log、md、json、ini、conf、csv、yaml、toml、xml、sql 等文本类），确定后 Notelet 出现在这些文件的「打开方式」与 Windows「默认应用」里，取消勾选即撤销，只写当前用户的注册表。「设为默认…」打开 Windows 设置里 Notelet 的默认应用页，由你确认（Windows 不允许程序直接改默认打开方式）。便携版挪了目录时提示重新关联。
 - macOS：Notelet 出现在 Finder 的「打开方式」里（同一组文本类文件），从 Finder 双击、「打开方式」或拖到程序坞图标打开文件时直接打开（原先只弹出窗口、不打开文件）。
 - XML 语法高亮（`.xml`、`.xsd`、`.xsl`、`.xslt`、`.svg`、`.plist`），语言菜单里多了 XML。`.jsonc`、`.json5`、`.jsonl`、`.ndjson` 按 JSON 高亮（JSON 的语法本来就认注释与多个顶层值）；文件关联里加了 `.jsonl`。
+- 「关于」里加上发布页链接（github.com/yanye321/notelet/releases），方便下载新版本。
 
 ### Fixed
 

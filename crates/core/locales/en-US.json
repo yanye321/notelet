@@ -477,6 +477,7 @@
   },
   "about": {
     "version": "Version {version}",
+    "releases": "Download new versions:",
     "data_dir": "Data folder: {path}",
     "description": "A lightweight multi-tab notepad: start typing the moment it opens, in a clean, modern window. Drafts save themselves, so closing never loses text."
   },
