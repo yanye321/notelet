@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-24
+
+文件关联与 macOS「打开方式」，XML 高亮，最小化时关闭窗口能看到询问框。
+
 ### Added
 
 - 文件关联（Windows）：设置「通用 → 系统集成」里点「选择文件类型…」，在弹窗里按类别勾选（txt、log、md、json、ini、conf、csv、yaml、toml、xml、sql 等文本类），确定后 Notelet 出现在这些文件的「打开方式」与 Windows「默认应用」里，取消勾选即撤销，只写当前用户的注册表。「设为默认…」打开 Windows 设置里 Notelet 的默认应用页，由你确认（Windows 不允许程序直接改默认打开方式）。便携版挪了目录时提示重新关联。

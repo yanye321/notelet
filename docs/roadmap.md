@@ -165,7 +165,7 @@ v0.5 实测（release，Windows）：17 MB、132 万行的 JSON 进程约 206 MB
 1. **预览右键菜单**（已完成）：Markdown 预览原先右键没有反应。现在右键弹出 gpui-kit 画的菜单（Windows 与 macOS 一致）：复制（纯文本）、复制为 Markdown、全选。复制为 Markdown 用 TextView 的 `SelectionFormat::Source`：全选时返回原文（去掉预览为硬换行补的空格，见 `HardBreaks::original`），部分选中按节点重建标记；没有选中内容时前两项置灰。代码在 `crates/shell/src/mdview.rs`，文案键 `command.copy_markdown`。
 2. **分屏滚动到底**（已完成）：滚动同步按块对齐顶部，源码与预览的总高度不成比例，一边到底时另一边到不了；一边被同步后夹到底又报一次滚动，反过来把刚滚的一边拉回去，表现为回弹。改为：一边滚到底时另一边直接滚到底；一边带动滚动后 200 ms 内另一边报的滚动当作回声，不反向同步（只比较时间，不用定时器）；编辑器程序滚动在应用前不当作用户滚动。
 
-## 2.11 v0.9.2（开发中）：系统集成
+## 2.11 v0.9.2（已发布）：系统集成
 
 1. **文件关联**（已完成，Windows 已实测注册表读写；macOS 待真机验证）
    - Windows：设置「通用 → 系统集成」里「选择文件类型…」打开弹窗，按类别（文本与日志、Markdown、数据格式、配置文件、SQL）勾选，点「确定」生效，取消勾选即撤销；写 `HKCU`（ProgID `Notelet.File`、`OpenWithProgids`、`Capabilities` 与 `RegisteredApplications`），不需要管理员权限。不写 `UserChoice`（哈希保护）；「设为默认…」打开 `ms-settings:defaultapps?registeredAppUser=Notelet`。便携版挪了目录时提示重新关联。代码在 `crates/app/src/file_assoc.rs`。
