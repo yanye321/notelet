@@ -11,11 +11,12 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{Context, IntoElement as _, ParentElement as _, Styled as _, Window};
+use notelet_core::fileio::{read_text_file, read_text_file_as};
 use notelet_core::i18n::t_args;
-use notelet_core::session::{ClosedTab, TabId};
+use notelet_core::session::{ClosedTab, TabId, TabKind};
 use notelet_shell::Edit;
 
-use super::Workbench;
+use super::{CompareWithDisk, ReloadFromDisk, Workbench};
 
 /// 提示的类型标记：同一个文件只留一条提示。
 struct ClosedEditsPrompt;
@@ -252,5 +253,103 @@ impl Workbench {
         self.refresh_menus(cx);
         self.schedule_save(cx);
         cx.notify();
+    }
+}
+
+impl Workbench {
+    /// 对比文件标签 `id` 的当前内容与磁盘上的文件：磁盘为原版，标签里的为新版。
+    pub(super) fn compare_with_disk(
+        &mut self,
+        id: TabId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tab(id) else {
+            return;
+        };
+        let Some(path) = tab.file_path().map(Path::to_path_buf) else {
+            let message = self.t("error.not_a_file_tab");
+            self.set_status(message, cx);
+            return;
+        };
+        let name = self.display_title(tab);
+        let encoding = tab.encoding();
+        let Some(current) = self.editors.get(&id).map(|editor| editor.read(cx).text(cx)) else {
+            return;
+        };
+        let disk = match read_text_file_as(&path, encoding).or_else(|_| read_text_file(&path)) {
+            Ok(file) => file.text,
+            Err(error) => {
+                let message = self.read_error_message(&error, &path);
+                self.set_status(message, cx);
+                return;
+            }
+        };
+        if self.session.active != Some(id) {
+            self.activate(id, window, cx);
+        }
+        let (disk_name, edits_name) = (self.t("unsaved.disk"), name);
+        self.show_diff(&disk_name, &disk, &edits_name, &current, window, cx);
+    }
+
+    /// 丢掉文件标签里的修改，重新读磁盘上的文件。有未保存的修改时先确认。
+    pub(super) fn reload_file_tab(
+        &mut self,
+        id: TabId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tab(id) else {
+            return;
+        };
+        if tab.file_path().is_none() {
+            let message = self.t("error.not_a_file_tab");
+            self.set_status(message, cx);
+            return;
+        }
+        if !matches!(tab.kind, TabKind::File { dirty: true, .. }) {
+            self.reload_from_disk(id, None, true, window, cx);
+            return;
+        }
+        let message = t_args(
+            self.locale,
+            "unsaved.reload_message",
+            &[("name", self.display_title(tab))],
+        );
+        self.confirm(
+            self.t("unsaved.reload_title"),
+            message,
+            self.t("unsaved.reload_confirm"),
+            move |this, window, cx| {
+                this.reload_from_disk(id, None, true, window, cx);
+                if this.compare.is_some() {
+                    this.close_compare(window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn on_compare_with_disk(
+        &mut self,
+        _: &CompareWithDisk,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = self.session.active {
+            self.compare_with_disk(id, window, cx);
+        }
+    }
+
+    pub(super) fn on_reload_from_disk(
+        &mut self,
+        _: &ReloadFromDisk,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = self.session.active {
+            self.reload_file_tab(id, window, cx);
+        }
     }
 }

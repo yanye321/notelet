@@ -20,12 +20,12 @@ use notelet_shell::actions::{
 };
 
 use super::{
-    About, ChangeLanguage, CommandPalette, CompareTabs, CyclePreview, CycleTheme, FindInAllTabs,
-    GoToLine, HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir, OpenFavorite,
-    OpenFavorites, OpenFile, OpenHistory, OpenSettings, Quit, ReopenClosed, RunTextOp, SaveFile,
-    SaveFileAs, SetPreview, SetTheme, ShowAllApps, ToggleMenuBar, ToggleMini, ToggleSoftWrap,
-    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset,
-    ZoomWindow,
+    About, ChangeLanguage, CommandPalette, CompareTabs, CompareWithDisk, CyclePreview, CycleTheme,
+    FindInAllTabs, GoToLine, HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir,
+    OpenFavorite, OpenFavorites, OpenFile, OpenHistory, OpenSettings, Quit, ReloadFromDisk,
+    ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme, ShowAllApps,
+    ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace,
+    Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
 };
 
 /// 菜单里的一项。
@@ -180,6 +180,9 @@ impl Workbench {
             Entry::action(t("command.open_file"), OpenFile),
             Entry::action(t("command.save"), SaveFile),
             Entry::action(t("command.save_as"), SaveFileAs),
+            Entry::Separator,
+            Entry::action(t("command.compare_with_disk"), CompareWithDisk),
+            Entry::action(t("command.reload_from_disk"), ReloadFromDisk),
         ];
         let mut closed: Vec<Entry> = self
             .session

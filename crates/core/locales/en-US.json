@@ -62,6 +62,8 @@
     "open_file": "Open file…",
     "save": "Save",
     "save_as": "Save as…",
+    "compare_with_disk": "Compare with File on Disk",
+    "reload_from_disk": "Reload from Disk…",
     "settings": "Open settings",
     "compare": "Compare with another tab…",
     "compare_with_active": "Compare with current tab",
@@ -221,7 +223,7 @@
     "explorer_menu_failed": "Could not update the Explorer context menu: {error}",
     "file_assoc_failed": "Could not update file associations: {error}",
     "image_cache_cleared": "Image cache cleared",
-    "diff_identical": "The two tabs are identical",
+    "diff_identical": "Both sides are identical",
     "cursor": "Ln {line}, Col {column}",
     "cursors": "{count} cursors",
     "selected": "{count} selected",
@@ -315,7 +317,10 @@
     "discard": "Discard changes",
     "disk": "File on disk",
     "edits": "Unsaved changes",
-    "missing": "The saved changes could not be found and were removed from history"
+    "missing": "The saved changes could not be found and were removed from history",
+    "reload_title": "Reload the file from disk?",
+    "reload_message": "Unsaved changes in \"{name}\" will be discarded and replaced by the content on disk.",
+    "reload_confirm": "Reload"
   },
   "history": {
     "selected": "{count} selected",
@@ -468,6 +473,7 @@
     "not_a_time": "Not a recognizable timestamp or date",
     "diff_failed": "Could not show the comparison",
     "compare_same_tab": "Pick a different tab to compare",
+    "not_a_file_tab": "The current tab is not a file",
     "invalid_yaml": "Invalid YAML at line {line}, column {column} ({detail})",
     "invalid_toml": "Invalid TOML at line {line}, column {column} ({detail})",
     "toml_null": "TOML has no null: {path}",

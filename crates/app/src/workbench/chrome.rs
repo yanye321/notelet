@@ -228,6 +228,7 @@ impl Workbench {
                     is_only: count == 1,
                     is_active: active,
                     has_path: self.tab_path(tab).is_some(),
+                    dirty_file: matches!(tab.kind, TabKind::File { dirty: true, .. }),
                     favorite: tab.file_path().map(|path| self.session.is_favorite(path)),
                     discard: match tab.kind {
                         TabKind::Draft => Some(labels.delete_draft.clone()),
@@ -1439,6 +1440,8 @@ struct TabMenu {
     is_only: bool,
     is_active: bool,
     has_path: bool,
+    /// 文件标签有未保存的修改：显示「与磁盘文件对比」。
+    dirty_file: bool,
     /// 文件标签是否已收藏；草稿是 `None`，不显示收藏项。
     favorite: Option<bool>,
     /// 「关闭并删除草稿」或「关闭并丢弃修改」；没改过的文件标签没有可丢的，不显示。
@@ -1473,6 +1476,15 @@ impl TabMenu {
                 .separator()
                 .item(item(&labels.compare, Workbench::compare_with));
         }
+        if self.favorite.is_some() {
+            menu = menu
+                .separator()
+                .item(
+                    item(&labels.compare_disk, Workbench::compare_with_disk)
+                        .disabled(!self.dirty_file),
+                )
+                .item(item(&labels.reload, Workbench::reload_file_tab));
+        }
         if self.has_path {
             menu = menu
                 .separator()
@@ -1502,6 +1514,8 @@ struct TabMenuLabels {
     delete_draft: SharedString,
     discard_changes: SharedString,
     compare: SharedString,
+    compare_disk: SharedString,
+    reload: SharedString,
     copy_path: SharedString,
     reveal: SharedString,
     add_favorite: SharedString,
@@ -1519,6 +1533,8 @@ impl TabMenuLabels {
             delete_draft: t("command.close_delete_draft"),
             discard_changes: t("command.close_discard_changes"),
             compare: t("command.compare_with_active"),
+            compare_disk: t("command.compare_with_disk"),
+            reload: t("command.reload_from_disk"),
             copy_path: t("command.copy_path"),
             reveal: t("command.reveal"),
             add_favorite: t("command.add_favorite"),

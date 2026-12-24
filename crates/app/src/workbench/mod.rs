@@ -90,6 +90,8 @@ actions!(
         OpenHistory,
         CommandPalette,
         CompareTabs,
+        CompareWithDisk,
+        ReloadFromDisk,
         RenameTab,
         CloseOtherTabs,
         CloseTabsToRight,
@@ -2044,6 +2046,10 @@ impl Render for Workbench {
             )
             .on_action(cx.listener(Self::on_command_palette))
             .on_action(cx.listener(Self::on_compare_tabs))
+            .on_action(cx.listener(Self::on_compare_with_disk))
+            .on_action(cx.listener(Self::on_reload_from_disk))
+            .on_action(cx.listener(Self::on_compare_with_disk))
+            .on_action(cx.listener(Self::on_reload_from_disk))
             .on_action(cx.listener(Self::on_toggle_menu_bar))
             .on_action(cx.listener(Self::on_toggle_toolbar))
             .on_action(cx.listener(Self::on_toggle_status_bar))

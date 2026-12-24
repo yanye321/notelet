@@ -19,11 +19,11 @@ use notelet_shell::actions::{
 };
 
 use super::{
-    About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CyclePreview,
-    CycleTheme, FindInAllTabs, GoToLine, NewTab, OpenDataDir, OpenFavorites, OpenFile, OpenHistory,
-    OpenSettings, RenameTab, ReopenClosedTab, RunTextOp, SaveFile, SaveFileAs, SetLanguage,
-    ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace,
-    Workbench, ZoomIn, ZoomOut, ZoomReset,
+    About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CompareWithDisk,
+    CyclePreview, CycleTheme, FindInAllTabs, GoToLine, NewTab, OpenDataDir, OpenFavorites,
+    OpenFile, OpenHistory, OpenSettings, ReloadFromDisk, RenameTab, ReopenClosedTab, RunTextOp,
+    SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar,
+    ToggleToolbar, ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// 面板条目对应的动作。
@@ -64,6 +64,8 @@ impl Workbench {
                     action("command.history", OpenHistory),
                     action("command.open_favorites", OpenFavorites),
                     action("command.compare", CompareTabs),
+                    action("command.compare_with_disk", CompareWithDisk),
+                    action("command.reload_from_disk", ReloadFromDisk),
                     action("command.settings", OpenSettings),
                     action("command.open_data_dir", OpenDataDir),
                     action("command.about", About),

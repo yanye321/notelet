@@ -926,7 +926,7 @@ fn compare_shows_a_diff_only_when_tabs_differ(cx: &mut TestAppContext) {
         (view.compare.is_some(), view.status.to_string())
     });
     assert!(!compare);
-    assert_eq!(status, "The two tabs are identical");
+    assert_eq!(status, "Both sides are identical");
 }
 
 #[gpui_kit::test]
@@ -2923,6 +2923,39 @@ fn discarding_from_the_prompt_leaves_the_diff_for_the_file_tab(cx: &mut TestAppC
     assert!(closed_for(&view, &path, cx).is_empty());
 }
 
+#[gpui_kit::test]
+fn a_restored_dirty_file_tab_can_compare_with_and_reload_from_disk(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, first) = open_file_tab(&fixture, &view, "d.json", "{}\n", cx);
+    type_text(&view, "{\"v\": 1}\n", cx);
+    close_tab(&view, first, cx);
+
+    // 从历史重新打开：带着修改回来，可以和磁盘文件对比，也可以放弃修改重新载入。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.reopen(first, window, cx)));
+    assert_eq!(active_text(&view, cx), "{\"v\": 1}\n");
+    cx.update(|window, cx| view.update(cx, |view, cx| view.compare_with_disk(first, window, cx)));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.compare.is_some()));
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.close_compare(window, cx);
+            view.reload_from_disk(first, None, true, window, cx)
+        })
+    });
+    flush(&view, cx);
+    assert_eq!(active_text(&view, cx), "{}\n");
+    let dirty = view.read_with(cx, |view, _| {
+        view.tab(first).is_some_and(|tab| {
+            matches!(
+                tab.kind,
+                notelet_core::session::TabKind::File { dirty: true, .. }
+            )
+        })
+    });
+    assert!(!dirty, "重新载入后不再有未保存标记");
+    assert!(closed_for(&view, &path, cx).is_empty());
+}
 #[gpui_kit::test]
 fn the_prompt_restores_or_discards_the_unsaved_changes(cx: &mut TestAppContext) {
     let (fixture, view, cx) = open(cx);

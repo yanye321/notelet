@@ -62,6 +62,8 @@
     "open_file": "打开文件…",
     "save": "保存",
     "save_as": "另存为…",
+    "compare_with_disk": "与磁盘文件对比",
+    "reload_from_disk": "从磁盘重新载入…",
     "settings": "打开设置",
     "compare": "与其它标签对比…",
     "compare_with_active": "与当前标签对比",
@@ -221,7 +223,7 @@
     "explorer_menu_failed": "修改资源管理器右键菜单失败：{error}",
     "file_assoc_failed": "修改文件关联失败：{error}",
     "image_cache_cleared": "已清除图片缓存",
-    "diff_identical": "两个标签的内容相同",
+    "diff_identical": "两边内容相同",
     "cursor": "行 {line}，列 {column}",
     "cursors": "{count} 个光标",
     "selected": "已选 {count} 个字符",
@@ -315,7 +317,10 @@
     "discard": "丢弃修改",
     "disk": "磁盘上的文件",
     "edits": "未保存的修改",
-    "missing": "找不到这份修改的内容，已从历史中移除"
+    "missing": "找不到这份修改的内容，已从历史中移除",
+    "reload_title": "重新载入磁盘上的文件？",
+    "reload_message": "「{name}」未保存的修改会被丢弃，换成磁盘上的内容。",
+    "reload_confirm": "重新载入"
   },
   "history": {
     "selected": "已选 {count} 项",
@@ -468,6 +473,7 @@
     "not_a_time": "无法识别为时间戳或时间",
     "diff_failed": "无法显示对比结果",
     "compare_same_tab": "请选择另一个标签进行对比",
+    "not_a_file_tab": "当前标签不是文件",
     "invalid_yaml": "YAML 格式错误：第 {line} 行，第 {column} 列（{detail}）",
     "invalid_toml": "TOML 格式错误：第 {line} 行，第 {column} 列（{detail}）",
     "toml_null": "TOML 表示不了 null：{path}",
