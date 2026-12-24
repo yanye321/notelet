@@ -105,7 +105,7 @@ impl Workbench {
                                 move |_, window, cx| {
                                     discard_entity
                                         .update(cx, |this, cx| {
-                                            this.discard_closed_edits(&discard_path, cx)
+                                            this.discard_prompted_edits(&discard_path, window, cx)
                                         })
                                         .ok();
                                     discard_this.update(cx, |n, cx| n.dismiss(window, cx));
@@ -217,6 +217,19 @@ impl Workbench {
         }
         let (disk_name, edits_name) = (self.t("unsaved.disk"), self.t("unsaved.edits"));
         self.show_diff(&disk_name, &disk, &edits_name, &edits, window, cx);
+    }
+
+    /// 提示里的「丢弃修改」：丢弃之后，正停在对比视图里就回到文件标签。
+    pub(super) fn discard_prompted_edits(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.discard_closed_edits(path, cx);
+        if self.compare.is_some() {
+            self.close_compare(window, cx);
+        }
     }
 
     /// 丢弃这个文件留下的修改。

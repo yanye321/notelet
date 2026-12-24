@@ -15,6 +15,7 @@ mod find;
 mod flow_tests;
 mod history;
 mod line_tool;
+use line_tool::LineToolKind;
 mod material;
 mod menus;
 mod mini;
@@ -58,7 +59,9 @@ use notelet_core::instance;
 use notelet_core::large;
 use notelet_core::session::TabId;
 use notelet_core::session::{CaretState, PreviewMode, Session, Tab, TabKind, TabLabel};
-use notelet_core::settings::{CloseAction, Settings, Theme as ThemeSetting, WindowMaterial};
+use notelet_core::settings::{
+    CloseAction, CloseLastTab, Settings, Theme as ThemeSetting, WindowMaterial,
+};
 use notelet_core::store::DataDir;
 use notelet_core::textops::{
     OpCategory, OpInput, OpOutput, OpParams, OpScope, SystemEnv, TextLocation, TextOp, registry,
@@ -843,6 +846,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let was_last = self.session.tabs.len() == 1;
         if discard {
             self.dirty.remove(&id);
         }
@@ -877,6 +881,9 @@ impl Workbench {
         self.refresh_menus(cx);
         if let Some(active) = self.session.active {
             self.activate(active, window, cx);
+        }
+        if was_last && self.settings.close_last_tab == CloseLastTab::CloseWindow {
+            self.close_window_by_setting(window, cx);
         }
     }
 
@@ -1515,8 +1522,10 @@ impl Workbench {
     fn run_op(&mut self, action: &RunTextOp, window: &mut Window, cx: &mut Context<Self>) {
         // 「合并行…」「拆分行…」先弹参数浮窗，确认后由浮窗再调 un_op_by_id。
         match action.id {
-            "join_lines_custom" => self.open_line_tool(false, window, cx),
-            "split_lines_custom" => self.open_line_tool(true, window, cx),
+            "join_lines_custom" => self.open_line_tool(LineToolKind::Join, window, cx),
+            "split_lines_custom" => self.open_line_tool(LineToolKind::Split, window, cx),
+            "affix_lines_custom" => self.open_line_tool(LineToolKind::Affix, window, cx),
+            "filter_lines_custom" => self.open_line_tool(LineToolKind::Filter, window, cx),
             "insert_now_custom" => self.open_time_tool(window, cx),
             id => self.run_op_by_id(id, window, cx),
         }
@@ -1559,6 +1568,8 @@ impl Workbench {
             time_format: time_format.unwrap_or_else(|| self.settings.time_format.clone()),
             join: self.settings.join.clone(),
             split: self.settings.split.clone(),
+            affix: self.settings.affix.clone(),
+            filter: self.settings.filter.clone(),
         };
         let mut whole_document = false;
         let selections = editor.read(cx).selections(cx);
@@ -2178,6 +2189,8 @@ pub fn language_for(path: &Path) -> &'static str {
         Some("ini" | "cfg" | "conf" | "cnf" | "properties" | "env" | "inf" | "reg") => "ini",
         Some("sql") => "sql",
         Some("sh" | "bash") => "bash",
+        Some("ps1" | "psm1" | "psd1") => "powershell",
+        Some("bat" | "cmd") => "batch",
         Some("html" | "htm") => "html",
         Some("xml" | "xsd" | "xsl" | "xslt" | "svg" | "plist") => "xml",
         Some("css") => "css",
@@ -2212,6 +2225,9 @@ mod tests {
         assert_eq!(language_for(Path::new("app.properties")), "ini");
         assert_eq!(language_for(Path::new("C:/repo/.env.local")), "ini");
         assert_eq!(language_for(Path::new(".gitconfig")), "ini");
+        assert_eq!(language_for(Path::new("build.PS1")), "powershell");
+        assert_eq!(language_for(Path::new("run.cmd")), "batch");
+        assert_eq!(language_for(Path::new("run.bat")), "batch");
     }
 
     #[test]

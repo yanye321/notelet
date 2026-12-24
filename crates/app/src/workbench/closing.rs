@@ -28,6 +28,16 @@ impl Workbench {
         }
     }
 
+    /// 关掉最后一个标签后关闭窗口：与点窗口的关闭按钮一样，按「关闭窗口时」的设置处理。
+    pub(super) fn close_window_by_setting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_now(window, cx);
+        match self.settings.close_action {
+            CloseAction::Quit => self.on_quit(&Quit, window, cx),
+            CloseAction::Tray => self.hide_to_tray(window, cx),
+            CloseAction::Ask => self.prompt_close(window, cx),
+        }
+    }
+
     /// 隐藏到托盘；托盘图标建不出来时退而最小化，窗口不至于找不回来。macOS 上隐藏整个应用，留在程序坞。
     pub(super) fn hide_to_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if cfg!(target_os = "macos") {

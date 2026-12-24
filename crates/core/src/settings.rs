@@ -122,6 +122,17 @@ pub enum TabDoubleClick {
     Close,
 }
 
+/// 关闭最后一个标签时做什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseLastTab {
+    /// 留一个空标签，窗口还在。
+    #[default]
+    KeepBlank,
+    /// 关闭窗口，按「关闭窗口时」的设置处理（询问、隐藏到托盘或退出）。
+    CloseWindow,
+}
+
 /// 工具栏里的分隔线。
 pub const TOOLBAR_SEPARATOR: &str = "|";
 
@@ -190,6 +201,8 @@ pub struct Settings {
     pub close_action: CloseAction,
     /// 双击标签做什么。
     pub tab_double_click: TabDoubleClick,
+    /// 关闭最后一个标签时做什么。
+    pub close_last_tab: CloseLastTab,
     /// 关闭标签切换、悬停等过渡动画。
     pub reduce_motion: bool,
     /// 按住 Ctrl（macOS 上是 ⌘）滚动滚轮缩放编辑区字体。缩放本身只在本次运行有效，不写进设置。
@@ -200,6 +213,10 @@ pub struct Settings {
     pub join: crate::textops::JoinOptions,
     /// 「拆分行…」上次用的参数。
     pub split: crate::textops::SplitOptions,
+    /// 「加前缀 / 后缀…」上次用的参数。
+    pub affix: crate::textops::AffixOptions,
+    /// 「保留 / 删除含某文本的行…」上次用的参数。
+    pub filter: crate::textops::FilterOptions,
     /// Markdown 预览里加载网络图片（http / https）。默认关闭：打开预览不联网。
     pub network_images: bool,
     /// 网络图片缓存的总大小上限，MB。
@@ -238,11 +255,14 @@ impl Default for Settings {
             show_status_bar: true,
             close_action: CloseAction::Ask,
             tab_double_click: TabDoubleClick::Rename,
+            close_last_tab: CloseLastTab::KeepBlank,
             reduce_motion: false,
             wheel_zoom: true,
             time_format: crate::textops::TIME_FORMAT_ISO.to_string(),
             join: crate::textops::JoinOptions::default(),
             split: crate::textops::SplitOptions::default(),
+            affix: crate::textops::AffixOptions::default(),
+            filter: crate::textops::FilterOptions::default(),
             network_images: false,
             image_cache_mb: 200,
             image_cache_days: 30,

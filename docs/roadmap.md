@@ -172,6 +172,22 @@ v0.5 实测（release，Windows）：17 MB、132 万行的 JSON 进程约 206 MB
    - macOS：Info.plist 声明同一组文本类文件（`CFBundleDocumentTypes`，`Alternate`，系统没有的扩展名用 `UTImportedTypeDeclarations`），接收系统的打开文件事件（`on_open_urls`）。待真机验证：「打开方式」里出现、双击与拖到程序坞能打开、应用已运行时也能打开（带隔离标记的文件有已知坑）。
 2. **XML 高亮与 JSON 变体**（已完成）：XML 经 `tree-sitter-xml`（MIT）注册到 gpui-kit 的语言表，高亮规则自己写，只用 gpui-kit 认识的捕获名（上游规则的 `markup.*` 等它不认）；扩展名 `xml xsd xsl xslt svg plist`。`jsonc json5 jsonl ndjson` 按 JSON 高亮。体积：parser 源码约 240 KB，编译后百 KB 量级。
 3. **替换 Windows 记事本**（调研过，暂不做）：只能用 IFEO（`HKLM\...\Image File Execution Options\notepad.exe` 的 `Debugger`），要管理员权限；命令行带着原来的 notepad 路径、文件名可能没加引号，要读原始命令行；等编辑器退出的调用方（如 git）会因单实例立即退出而出错，要做「等标签关闭再退出」；对 Windows 11 商店版记事本只覆盖命令行启动；部分安全软件把 IFEO 当作持久化手法报警。
+## 2.12 v0.9.3：行工具与标签行为
+
+1. **排序与去重**（已完成）：一键算子，原地替换、一步撤销，没有选区时处理整篇。排序：`sort_lines`（升序，字节序）、`sort_lines_desc`、`sort_lines_nocase`、`sort_lines_natural`（数字按数值比较，`a2` 在 `a10` 之前）、`sort_lines_numeric`（取行首的数，没有数的行排最前）；都是稳定排序。去重：`dedupe_lines`、`dedupe_lines_nocase`、`dedupe_adjacent_lines`（只去相邻重复）。
+2. **加前缀 / 后缀…**（已完成）：`affix_lines_custom`，沿用参数浮窗（前缀与后缀两个输入框、跳过空行、预览、复制结果），参数写进 `settings.json` 的 `affix`。`{n}` 是行序号，从 1 开始；跳过的空行不占序号；前缀与后缀按扩展转义解释（`\t` 等）。
+3. **保留或删除含某文本的行…**（已完成）：`filter_lines_custom`，即 vim 的 `:g/pat/d` 与 `:v/pat/d`。看日志只留 `ERROR`、去掉 `DEBUG` 行时用。参数浮窗里输入要找的文本，选「只保留命中的行」或「删除命中的行」，可选正则、忽略大小写（默认开）；预览显示结果与「N 行里命中 M 行」（输入不超过 1 MB 时按整个输入数）。文本为空时不改任何行。参数写进 `settings.json` 的 `filter`。
+4. **关闭最后一个标签时**（已完成）：设置「通用」里选「保留一个空标签」（默认）或「关闭窗口」；后者按「关闭窗口时」的设置处理（询问 / 隐藏到托盘 / 退出）。`settings.json` 新增 `close_last_tab`。
+5. **PowerShell 与批处理高亮**（已完成）：`.ps1 .psm1 .psd1`、`.bat .cmd`；`tree-sitter-powershell` 与 `tree-sitter-batch`（MIT），规则自己写。批处理的 `if` `for` 等关键字在语法树里没有单独的节点，整条语句先涂成关键字（`highlight.allow-overlap`），里面的字符串、变量、命令名再覆盖。
+6. **历史页**（已完成）：全选、反选；清空只清当前类型；下拉按时间清空（超过 1、7、14、30 天）；搜索框移到标题右边。
+
+已知缺口：Alt+拖选可以列选择，但 Alt+Shift+方向键在 gpui-base 里是按词选择，没有键盘列选择；要做得补丁 vendor 的 `gpui-base`，暂不排期。
+
+候选（未排期）：
+
+- **行书签**（优先级低）：Ctrl+F2 标记行、F2 跳到下一个、行号栏显示图标，可配合「删除 / 复制书签行」。暂存区的文件通常很短，价值有限。
+- **多窗口**（后做）：拖出标签成新窗口，见 `requirements.md`。
+
 ## 3. 性能与体验验证门
 
 最初在 M0 阶段定下的门槛，之后每次发布前对照复测（脚本见 `scripts/`）。两个平台（Windows x64、macOS Apple Silicon）各测一遍，release 构建；macOS 暂缺真机。

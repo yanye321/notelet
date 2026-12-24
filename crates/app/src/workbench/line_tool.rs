@@ -1,4 +1,4 @@
-//! 「合并行…」与「拆分行…」的参数浮窗。
+//! 「合并行…」「拆分行…」与「加前缀 / 后缀…」的参数浮窗。
 //!
 //! 浮在编辑区左下角：分隔符输入框、常用分隔符、选项，下面是结果预览。回车执行，Esc 或点外面关闭。
 //! 执行时把参数存进设置（下次打开还在），再交给算子 `join_lines_custom` / `split_lines_custom`，
@@ -16,7 +16,10 @@ use gpui_kit::{
     IntoElement as _, MouseButton, ParentElement as _, SharedString, Styled as _, Subscription,
     Window, div, px,
 };
-use notelet_core::textops::{JoinOptions, JoinQuote, JoinWrap, OpScope, SplitOptions, join, split};
+use notelet_core::textops::{
+    AffixOptions, FilterOptions, JoinOptions, JoinQuote, JoinWrap, OpScope, SplitOptions, affix,
+    filter, join, split,
+};
 
 use super::{Workbench, style};
 
@@ -24,23 +27,42 @@ use super::{Workbench, style};
 const SAMPLE_LINES: usize = 20;
 /// 预览最多取输入的前这么多字节。
 const SAMPLE_BYTES: usize = 4096;
+/// 过滤时命中行数按整个输入数，输入超过这么多字节就按预览样本数。
+const COUNT_BYTES: usize = 1 << 20;
 /// 预览最多显示这么多字符。
 const PREVIEW_CHARS: usize = 160;
 /// 预览最多显示这么多行。
 const PREVIEW_ROWS: usize = 4;
 
+/// 浮窗对应的算子。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LineToolKind {
+    Join,
+    Split,
+    /// 加前缀 / 后缀：有两个输入框，第一个是前缀。
+    Affix,
+    /// 保留或删除含某文本的行：输入框是要找的文本。
+    Filter,
+}
+
 /// 浮窗的状态。
 pub(super) struct LineTool {
-    /// 为真是拆分，否则是合并。
-    split: bool,
+    kind: LineToolKind,
+    /// 分隔符；加前缀 / 后缀时是前缀。
     input: Entity<InputState>,
+    /// 后缀输入框，只有加前缀 / 后缀有。
+    suffix_input: Option<Entity<InputState>>,
     pub(super) join: JoinOptions,
     pub(super) splitting: SplitOptions,
+    pub(super) affixing: AffixOptions,
+    pub(super) filtering: FilterOptions,
     /// 输入文本的开头一段，预览用。
     sample: String,
+    /// 数命中行数用的文本，只有过滤用。
+    counted: String,
     /// 刚复制过结果；参数一改就恢复。
     copied: bool,
-    _subscription: Subscription,
+    _subscriptions: Vec<Subscription>,
 }
 
 /// 合并的常用分隔符：显示名（`None` 取词条）与实际值。
@@ -100,7 +122,7 @@ impl Workbench {
     /// 打开参数浮窗；输入范围与算子一致（选区，没有选区时整篇）。
     pub(super) fn open_line_tool(
         &mut self,
-        split: bool,
+        kind: LineToolKind,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -116,23 +138,32 @@ impl Workbench {
             .first()
             .cloned()
             .unwrap_or_default();
-        let sample = Self::input_range(editor.read(cx), OpScope::Document, selection, cx)
-            .map(|range| sample_of(&editor.read(cx).text_in(range, cx)))
+        let input = Self::input_range(editor.read(cx), OpScope::Document, selection, cx)
+            .map(|range| editor.read(cx).text_in(range, cx))
             .unwrap_or_default();
+        let sample = sample_of(&input);
+        // 命中行数按整个输入数；太大时每敲一个字都重算太慢，退回按预览样本数。
+        let counted = if kind == LineToolKind::Filter && input.len() <= COUNT_BYTES {
+            input
+        } else {
+            sample.clone()
+        };
 
-        let placeholder = self.t(if split {
-            "line_tool.split_placeholder"
-        } else {
-            "line_tool.join_placeholder"
+        let placeholder = self.t(match kind {
+            LineToolKind::Join => "line_tool.join_placeholder",
+            LineToolKind::Split => "line_tool.split_placeholder",
+            LineToolKind::Affix => "line_tool.prefix_placeholder",
+            LineToolKind::Filter => "line_tool.filter_placeholder",
         });
-        let separator = if split {
-            self.settings.split.separator.clone()
-        } else {
-            self.settings.join.separator.clone()
+        let first = match kind {
+            LineToolKind::Join => self.settings.join.separator.clone(),
+            LineToolKind::Split => self.settings.split.separator.clone(),
+            LineToolKind::Affix => self.settings.affix.prefix.clone(),
+            LineToolKind::Filter => self.settings.filter.pattern.clone(),
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        input.update(cx, |input, cx| input.set_value(separator, window, cx));
-        let subscription = cx.subscribe_in(
+        input.update(cx, |input, cx| input.set_value(first, window, cx));
+        let mut subscriptions = vec![cx.subscribe_in(
             &input,
             window,
             |this, input, event: &InputEvent, window, cx| match event {
@@ -143,24 +174,47 @@ impl Workbench {
                 InputEvent::PressEnter { .. } => this.apply_line_tool(window, cx),
                 _ => {}
             },
-        );
+        )];
+
+        let suffix_input = (kind == LineToolKind::Affix).then(|| {
+            let placeholder = self.t("line_tool.suffix_placeholder");
+            let suffix = self.settings.affix.suffix.clone();
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+            input.update(cx, |input, cx| input.set_value(suffix, window, cx));
+            subscriptions.push(cx.subscribe_in(
+                &input,
+                window,
+                |this, input, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => {
+                        let value = input.read(cx).value().to_string();
+                        this.change_line_tool(|tool| tool.affixing.suffix = value, cx);
+                    }
+                    InputEvent::PressEnter { .. } => this.apply_line_tool(window, cx),
+                    _ => {}
+                },
+            ));
+            input
+        });
 
         input.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
         self.line_tool = Some(LineTool {
-            split,
+            kind,
             input,
+            suffix_input,
             join: self.settings.join.clone(),
             splitting: self.settings.split.clone(),
+            affixing: self.settings.affix.clone(),
+            filtering: self.settings.filter.clone(),
             sample,
+            counted,
             copied: false,
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         });
         cx.notify();
     }
-
     pub(super) fn close_line_tool(&mut self, cx: &mut Context<Self>) {
         if self.line_tool.take().is_some() {
             cx.notify();
@@ -180,10 +234,11 @@ impl Workbench {
             return;
         };
         tool.copied = false;
-        if tool.split {
-            tool.splitting.separator = value;
-        } else {
-            tool.join.separator = value;
+        match tool.kind {
+            LineToolKind::Join => tool.join.separator = value,
+            LineToolKind::Split => tool.splitting.separator = value,
+            LineToolKind::Affix => tool.affixing.prefix = value,
+            LineToolKind::Filter => tool.filtering.pattern = value,
         }
         cx.notify();
     }
@@ -237,11 +292,14 @@ impl Workbench {
             return;
         };
         let text = editor.read(cx).text_in(range, cx);
-        let result = if tool.split {
-            split(&text, &tool.splitting)
-                .map_err(|error| notelet_core::i18n::t_args(self.locale, error.key, &error.args))
-        } else {
-            Ok(join(&text, &tool.join))
+        let result = match tool.kind {
+            LineToolKind::Split => split(&text, &tool.splitting)
+                .map_err(|error| notelet_core::i18n::t_args(self.locale, error.key, &error.args)),
+            LineToolKind::Join => Ok(join(&text, &tool.join)),
+            LineToolKind::Affix => Ok(affix(&text, &tool.affixing)),
+            LineToolKind::Filter => filter(&text, &tool.filtering)
+                .map(|result| result.text)
+                .map_err(|error| notelet_core::i18n::t_args(self.locale, error.key, &error.args)),
         };
 
         match result {
@@ -260,13 +318,16 @@ impl Workbench {
         let Some(tool) = self.line_tool.take() else {
             return;
         };
-        let (join, splitting, id) = (
+        let (join, splitting, affixing, filtering, id) = (
             tool.join.clone(),
             tool.splitting.clone(),
-            if tool.split {
-                "split_lines_custom"
-            } else {
-                "join_lines_custom"
+            tool.affixing.clone(),
+            tool.filtering.clone(),
+            match tool.kind {
+                LineToolKind::Join => "join_lines_custom",
+                LineToolKind::Split => "split_lines_custom",
+                LineToolKind::Affix => "affix_lines_custom",
+                LineToolKind::Filter => "filter_lines_custom",
             },
         );
         drop(tool);
@@ -274,6 +335,8 @@ impl Workbench {
         self.update_settings(cx, |settings| {
             settings.join = join;
             settings.split = splitting;
+            settings.affix = affixing;
+            settings.filter = filtering;
         });
         self.focus_content(window, cx);
         self.run_op_by_id(id, window, cx);
@@ -281,11 +344,15 @@ impl Workbench {
 
     /// 按当前参数算出预览；正则写错时返回错误说明。
     fn line_tool_preview(&self, tool: &LineTool) -> Result<String, String> {
-        if tool.split {
-            return split(&tool.sample, &tool.splitting)
-                .map_err(|error| notelet_core::i18n::t_args(self.locale, error.key, &error.args));
+        match tool.kind {
+            LineToolKind::Split => split(&tool.sample, &tool.splitting)
+                .map_err(|error| notelet_core::i18n::t_args(self.locale, error.key, &error.args)),
+            LineToolKind::Join => Ok(join(&tool.sample, &tool.join)),
+            LineToolKind::Affix => Ok(affix(&tool.sample, &tool.affixing)),
+            LineToolKind::Filter => filter(&tool.sample, &tool.filtering)
+                .map(|result| result.text)
+                .map_err(|error| notelet_core::i18n::t_args(self.locale, error.key, &error.args)),
         }
-        Ok(join(&tool.sample, &tool.join))
     }
 
     pub(super) fn render_line_tool(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -300,47 +367,50 @@ impl Workbench {
         );
         let t = |key: &str| SharedString::from(self.t(key));
 
-        let (title, presets, separator) = if tool.split {
-            (
+        let (title, presets, separator) = match tool.kind {
+            LineToolKind::Split => (
                 t("line_tool.split_title"),
                 SPLIT_PRESETS.as_slice(),
                 tool.splitting.separator.as_str(),
-            )
-        } else {
-            (
+            ),
+            LineToolKind::Join => (
                 t("line_tool.join_title"),
                 JOIN_PRESETS.as_slice(),
                 tool.join.separator.as_str(),
-            )
+            ),
+            LineToolKind::Affix => (t("line_tool.affix_title"), [].as_slice(), ""),
+            LineToolKind::Filter => (t("line_tool.filter_title"), [].as_slice(), ""),
         };
 
-        let preset_row = h_flex()
-            .gap_1()
-            .flex_wrap()
-            .items_center()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("line_tool.presets")),
-            )
-            .children(presets.iter().enumerate().map(|(index, (name, value))| {
-                let label = match (name, *value) {
-                    (Some(name), _) => SharedString::from(*name),
-                    (None, " ") => t("line_tool.space"),
-                    (None, "") => t("line_tool.whitespace"),
-                    (None, _) => t("line_tool.tab"),
-                };
-                let value = *value;
-                Button::new(("line-tool-preset", index))
-                    .ghost()
-                    .xsmall()
-                    .selected(separator == value)
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.pick_line_tool_separator(value, window, cx)
-                    }))
-            }));
+        let preset_row = (!presets.is_empty()).then(|| {
+            h_flex()
+                .gap_1()
+                .flex_wrap()
+                .items_center()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(t("line_tool.presets")),
+                )
+                .children(presets.iter().enumerate().map(|(index, (name, value))| {
+                    let label = match (name, *value) {
+                        (Some(name), _) => SharedString::from(*name),
+                        (None, " ") => t("line_tool.space"),
+                        (None, "") => t("line_tool.whitespace"),
+                        (None, _) => t("line_tool.tab"),
+                    };
+                    let value = *value;
+                    Button::new(("line-tool-preset", index))
+                        .ghost()
+                        .xsmall()
+                        .selected(separator == value)
+                        .label(label)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_line_tool_separator(value, window, cx)
+                        }))
+                }))
+        });
 
         let flag = |id: &'static str, label: &str, on: bool| {
             Button::new(id)
@@ -351,7 +421,76 @@ impl Workbench {
         };
 
         let mut rows: Vec<AnyElement> = Vec::new();
-        if tool.split {
+        if tool.kind == LineToolKind::Filter {
+            let options = &tool.filtering;
+            rows.push(
+                h_flex()
+                    .gap_1()
+                    .flex_wrap()
+                    .child(
+                        flag(
+                            "line-tool-keep",
+                            &self.t("line_tool.filter_keep"),
+                            options.keep,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.change_line_tool(|tool| tool.filtering.keep = true, cx)
+                        })),
+                    )
+                    .child(
+                        flag(
+                            "line-tool-delete",
+                            &self.t("line_tool.filter_delete"),
+                            !options.keep,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.change_line_tool(|tool| tool.filtering.keep = false, cx)
+                        })),
+                    )
+                    .child(
+                        flag("line-tool-regex", &self.t("line_tool.regex"), options.regex)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.change_line_tool(
+                                    |tool| tool.filtering.regex = !tool.filtering.regex,
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(
+                        flag(
+                            "line-tool-nocase",
+                            &self.t("line_tool.ignore_case"),
+                            options.ignore_case,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.change_line_tool(
+                                |tool| tool.filtering.ignore_case = !tool.filtering.ignore_case,
+                                cx,
+                            )
+                        })),
+                    )
+                    .into_any_element(),
+            );
+        } else if tool.kind == LineToolKind::Affix {
+            rows.push(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        flag(
+                            "line-tool-skip",
+                            &self.t("line_tool.skip_lines"),
+                            tool.affixing.skip_empty,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.change_line_tool(
+                                |tool| tool.affixing.skip_empty = !tool.affixing.skip_empty,
+                                cx,
+                            )
+                        })),
+                    )
+                    .into_any_element(),
+            );
+        } else if tool.kind == LineToolKind::Split {
             let options = &tool.splitting;
             rows.push(
                 h_flex()
@@ -487,6 +626,22 @@ impl Workbench {
             );
         }
 
+        let hits = (tool.kind == LineToolKind::Filter)
+            .then(|| filter(&tool.counted, &tool.filtering).ok())
+            .flatten()
+            .filter(|_| !tool.filtering.pattern.is_empty())
+            .map(|result| {
+                div().text_xs().text_color(muted).child(SharedString::from(
+                    notelet_core::i18n::t_args(
+                        self.locale,
+                        "line_tool.filter_hits",
+                        &[
+                            ("matched", result.matched.to_string()),
+                            ("total", result.total.to_string()),
+                        ],
+                    ),
+                ))
+            });
         let preview = match self.line_tool_preview(tool) {
             Ok(text) => div()
                 .text_xs()
@@ -532,7 +687,12 @@ impl Workbench {
                     ),
             )
             .child(Input::new(&tool.input).small())
-            .child(preset_row)
+            .children(
+                tool.suffix_input
+                    .as_ref()
+                    .map(|input| Input::new(input).small()),
+            )
+            .children(preset_row)
             .children(rows)
             .child(
                 v_flex()
@@ -543,7 +703,8 @@ impl Workbench {
                             .text_color(muted)
                             .child(t("line_tool.preview")),
                     )
-                    .child(preview),
+                    .child(preview)
+                    .children(hits),
             )
             .child(
                 h_flex()

@@ -16,6 +16,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
@@ -50,6 +51,15 @@ pub(super) enum HistoryFilter {
     Favorites,
     Files,
     Drafts,
+}
+
+/// 「清空」按钮的词条键：按当前筛选的类型。
+fn clear_label_key(filter: HistoryFilter) -> &'static str {
+    match filter {
+        HistoryFilter::Files => "history.clear_files",
+        HistoryFilter::Drafts => "history.clear_drafts",
+        _ => "history.clear",
+    }
 }
 
 /// 历史里的一项指向什么。
@@ -344,28 +354,122 @@ impl Workbench {
         }
     }
 
-    /// 清空历史：文件列表清掉，关闭了的草稿连同草稿文件删掉。
-    pub(super) fn clear_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// 清空当前类型的历史：「全部」清文件列表与草稿，「文件」只清文件列表（连同文件留下的未保存修改），
+    /// 「草稿」只清关闭了的草稿。`older_than_days` 有值时只清超过这么多天没用过的项。草稿文件一并删掉。
+    pub(super) fn clear_history(
+        &mut self,
+        older_than_days: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let filter = self.history_filter();
+        let (title, message) = match (older_than_days, filter) {
+            (Some(days), _) => (
+                self.t("history.clear_title"),
+                notelet_core::i18n::t_args(
+                    self.locale,
+                    "history.clear_older_message",
+                    &[("days", days.to_string())],
+                ),
+            ),
+            (None, HistoryFilter::Files) => (
+                self.t("history.clear_title"),
+                self.t("history.clear_files_message"),
+            ),
+            (None, HistoryFilter::Drafts) => (
+                self.t("history.clear_title"),
+                self.t("history.clear_drafts_message"),
+            ),
+            (None, _) => (
+                self.t("history.clear_title"),
+                self.t("history.clear_message"),
+            ),
+        };
+        let confirm = match older_than_days {
+            Some(days) => notelet_core::i18n::t_args(
+                self.locale,
+                "history.clear_older",
+                &[("days", days.to_string())],
+            ),
+            None => self.t(clear_label_key(filter)),
+        };
         self.confirm(
-            self.t("history.clear_title"),
-            self.t("history.clear_message"),
-            self.t("history.clear"),
-            |this, _, cx| {
-                let ids: Vec<TabId> = this
-                    .session
-                    .recently_closed
-                    .drain(..)
-                    .map(|closed| closed.tab.id)
-                    .collect();
-                this.session.recent_files.clear();
-                this.delete_closed_drafts(&ids, cx);
-                this.history_changed(cx);
-            },
+            title,
+            message,
+            confirm,
+            move |this, _, cx| this.clear_history_now(older_than_days, cx),
             window,
             cx,
         );
     }
 
+    pub(super) fn clear_history_now(
+        &mut self,
+        older_than_days: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        let filter = self.history_filter();
+        let files = matches!(filter, HistoryFilter::All | HistoryFilter::Files);
+        let drafts = matches!(filter, HistoryFilter::All | HistoryFilter::Drafts);
+        let cutoff = older_than_days.map(|days| Utc::now() - chrono::Duration::days(days));
+        let is_old = |time: DateTime<Utc>| cutoff.is_none_or(|cutoff| time < cutoff);
+
+        let mut ids = Vec::new();
+        self.session.recently_closed.retain(|closed| {
+            let is_draft = matches!(closed.tab.kind, TabKind::Draft);
+            let in_scope = if is_draft { drafts } else { files };
+            let remove = in_scope && is_old(closed.closed_at);
+            if remove {
+                ids.push(closed.tab.id);
+            }
+            !remove
+        });
+        if files {
+            self.session
+                .recent_files
+                .retain(|recent| !is_old(recent.used_at));
+        }
+        self.delete_closed_drafts(&ids, cx);
+        self.clear_history_selection(cx);
+        self.history_changed(cx);
+    }
+
+    fn history_filter(&self) -> HistoryFilter {
+        self.history
+            .as_ref()
+            .map_or(HistoryFilter::All, |history| history.filter)
+    }
+
+    /// 选中列表里（已按筛选与搜索过滤）的全部项。
+    pub(super) fn select_all_history(&mut self, cx: &mut Context<Self>) {
+        let keys: Vec<HistoryKey> = self
+            .history_entries(cx)
+            .into_iter()
+            .map(|entry| entry.key)
+            .collect();
+        if let Some(history) = self.history.as_mut() {
+            history.selected = keys;
+            history.anchor = None;
+            cx.notify();
+        }
+    }
+
+    /// 反选：列表里选中的变成没选，没选的变成选中。
+    pub(super) fn invert_history_selection(&mut self, cx: &mut Context<Self>) {
+        let keys: Vec<HistoryKey> = self
+            .history_entries(cx)
+            .into_iter()
+            .map(|entry| entry.key)
+            .collect();
+        if let Some(history) = self.history.as_mut() {
+            history.selected = keys
+                .into_iter()
+                .filter(|key| !history.selected.contains(key))
+                .collect();
+            history.anchor = None;
+            cx.notify();
+        }
+    }
     fn history_changed(&mut self, cx: &mut Context<Self>) {
         self.refresh_menus(cx);
         self.schedule_save(cx);
@@ -636,6 +740,24 @@ impl Workbench {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_history_filter(value, cx)))
         };
         let selected_count = self.selected_history(cx).len();
+        let select_buttons = [
+            ("history-select-all", "history.select_all", true),
+            ("history-invert", "history.invert_selection", false),
+        ]
+        .map(|(id, label, all)| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .label(t(label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if all {
+                        this.select_all_history(cx)
+                    } else {
+                        this.invert_history_selection(cx)
+                    }
+                }))
+        });
+        // 标题与搜索框固定在最左，右边按状态增减按钮，不会把它们挤得左右移动。
         let header = h_flex()
             .px_6()
             .py_3()
@@ -644,7 +766,7 @@ impl Workbench {
             .border_b_1()
             .border_color(border)
             .child(div().text_lg().child(t("history.title")))
-            .child(div().flex_1());
+            .child(div().w(px(220.)).child(Input::new(&history.search).small()));
         let header = if selected_count > 0 {
             let count = notelet_core::i18n::t_args(
                 self.locale,
@@ -652,12 +774,14 @@ impl Workbench {
                 &[("count", selected_count.to_string())],
             );
             header
+                .child(div().flex_1())
                 .child(
                     div()
                         .text_sm()
                         .text_color(muted)
                         .child(SharedString::from(count)),
                 )
+                .children(select_buttons)
                 .child(
                     Button::new("history-open-selected")
                         .small()
@@ -683,6 +807,18 @@ impl Workbench {
                         .on_click(cx.listener(|this, _, _, cx| this.clear_history_selection(cx))),
                 )
         } else {
+            let entity = cx.entity();
+            let older: Vec<(i64, SharedString)> = [1, 7, 14, 30]
+                .into_iter()
+                .map(|days| {
+                    let label = notelet_core::i18n::t_args(
+                        self.locale,
+                        "history.clear_older",
+                        &[("days", days.to_string())],
+                    );
+                    (days, SharedString::from(label))
+                })
+                .collect();
             header
                 .child(filter_button(
                     "history-all",
@@ -704,19 +840,42 @@ impl Workbench {
                     HistoryFilter::Drafts,
                     "history.filter_drafts",
                 ))
-                .child(div().w(px(220.)).child(Input::new(&history.search).small()))
-                // 收藏不归「清空历史」管，「收藏」筛选下不显示这个按钮。
+                .child(div().flex_1())
+                .children(select_buttons)
+                // 收藏不归「清空历史」管，「收藏」筛选下不显示清空。
                 .when(filter != HistoryFilter::Favorites, |header| {
-                    header.child(
-                        Button::new("history-clear")
-                            .ghost()
-                            .small()
-                            .icon(Icon::new(Lucide::Trash))
-                            .label(t("history.clear"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.clear_history(window, cx)),
-                            ),
-                    )
+                    header
+                        .child(
+                            Button::new("history-clear")
+                                .ghost()
+                                .small()
+                                .icon(Icon::new(Lucide::Trash))
+                                .label(t(clear_label_key(filter)))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.clear_history(None, window, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("history-clear-more")
+                                .ghost()
+                                .small()
+                                .icon(IconName::ChevronDown)
+                                .tooltip(t("history.clear_more"))
+                                .dropdown_menu(move |mut menu, _, _| {
+                                    for (days, label) in &older {
+                                        let (entity, days) = (entity.clone(), *days);
+                                        menu =
+                                            menu.item(PopupMenuItem::new(label.clone()).on_click(
+                                                move |_, window, cx| {
+                                                    entity.update(cx, |this, cx| {
+                                                        this.clear_history(Some(days), window, cx)
+                                                    });
+                                                },
+                                            ));
+                                    }
+                                    menu
+                                }),
+                        )
                 })
         };
         let entries = self.history_entries(cx);

@@ -22,7 +22,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use notelet_core::settings::{
-    AccentColor, CloseAction, CodeTheme, ColorTheme, Settings, TabDoubleClick,
+    AccentColor, CloseAction, CloseLastTab, CodeTheme, ColorTheme, Settings, TabDoubleClick,
     Theme as ThemeSetting, WindowMaterial,
 };
 use notelet_core::textops::{
@@ -506,6 +506,34 @@ impl Workbench {
             )
             .default_value(SharedString::from("rename")),
         );
+        let last_tab_value: SharedString = match s.close_last_tab {
+            CloseLastTab::KeepBlank => "keep",
+            CloseLastTab::CloseWindow => "close",
+        }
+        .into();
+        let close_last_tab = SettingItem::new(
+            t("settings.close_last_tab"),
+            SettingField::dropdown(
+                vec![
+                    ("keep".into(), t("settings.close_last_tab_keep")),
+                    ("close".into(), t("settings.close_last_tab_close")),
+                ],
+                move |_| last_tab_value.clone(),
+                setter(
+                    entity.clone(),
+                    handle,
+                    |this, value: SharedString, window, cx| {
+                        let action = match value.as_ref() {
+                            "close" => CloseLastTab::CloseWindow,
+                            _ => CloseLastTab::KeepBlank,
+                        };
+                        this.change_settings(window, cx, |s| s.close_last_tab = action);
+                    },
+                ),
+            )
+            .default_value(SharedString::from("keep")),
+        )
+        .description(t("settings.close_last_tab_hint"));
         let close_value: SharedString = match s.close_action {
             CloseAction::Ask => "ask",
             CloseAction::Tray => "tray",
@@ -610,7 +638,8 @@ impl Workbench {
                 SettingGroup::new()
                     .item(locale)
                     .item(close_action)
-                    .item(tab_double_click),
+                    .item(tab_double_click)
+                    .item(close_last_tab),
             );
         // macOS 的「打开方式」由 .app 的 Info.plist 声明（见 scripts/bundle-macos.sh），设置页里没有这两项。
         let general = if cfg!(target_os = "windows") {

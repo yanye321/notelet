@@ -370,6 +370,89 @@ fn reports_open_a_panel_that_copies_and_closes_on_escape(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn the_affix_tool_numbers_lines_and_remembers_its_parameters(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "a\n\nb", cx);
+
+    run_op(&view, "affix_lines_custom", cx);
+    assert!(view.read_with(cx, |view, _| view.line_tool.is_some()));
+    view.update(cx, |view, cx| {
+        view.change_line_tool(
+            |tool| {
+                tool.affixing.prefix = "{n}. ".into();
+                tool.affixing.suffix = ";".into();
+                tool.affixing.skip_empty = true;
+            },
+            cx,
+        )
+    });
+    cx.update(|window, cx| view.update(cx, |view, cx| view.apply_line_tool(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(active_text(&view, cx), "1. a;\n\n2. b;");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.settings.affix.prefix.clone()),
+        "{n}. "
+    );
+}
+
+#[gpui_kit::test]
+fn the_filter_tool_keeps_or_deletes_matching_lines(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "INFO a\nERROR b\ndebug c\nerror d", cx);
+
+    run_op(&view, "filter_lines_custom", cx);
+    assert!(view.read_with(cx, |view, _| view.line_tool.is_some()));
+    view.update(cx, |view, cx| {
+        view.change_line_tool(|tool| tool.filtering.pattern = "error".into(), cx)
+    });
+    cx.update(|window, cx| view.update(cx, |view, cx| view.apply_line_tool(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(active_text(&view, cx), "ERROR b\nerror d");
+
+    // 反过来删除命中的行；参数记在设置里。
+    run_op(&view, "filter_lines_custom", cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.settings.filter.pattern.clone()),
+        "error"
+    );
+    view.update(cx, |view, cx| {
+        view.change_line_tool(|tool| tool.filtering.keep = false, cx)
+    });
+    cx.update(|window, cx| view.update(cx, |view, cx| view.apply_line_tool(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(active_text(&view, cx), "");
+}
+
+#[gpui_kit::test]
+fn closing_the_last_tab_keeps_a_blank_tab_or_closes_the_window(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    use notelet_core::settings::{CloseAction, CloseLastTab};
+
+    let (_fixture, view, cx) = open(cx);
+    let only = view.read_with(cx, |view, _| view.session.tabs[0].id);
+
+    // 默认：留一个空标签，窗口还在，也没有询问框。
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close(only, window, cx)));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |view, _| view.session.tabs.len()), 1);
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+
+    // 关闭窗口 + 每次询问：关掉最后一个标签弹出询问框。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.change_settings(window, cx, |s| {
+                s.close_last_tab = CloseLastTab::CloseWindow;
+                s.close_action = CloseAction::Ask;
+            })
+        })
+    });
+    let last = view.read_with(cx, |view, _| view.session.tabs[0].id);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close(last, window, cx)));
+    cx.run_until_parked();
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
 fn line_tools_ask_for_parameters_then_run_and_remember_them(cx: &mut TestAppContext) {
     let (_fixture, view, cx) = open(cx);
     type_text(&view, "a\n b\n\nc", cx);
@@ -648,11 +731,90 @@ fn history_lists_files_and_closed_drafts_and_reopens_them(cx: &mut TestAppContex
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
             view.delete_history(HistoryKey::File(file.clone()), window, cx);
-            view.clear_history(window, cx);
+            view.clear_history(None, window, cx);
         })
     });
     assert!(view.read_with(cx, |view, _| view.session.recent_files.is_empty()));
     assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+#[gpui_kit::test]
+fn history_selects_all_inverts_and_clears_by_type_and_age(cx: &mut TestAppContext) {
+    use super::history::HistoryFilter;
+    use notelet_core::session::RecentFile;
+
+    let (fixture, view, cx) = open(cx);
+    let (old, fresh) = (
+        fixture._dir.path().join("old.txt"),
+        fixture._dir.path().join("fresh.txt"),
+    );
+    type_text(&view, "draft body", cx);
+    open_tabs(&view, 1, cx);
+    let draft = view.read_with(cx, |view, _| view.session.tabs[0].id);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.close(draft, window, cx)));
+    cx.run_until_parked();
+    view.update(cx, |view, _| {
+        let now = chrono::Utc::now();
+        view.session.recent_files = vec![
+            RecentFile {
+                path: fresh.clone(),
+                used_at: now,
+            },
+            RecentFile {
+                path: old.clone(),
+                used_at: now - chrono::Duration::days(10),
+            },
+        ];
+    });
+    cx.dispatch_action(super::OpenHistory);
+
+    let count = |cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |view, cx| view.history_entries(cx).len())
+    };
+    let selected = |cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.history
+                .as_ref()
+                .map_or(0, |history| history.selected.len())
+        })
+    };
+    assert_eq!(count(cx), 3);
+
+    view.update(cx, |view, cx| view.select_all_history(cx));
+    assert_eq!(selected(cx), 3);
+    view.update(cx, |view, cx| view.invert_history_selection(cx));
+    assert_eq!(selected(cx), 0);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.click_history_row(0, true, false, window, cx)
+        })
+    });
+    view.update(cx, |view, cx| view.invert_history_selection(cx));
+    assert_eq!(selected(cx), 2);
+
+    // 按时间清空「文件」：只去掉超过 7 天的那个文件，草稿不动。
+    view.update(cx, |view, cx| {
+        view.set_history_filter(HistoryFilter::Files, cx)
+    });
+    view.update(cx, |view, cx| view.clear_history_now(Some(7), cx));
+    let paths = view.read_with(cx, |view, _| {
+        view.session
+            .recent_files
+            .iter()
+            .map(|recent| recent.path.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(paths, vec![fresh.clone()]);
+    assert!(view.read_with(cx, |view, _| view.session.recently_closed.len() == 1));
+
+    // 清空「文件」不碰草稿；清空「草稿」不碰文件。
+    view.update(cx, |view, cx| view.clear_history_now(None, cx));
+    assert!(view.read_with(cx, |view, _| view.session.recent_files.is_empty()));
+    assert!(view.read_with(cx, |view, _| view.session.recently_closed.len() == 1));
+    view.update(cx, |view, cx| {
+        view.set_history_filter(HistoryFilter::Drafts, cx)
+    });
+    view.update(cx, |view, cx| view.clear_history_now(None, cx));
+    assert!(view.read_with(cx, |view, _| view.session.recently_closed.is_empty()));
 }
 #[gpui_kit::test]
 fn compare_shows_a_diff_only_when_tabs_differ(cx: &mut TestAppContext) {
@@ -2617,6 +2779,33 @@ fn a_file_keeps_one_copy_of_its_unsaved_changes(cx: &mut TestAppContext) {
     let (_, again) = open_file_tab(&fixture, &view, "a.json", "{}\n", cx);
     assert_eq!(again, second, "开着的文件不再开第二次");
     assert_eq!(view.read_with(cx, |view, _| view.session.tabs.len()), tabs);
+}
+
+#[gpui_kit::test]
+fn discarding_from_the_prompt_leaves_the_diff_for_the_file_tab(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let (path, first) = open_file_tab(&fixture, &view, "c.json", "{}\n", cx);
+    type_text(&view, "{\"v\": 1}\n", cx);
+    close_tab(&view, first, cx);
+    let (_, second) = open_file_tab(&fixture, &view, "c.json", "{}\n", cx);
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.compare_closed_edits(&path, window, cx))
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.compare.is_some()));
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.discard_prompted_edits(&path, window, cx)
+        })
+    });
+    assert!(view.read_with(cx, |view, _| view.compare.is_none()));
+    assert_eq!(
+        view.read_with(cx, |view, _| view.session.active),
+        Some(second)
+    );
+    assert!(closed_for(&view, &path, cx).is_empty());
 }
 
 #[gpui_kit::test]

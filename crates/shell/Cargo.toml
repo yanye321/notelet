@@ -21,6 +21,8 @@ regex.workspace = true
 tree-sitter.workspace = true
 tree-sitter-ini.workspace = true
 tree-sitter-xml.workspace = true
+tree-sitter-powershell.workspace = true
+tree-sitter-batch.workspace = true
 notelet-core.workspace = true
 
 [dev-dependencies]

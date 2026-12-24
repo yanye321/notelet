@@ -80,8 +80,6 @@ scripts/bundle-macos.sh                                               # macOS：
 ## 当前阶段：v0.9
 
 v0.1 到 v0.9（含 v0.3.1）已发布（Windows 便携 zip；macOS dmg 由 CI 打包，暂为 ad-hoc 签名，macOS 真机适配推迟）。v0.6 做了收藏、JWT 解码、CSV 与 JSON 互转；v0.7 做了大文件内存（vendor `gpui-base`，不换行时不建逐行记录，已提上游 PR #5012）；v0.8 做了工具结果浮窗、括号自动配对统一规则、智能 Home，v0.9 做了代码配色、自定义工具栏、文件未保存修改每个文件一份，条目见 `docs/roadmap.md` 第 2.5–2.8 节。发布包预算 20 MB，加大依赖前先估体积。发布流程：改根 `Cargo.toml` 的版本号、把 `CHANGELOG.md` 的 `[Unreleased]` 改成版本段，打 `v*` tag 推送，`release.yml` 建草稿 Release（Windows）与 `vX.Y.Z-macos` 草稿预发布（macOS，ad-hoc 签名期间分开发），确认后手动发布。
-
-不做多窗口：单实例保证只有一个进程写草稿。
 ## Rust 约定
 
 - 依赖版本只写主版本号，如 `"2"`；确需收窄时最多写到 minor。例外：`gpui-kit` 必须在根 `Cargo.toml` 用 `=` 精确钉版，且 `default-features = false`；不单独依赖 gpui、gpui-base、gpui-component、gpui-fast，它们由提交进仓库的 `Cargo.lock` 锁定。升级只在专门的提交中做（一起更新版本与 `Cargo.lock`），升级后重跑性能基线，并顺带用 `gpui-fast` 测一遍；切回 `gpui-fast` 的条件见 `docs/archive/tech-selection.md` 第 3 节。

@@ -20,7 +20,10 @@ mod time;
 use std::ops::Range;
 
 pub use env::{OpEnv, SystemEnv};
-pub use lines::{JoinOptions, JoinQuote, JoinWrap, SplitOptions, join, split};
+pub use lines::{
+    AffixOptions, FilterOptions, Filtered, JoinOptions, JoinQuote, JoinWrap, SplitOptions, affix,
+    filter, join, split,
+};
 pub use time::{TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time};
 
 /// 算子期望的输入范围。没有选区时，由调用方按此决定取当前行还是整篇。
@@ -45,6 +48,10 @@ pub struct OpParams {
     pub join: JoinOptions,
     /// 「拆分行…」的参数。
     pub split: SplitOptions,
+    /// 「加前缀 / 后缀…」的参数。
+    pub affix: AffixOptions,
+    /// 「保留 / 删除含某文本的行…」的参数。
+    pub filter: FilterOptions,
 }
 
 impl Default for OpParams {
@@ -53,6 +60,8 @@ impl Default for OpParams {
             time_format: TIME_FORMAT_ISO.to_string(),
             join: JoinOptions::default(),
             split: SplitOptions::default(),
+            affix: AffixOptions::default(),
+            filter: FilterOptions::default(),
         }
     }
 }
@@ -266,7 +275,13 @@ pub fn registry() -> Vec<Box<dyn TextOp>> {
         Box::new(time::InsertTimestamp),
         Box::new(time::InsertTimestampMillis),
         Box::new(lines::DedupeLines),
+        Box::new(lines::DedupeLinesNoCase),
+        Box::new(lines::DedupeAdjacentLines),
         Box::new(lines::SortLines),
+        Box::new(lines::SortLinesDesc),
+        Box::new(lines::SortLinesNoCase),
+        Box::new(lines::SortLinesNatural),
+        Box::new(lines::SortLinesNumeric),
         Box::new(lines::ReverseLines),
         Box::new(lines::RemoveEmptyLines),
         Box::new(lines::TrimLines),
@@ -275,6 +290,8 @@ pub fn registry() -> Vec<Box<dyn TextOp>> {
         Box::new(lines::JoinLinesCustom),
         Box::new(lines::SplitLines),
         Box::new(lines::SplitLinesCustom),
+        Box::new(lines::AffixLinesCustom),
+        Box::new(lines::FilterLinesCustom),
         Box::new(case::UpperCase),
         Box::new(case::LowerCase),
         Box::new(case::SnakeCase),

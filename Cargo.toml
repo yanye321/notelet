@@ -84,6 +84,9 @@ tree-sitter = "0.27"
 tree-sitter-ini = "1"
 # XML 同上，gpui-kit 没有内置；只用其中的 XML 语法，高亮规则自己写（见 notelet-shell 的 languages.rs）。
 tree-sitter-xml = "0.7"
+# PowerShell 与批处理（cmd）同上；只用语法，高亮规则自己写。
+tree-sitter-powershell = "0.26"
+tree-sitter-batch = "0.11"
 uuid = { version = "1", features = ["v4", "serde"] }
 # 托盘图标等少量 Win32 调用；与 gpui 的 Windows 后端用同一版本，不额外编译一份。
 windows = { version = "0.62", features = [

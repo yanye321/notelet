@@ -101,7 +101,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.compare = None;
         self.focus_editor(window, cx);
         cx.notify();
