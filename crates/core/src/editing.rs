@@ -403,6 +403,94 @@ pub fn delete_lines(text: &str, carets: &[CaretState]) -> Option<LineEdit> {
     Some(compose(text, &edits, carets))
 }
 
+/// 在光标所在行的下方（`below`）或上方插入一个新行，光标落在新行上，缩进与所在行相同
+/// （VS Code 的 `Ctrl+Enter` 与 `Ctrl+Shift+Enter`）。同一行上的多个光标只插入一行。
+pub fn insert_line(text: &str, carets: &[CaretState], below: bool) -> Option<LineEdit> {
+    let lines = Lines::new(text);
+    let blocks = row_blocks(&lines, carets, false);
+    if blocks.is_empty() {
+        return None;
+    }
+
+    let mut edits = Vec::with_capacity(blocks.len());
+    // 每块新光标的偏移（插入后）。
+    let mut placed = Vec::with_capacity(blocks.len());
+    let mut shift = 0usize;
+    for &(first, last) in &blocks {
+        let source = lines.line(if below { last } else { first });
+        let indent = &source[..source.len() - source.trim_start_matches([' ', '\t']).len()];
+        if below {
+            let end = lines.end(last);
+            edits.push((end..end, format!("\n{indent}")));
+            placed.push(end + shift + 1 + indent.len());
+            shift += 1 + indent.len();
+        } else {
+            let start = lines.start(first);
+            edits.push((start..start, format!("{indent}\n")));
+            placed.push(start + shift + indent.len());
+            shift += indent.len() + 1;
+        }
+    }
+
+    // 主光标所在块的新光标排第一。
+    let primary = block_of(&blocks, &lines, &carets[0]);
+    let mut result: Vec<CaretState> = placed.into_iter().map(CaretState::at).collect();
+    result.swap(0, primary);
+    Some(compose(text, &edits, result))
+}
+
+/// 选中光标所在的整行（含换行符）；已经选着整行时再向下多选一行（VS Code 的 `Ctrl+L`）。
+pub fn select_lines(text: &str, carets: &[CaretState]) -> Option<Vec<CaretState>> {
+    let lines = Lines::new(text);
+    let blocks = row_blocks(&lines, carets, false);
+    if blocks.is_empty() {
+        return None;
+    }
+
+    // 第 `last` 行及之前的整行范围；最后一行没有换行符，停在行尾。
+    let span = |first: usize, last: usize| {
+        let end = if last + 1 < lines.count() {
+            lines.start(last + 1)
+        } else {
+            lines.end(last)
+        };
+        lines.start(first)..end
+    };
+    let selected: Vec<CaretState> = blocks
+        .iter()
+        .map(|&(first, mut last)| {
+            let mut range = span(first, last);
+            let already = carets
+                .iter()
+                .any(|caret| ordered(caret) == (range.start, range.end));
+            if already && last + 1 < lines.count() {
+                last += 1;
+                range = span(first, last);
+            }
+            CaretState {
+                anchor: range.start,
+                offset: range.end,
+            }
+        })
+        .collect();
+    if selected == carets {
+        return None;
+    }
+
+    let primary = block_of(&blocks, &lines, &carets[0]);
+    let mut result = selected;
+    result.swap(0, primary);
+    Some(result)
+}
+
+/// 跳到与光标旁的括号配对的另一个括号：从左括号出发落在右括号之后，从右括号出发落在左括号之前，
+/// 所以再按一次会回到原处。光标旁没有括号或找不到配对时返回 `None`。
+pub fn jump_to_matching_bracket(text: &str, carets: &[CaretState]) -> Option<Vec<CaretState>> {
+    let offset = carets.first()?.offset;
+    let (open, close) = matching_bracket(text, offset)?;
+    let target = if offset <= open + 1 { close + 1 } else { open };
+    Some(vec![CaretState::at(target)])
+}
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -877,5 +965,46 @@ mod tests {
         assert_eq!(smart_home_column("no indent", 0), 0);
         assert_eq!(smart_home_column("   ", 1), 3, "全是空白时取行尾");
         assert_eq!(smart_home_column("", 0), 0);
+    }
+
+    #[test]
+    fn insert_line_below_and_above_keep_the_indent() {
+        let (text, carets) = parse("  a|b\nc");
+        let below = insert_line(&text, &carets, true).expect("below");
+        assert_eq!(render(&text, &below), "  ab\n  |\nc");
+        let above = insert_line(&text, &carets, false).expect("above");
+        assert_eq!(render(&text, &above), "  |\n  ab\nc");
+
+        // 最后一行没有换行符；一行上的两个光标只插一行；多行各插一行。
+        let (text, carets) = parse("a|\nb|");
+        let below = insert_line(&text, &carets, true).expect("below");
+        assert_eq!(render(&text, &below), "a\n|\nb\n|");
+        let (text, carets) = parse("a|b|\nc");
+        let below = insert_line(&text, &carets, true).expect("below");
+        assert_eq!(render(&text, &below), "ab\n|\nc");
+    }
+
+    #[test]
+    fn select_lines_takes_the_whole_line_then_grows_downwards() {
+        let (text, carets) = parse("a|b\ncd\nef");
+        let first = select_lines(&text, &carets).expect("first");
+        assert_eq!(render_carets(&text, &first), "[ab\n]cd\nef");
+        let second = select_lines(&text, &first).expect("second");
+        assert_eq!(render_carets(&text, &second), "[ab\ncd\n]ef");
+        let third = select_lines(&text, &second).expect("third");
+        assert_eq!(render_carets(&text, &third), "[ab\ncd\nef]");
+        assert_eq!(select_lines(&text, &third), None, "已经选到末尾");
+    }
+
+    #[test]
+    fn jump_to_matching_bracket_round_trips() {
+        let (text, carets) = parse("f|(a, (b))");
+        let there = jump_to_matching_bracket(&text, &carets).expect("jump");
+        assert_eq!(render_carets(&text, &there), "f(a, (b))|");
+        let back = jump_to_matching_bracket(&text, &there).expect("back");
+        assert_eq!(render_carets(&text, &back), "f|(a, (b))");
+
+        let (text, carets) = parse("no brackets|");
+        assert_eq!(jump_to_matching_bracket(&text, &carets), None);
     }
 }

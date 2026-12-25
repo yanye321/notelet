@@ -2427,6 +2427,40 @@ fn middle_click_closes_a_tab(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn quick_line_shortcuts_are_bound_by_default(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    install_default_keys(cx);
+    type_text(&view, "  f(a)", cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.focus_editor(window, cx);
+            if let Some(editor) = view.active_editor() {
+                editor.update(cx, |editor, cx| editor.restore_carets(&[(6, 6)], cx));
+            }
+        })
+    });
+
+    cx.simulate_keystrokes(&primary("enter"));
+    cx.simulate_keystrokes("x");
+    assert_eq!(active_text(&view, cx), "  f(a)\n  x");
+
+    cx.simulate_keystrokes(&primary("shift-enter"));
+    cx.simulate_keystrokes("y");
+    assert_eq!(active_text(&view, cx), "  f(a)\n  y\n  x");
+
+    cx.simulate_keystrokes(&primary("l"));
+    cx.simulate_keystrokes("z");
+    assert_eq!(active_text(&view, cx), "  f(a)\nz  x");
+
+    cx.simulate_keystrokes(&format!(
+        "{} right right right right {}",
+        primary("home"),
+        primary("shift-\\")
+    ));
+    cx.simulate_keystrokes("!");
+    assert_eq!(active_text(&view, cx), "  f(a)!\nz  x");
+}
+#[gpui_kit::test]
 fn middle_click_can_discard_instead_of_just_closing(cx: &mut TestAppContext) {
     use gpui_kit::{Modifiers, MouseButton};
 

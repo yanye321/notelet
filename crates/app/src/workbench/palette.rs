@@ -14,8 +14,9 @@ use gpui_kit::{
 use notelet_core::i18n;
 use notelet_core::session::TabId;
 use notelet_shell::actions::{
-    CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
-    SelectNextOccurrence, ToggleLineComment,
+    CopyLineDown, CopyLineUp, DeleteLine, InsertLineAbove, InsertLineBelow, JumpToBracket,
+    MoveLineDown, MoveLineUp, SelectAllOccurrences, SelectLine, SelectNextOccurrence,
+    ToggleLineComment,
 };
 
 use super::{
@@ -82,6 +83,10 @@ impl Workbench {
                     action("command.copy_line_up", CopyLineUp),
                     action("command.copy_line_down", CopyLineDown),
                     action("command.delete_line", DeleteLine),
+                    action("command.insert_line_below", InsertLineBelow),
+                    action("command.insert_line_above", InsertLineAbove),
+                    action("command.select_line", SelectLine),
+                    action("command.jump_to_bracket", JumpToBracket),
                     action("command.select_next_occurrence", SelectNextOccurrence),
                     action("command.select_all_occurrences", SelectAllOccurrences),
                     action("command.find_in_all_tabs", FindInAllTabs),

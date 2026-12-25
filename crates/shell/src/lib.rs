@@ -26,8 +26,9 @@ pub use editor::{
 /// 编辑器的动作，供应用菜单与快捷键列表引用。
 pub mod actions {
     pub use crate::editor::{
-        CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
-        SelectNextOccurrence, ToggleLineComment,
+        CopyLineDown, CopyLineUp, DeleteLine, InsertLineAbove, InsertLineBelow, JumpToBracket,
+        MoveLineDown, MoveLineUp, SelectAllOccurrences, SelectLine, SelectNextOccurrence,
+        ToggleLineComment,
     };
     pub use gpui_kit::component::input::{
         Copy, Cut, Paste, Redo, Replace, Search, SelectAll, Undo,

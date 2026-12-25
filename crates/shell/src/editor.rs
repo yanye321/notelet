@@ -32,6 +32,10 @@ actions!(
         CopyLineUp,
         CopyLineDown,
         DeleteLine,
+        InsertLineBelow,
+        InsertLineAbove,
+        SelectLine,
+        JumpToBracket,
         SelectNextOccurrence,
         SelectAllOccurrences,
     ]
@@ -833,6 +837,32 @@ impl TextEditor {
         self.run_line_command(editing::delete_lines, window, cx);
     }
 
+    fn on_insert_line_below(
+        &mut self,
+        _: &InsertLineBelow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_line_command(|t, c| editing::insert_line(t, c, true), window, cx);
+    }
+
+    fn on_insert_line_above(
+        &mut self,
+        _: &InsertLineAbove,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_line_command(|t, c| editing::insert_line(t, c, false), window, cx);
+    }
+
+    fn on_select_line(&mut self, _: &SelectLine, _: &mut Window, cx: &mut Context<Self>) {
+        self.run_select_command(editing::select_lines, cx);
+    }
+
+    fn on_jump_to_bracket(&mut self, _: &JumpToBracket, _: &mut Window, cx: &mut Context<Self>) {
+        self.run_select_command(editing::jump_to_matching_bracket, cx);
+    }
+
     fn on_select_next(&mut self, _: &SelectNextOccurrence, _: &mut Window, cx: &mut Context<Self>) {
         self.run_select_command(editing::select_next_occurrence, cx);
     }
@@ -1068,6 +1098,10 @@ impl Render for TextEditor {
             .on_action(cx.listener(Self::on_copy_line_up))
             .on_action(cx.listener(Self::on_copy_line_down))
             .on_action(cx.listener(Self::on_delete_line))
+            .on_action(cx.listener(Self::on_insert_line_below))
+            .on_action(cx.listener(Self::on_insert_line_above))
+            .on_action(cx.listener(Self::on_select_line))
+            .on_action(cx.listener(Self::on_jump_to_bracket))
             .on_action(cx.listener(Self::on_select_next))
             .on_action(cx.listener(Self::on_select_all_occurrences))
             .when(cfg!(target_os = "windows"), |this| {
@@ -1104,8 +1138,8 @@ mod tests {
     use gpui_kit::component::input::Undo;
 
     use super::{
-        CopyLineDown, DeleteLine, EDITOR_KEY_CONTEXT, Edit, EditorOptions, MoveLineUp,
-        SelectNextOccurrence, TextEditor, ToggleLineComment,
+        CopyLineDown, DeleteLine, EDITOR_KEY_CONTEXT, Edit, EditorOptions, InsertLineBelow,
+        JumpToBracket, MoveLineUp, SelectLine, SelectNextOccurrence, TextEditor, ToggleLineComment,
     };
 
     #[test]
@@ -1281,6 +1315,50 @@ mod tests {
         editor.read_with(cx, |editor, cx| assert_eq!(editor.text(cx), "a\nb\nc\nd"));
     }
 
+    #[gpui_kit::test]
+    fn quick_line_commands_edit_and_move_the_caret(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "  f(a)\nb", window, cx)
+        });
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.focus(window, cx);
+                editor.restore_carets(&[(3, 3)], cx);
+            });
+        });
+
+        // 在下方插入行：沿用缩进，光标落在新行。
+        cx.dispatch_action(InsertLineBelow);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.text(cx), "  f(a)\n  \nb");
+            assert_eq!(editor.carets(cx), vec![(9, 9)]);
+        });
+
+        // 选中当前行，再按一次多选一行。
+        cx.dispatch_action(SelectLine);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.carets(cx), vec![(7, 10)])
+        });
+        cx.dispatch_action(SelectLine);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.carets(cx), vec![(7, 11)])
+        });
+
+        // 跳到匹配的括号。
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.focus(window, cx);
+                editor.restore_carets(&[(3, 3)], cx);
+            });
+        });
+        cx.dispatch_action(JumpToBracket);
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| assert_eq!(editor.carets(cx), vec![(6, 6)]));
+    }
     #[gpui_kit::test]
     fn line_commands_only_see_nearby_lines(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
