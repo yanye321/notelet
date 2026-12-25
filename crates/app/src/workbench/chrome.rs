@@ -1090,10 +1090,7 @@ impl Workbench {
             .map(|tab| tab.id)
             .filter(|other| *other != id)
             .collect();
-        self.activate(id, window, cx);
-        for other in others {
-            self.close(other, window, cx);
-        }
+        self.close_tabs(others, Some(id), window, cx);
     }
 
     /// 关闭 `id` 右侧的所有标签。
@@ -1110,15 +1107,7 @@ impl Workbench {
             .iter()
             .map(|tab| tab.id)
             .collect();
-        if right
-            .iter()
-            .any(|other| Some(*other) == self.session.active)
-        {
-            self.activate(id, window, cx);
-        }
-        for other in right {
-            self.close(other, window, cx);
-        }
+        self.close_tabs(right, Some(id), window, cx);
     }
 
     /// 「关闭并删除草稿」与「关闭并丢弃修改」：草稿连同草稿文件删掉，文件标签丢掉未保存的修改

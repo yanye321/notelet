@@ -133,6 +133,17 @@ pub enum TabMiddleClick {
     CloseDiscard,
 }
 
+/// 关闭有未保存修改的文件标签时做什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseDirtyFile {
+    /// 询问：保存、存为草稿、不保存。
+    #[default]
+    Ask,
+    /// 不询问，修改直接存进历史，以后可以恢复。
+    KeepDraft,
+}
+
 /// 关闭最后一个标签时做什么。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -260,6 +271,8 @@ pub struct Settings {
     pub tab_double_click: TabDoubleClick,
     /// 中键点标签做什么。
     pub tab_middle_click: TabMiddleClick,
+    /// 关闭有未保存修改的文件标签时做什么。
+    pub close_dirty_file: CloseDirtyFile,
     /// 关闭最后一个标签时做什么。
     pub close_last_tab: CloseLastTab,
     /// 关闭标签切换、悬停等过渡动画。
@@ -316,6 +329,7 @@ impl Default for Settings {
             close_action: CloseAction::Ask,
             tab_double_click: TabDoubleClick::Rename,
             tab_middle_click: TabMiddleClick::Close,
+            close_dirty_file: CloseDirtyFile::Ask,
             close_last_tab: CloseLastTab::KeepBlank,
             reduce_motion: false,
             wheel_zoom: true,

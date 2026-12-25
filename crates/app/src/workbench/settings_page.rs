@@ -23,8 +23,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use notelet_core::settings::{
-    AccentColor, CloseAction, CloseLastTab, CodeTheme, ColorTheme, Settings, TabDoubleClick,
-    TabMiddleClick, Theme as ThemeSetting, WindowMaterial,
+    AccentColor, CloseAction, CloseDirtyFile, CloseLastTab, CodeTheme, ColorTheme, Settings,
+    TabDoubleClick, TabMiddleClick, Theme as ThemeSetting, WindowMaterial,
 };
 use notelet_core::textops::{
     OpEnv as _, SystemEnv, TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time,
@@ -556,6 +556,34 @@ impl Workbench {
             .default_value(SharedString::from("close")),
         )
         .description(t("settings.tab_middle_click_hint"));
+        let dirty_value: SharedString = match s.close_dirty_file {
+            CloseDirtyFile::Ask => "ask",
+            CloseDirtyFile::KeepDraft => "draft",
+        }
+        .into();
+        let close_dirty_file = SettingItem::new(
+            t("settings.close_dirty_file"),
+            SettingField::dropdown(
+                vec![
+                    ("ask".into(), t("settings.close_dirty_file_ask")),
+                    ("draft".into(), t("settings.close_dirty_file_draft")),
+                ],
+                move |_| dirty_value.clone(),
+                setter(
+                    entity.clone(),
+                    handle,
+                    |this, value: SharedString, window, cx| {
+                        let action = match value.as_ref() {
+                            "draft" => CloseDirtyFile::KeepDraft,
+                            _ => CloseDirtyFile::Ask,
+                        };
+                        this.change_settings(window, cx, |s| s.close_dirty_file = action);
+                    },
+                ),
+            )
+            .default_value(SharedString::from("ask")),
+        )
+        .description(t("settings.close_dirty_file_hint"));
         let last_tab_value: SharedString = match s.close_last_tab {
             CloseLastTab::KeepBlank => "keep",
             CloseLastTab::CloseWindow => "close",
@@ -690,6 +718,7 @@ impl Workbench {
                     .item(close_action)
                     .item(tab_double_click)
                     .item(tab_middle_click)
+                    .item(close_dirty_file)
                     .item(close_last_tab),
             );
         // macOS 的「打开方式」由 .app 的 Info.plist 声明（见 scripts/bundle-macos.sh），设置页里没有这两项。

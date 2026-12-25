@@ -23,7 +23,11 @@ fn open(cx: &mut TestAppContext) -> (Fixture, Entity<Workbench>, &mut VisualTest
         locale: "en-US",
         data: data.clone(),
         persist: true,
-        settings: Settings::default(),
+        // 多数测试直接关标签，不想被询问；询问本身有专门的测试。
+        settings: Settings {
+            close_dirty_file: notelet_core::settings::CloseDirtyFile::KeepDraft,
+            ..Settings::default()
+        },
         session: Session::new_empty(),
         open: None,
         status: None,
@@ -2459,6 +2463,87 @@ fn quick_line_shortcuts_are_bound_by_default(cx: &mut TestAppContext) {
     ));
     cx.simulate_keystrokes("!");
     assert_eq!(active_text(&view, cx), "  f(a)!\nz  x");
+}
+#[gpui_kit::test]
+fn closing_a_dirty_file_asks_and_each_choice_does_its_thing(cx: &mut TestAppContext) {
+    use super::close_dirty::DirtyChoice;
+    use notelet_core::settings::CloseDirtyFile;
+
+    let (fixture, view, cx) = open(cx);
+    view.update(cx, |view, _| {
+        view.settings.close_dirty_file = CloseDirtyFile::Ask;
+    });
+    let (path, id) = open_file_tab(&fixture, &view, "ask.txt", "old\n", cx);
+    type_text(&view, "new\n", cx);
+
+    // 询问：弹窗打开，标签还在，文件没动。
+    close_tab(&view, id, cx);
+    assert!(view.read_with(cx, |view, _| view.tab(id).is_some()));
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "old\n");
+
+    // 保存：写回文件，标签关闭，历史里没有留下的修改。
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.close_tabs_with(vec![id], None, DirtyChoice::Save, window, cx)
+        })
+    });
+    flush(&view, cx);
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "new\n");
+    assert!(view.read_with(cx, |view, _| view.tab(id).is_none()));
+    assert!(
+        closed_for(&view, &path, cx).is_empty()
+            || closed_for(&view, &path, cx).iter().all(|(_, dirty)| !dirty)
+    );
+
+    // 存为草稿：文件不变，修改进历史。
+    let (_, id) = open_file_tab(&fixture, &view, "ask.txt", "new\n", cx);
+    type_text(&view, "draft\n", cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.close_tabs_with(vec![id], None, DirtyChoice::Draft, window, cx)
+        })
+    });
+    flush(&view, cx);
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "new\n");
+    assert_eq!(closed_for(&view, &path, cx), vec![(id, true)]);
+
+    // 不保存：文件不变，这次的修改不留（上面存的那份草稿不受影响）。
+    let kept = closed_for(&view, &path, cx);
+    let (_, id) = open_file_tab(&fixture, &view, "ask.txt", "new\n", cx);
+    type_text(&view, "gone\n", cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.close_tabs_with(vec![id], None, DirtyChoice::Discard, window, cx)
+        })
+    });
+    flush(&view, cx);
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "new\n");
+    assert!(view.read_with(cx, |view, _| view.tab(id).is_none()));
+    assert_eq!(closed_for(&view, &path, cx), kept);
+}
+
+#[gpui_kit::test]
+fn closing_drafts_and_clean_files_never_asks(cx: &mut TestAppContext) {
+    use notelet_core::settings::CloseDirtyFile;
+
+    let (fixture, view, cx) = open(cx);
+    view.update(cx, |view, _| {
+        view.settings.close_dirty_file = CloseDirtyFile::Ask;
+    });
+    let (_, file) = open_file_tab(&fixture, &view, "clean.txt", "x\n", cx);
+    close_tab(&view, file, cx);
+    assert!(
+        view.read_with(cx, |view, _| view.tab(file).is_none()),
+        "没改过的文件直接关"
+    );
+
+    let draft = view.read_with(cx, |view, _| view.session.tabs[0].id);
+    type_text(&view, "some draft", cx);
+    close_tab(&view, draft, cx);
+    assert!(
+        view.read_with(cx, |view, _| view.tab(draft).is_none()),
+        "草稿直接关"
+    );
 }
 #[gpui_kit::test]
 fn middle_click_can_discard_instead_of_just_closing(cx: &mut TestAppContext) {

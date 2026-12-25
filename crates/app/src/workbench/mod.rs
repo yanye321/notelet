@@ -5,6 +5,7 @@
 //! 外框见 [`chrome`]，菜单见 [`menus`]，命令面板见 [`palette`]，两标签对比见 [`compare`]。
 
 mod chrome;
+mod close_dirty;
 mod closing;
 mod code_theme;
 mod compare;
@@ -851,7 +852,8 @@ impl Workbench {
         self.activate(id, window, cx);
     }
 
-    fn close(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+    /// 不询问地关闭标签：带修改的文件进「最近关闭」，空白草稿直接丢掉。
+    pub(super) fn close_now(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
         let discard = self.is_blank_draft(id, cx);
         self.remove_tab(id, discard, window, cx);
     }
@@ -1417,7 +1419,13 @@ impl Workbench {
     }
 
     /// 写入文件。草稿另存后变成文件标签；文件写入成功后删除对应的草稿，文件本身就是正文。
-    fn save_to(&mut self, id: TabId, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save_to(
+        &mut self,
+        id: TabId,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.editors.get(&id).cloned() else {
             return;
         };
