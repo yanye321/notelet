@@ -28,7 +28,7 @@ use notelet_core::fileio::{FileEncoding, LineEnding};
 use notelet_core::language::{LanguageKind, language_kind};
 use notelet_core::session::TabId;
 use notelet_core::session::{PreviewMode, Tab, TabKind};
-use notelet_core::settings::{TabDoubleClick, Theme as ThemeSetting};
+use notelet_core::settings::{TabDoubleClick, TabMiddleClick, Theme as ThemeSetting};
 use notelet_shell::CursorInfo;
 
 use super::menus::fill_popup;
@@ -259,9 +259,17 @@ impl Workbench {
                         move |window, cx| Tooltip::new(label.clone()).build(window, cx)
                     })
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, window, cx| {
+                    .on_click(move |event, window, cx| {
                         cx.stop_propagation();
-                        close_entity.update(cx, |this, cx| this.close(id, window, cx));
+                        // Shift + 点关闭按钮：关闭并丢弃草稿或未保存的修改。
+                        let discard = event.modifiers().shift;
+                        close_entity.update(cx, |this, cx| {
+                            if discard {
+                                this.close_discarding(id, window, cx);
+                            } else {
+                                this.close(id, window, cx);
+                            }
+                        });
                     })
                     .child(Icon::new(IconName::Close).size(px(12.)));
                 // 文件有未保存的修改时显示圆点，悬停时换成关闭按钮。
@@ -379,10 +387,19 @@ impl Workbench {
                             }
                         });
                     })
-                    // 中键关闭，和浏览器一致。
-                    .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
+                    // 中键关闭，和浏览器一致；设置可改成关闭并丢弃，Shift + 中键反过来。
+                    .on_mouse_down(MouseButton::Middle, move |event, window, cx| {
                         cx.stop_propagation();
-                        middle_entity.update(cx, |this, cx| this.close(id, window, cx));
+                        let shift = event.modifiers.shift;
+                        middle_entity.update(cx, |this, cx| {
+                            let by_setting =
+                                this.settings.tab_middle_click == TabMiddleClick::CloseDiscard;
+                            if by_setting != shift {
+                                this.close_discarding(id, window, cx);
+                            } else {
+                                this.close(id, window, cx);
+                            }
+                        });
                     })
                     .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                     .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(drop_target))

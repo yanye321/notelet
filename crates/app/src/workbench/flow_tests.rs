@@ -2427,6 +2427,50 @@ fn middle_click_closes_a_tab(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn middle_click_can_discard_instead_of_just_closing(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton};
+
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "keep me", cx);
+    let id = view.read_with(cx, |view, _| view.session.tabs[0].id);
+    let centre = view.read_with(cx, |view, _| {
+        view.tab_scroll
+            .bounds_for_item(0)
+            .expect("tab bounds")
+            .center()
+    });
+
+    // 设成「关闭并丢弃」：有内容的草稿要先确认，标签还在。
+    view.update(cx, |view, _| {
+        view.settings.tab_middle_click = notelet_core::settings::TabMiddleClick::CloseDiscard;
+    });
+    cx.simulate_mouse_down(centre, MouseButton::Middle, Modifiers::default());
+    cx.simulate_mouse_up(centre, MouseButton::Middle, Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.tab(id).is_some()));
+}
+
+#[gpui_kit::test]
+fn shift_flips_what_middle_click_does(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton};
+
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "keep me", cx);
+    let id = view.read_with(cx, |view, _| view.session.tabs[0].id);
+    let centre = view.read_with(cx, |view, _| {
+        view.tab_scroll
+            .bounds_for_item(0)
+            .expect("tab bounds")
+            .center()
+    });
+
+    // 默认是普通关闭，Shift + 中键要丢弃：有内容的草稿先确认，标签还在。
+    cx.simulate_mouse_down(centre, MouseButton::Middle, Modifiers::shift());
+    cx.simulate_mouse_up(centre, MouseButton::Middle, Modifiers::shift());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.tab(id).is_some()));
+}
+#[gpui_kit::test]
 fn the_cursor_stops_blinking_when_the_window_loses_focus(cx: &mut TestAppContext) {
     let (_fixture, _view, cx) = open(cx);
     let blinking = |cx: &mut VisualTestContext| {

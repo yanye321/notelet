@@ -122,6 +122,17 @@ pub enum TabDoubleClick {
     Close,
 }
 
+/// 中键点标签做什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabMiddleClick {
+    /// 普通关闭：草稿与未保存的修改留在历史里。
+    #[default]
+    Close,
+    /// 关闭并丢弃草稿或未保存的修改（要先确认）。
+    CloseDiscard,
+}
+
 /// 关闭最后一个标签时做什么。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -247,6 +258,8 @@ pub struct Settings {
     pub close_action: CloseAction,
     /// 双击标签做什么。
     pub tab_double_click: TabDoubleClick,
+    /// 中键点标签做什么。
+    pub tab_middle_click: TabMiddleClick,
     /// 关闭最后一个标签时做什么。
     pub close_last_tab: CloseLastTab,
     /// 关闭标签切换、悬停等过渡动画。
@@ -302,6 +315,7 @@ impl Default for Settings {
             show_status_bar: true,
             close_action: CloseAction::Ask,
             tab_double_click: TabDoubleClick::Rename,
+            tab_middle_click: TabMiddleClick::Close,
             close_last_tab: CloseLastTab::KeepBlank,
             reduce_motion: false,
             wheel_zoom: true,

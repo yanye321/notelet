@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 use notelet_core::settings::{
     AccentColor, CloseAction, CloseLastTab, CodeTheme, ColorTheme, Settings, TabDoubleClick,
-    Theme as ThemeSetting, WindowMaterial,
+    TabMiddleClick, Theme as ThemeSetting, WindowMaterial,
 };
 use notelet_core::textops::{
     OpEnv as _, SystemEnv, TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time,
@@ -528,6 +528,34 @@ impl Workbench {
             )
             .default_value(SharedString::from("rename")),
         );
+        let middle_value: SharedString = match s.tab_middle_click {
+            TabMiddleClick::Close => "close",
+            TabMiddleClick::CloseDiscard => "discard",
+        }
+        .into();
+        let tab_middle_click = SettingItem::new(
+            t("settings.tab_middle_click"),
+            SettingField::dropdown(
+                vec![
+                    ("close".into(), t("command.close_tab")),
+                    ("discard".into(), t("settings.tab_middle_click_discard")),
+                ],
+                move |_| middle_value.clone(),
+                setter(
+                    entity.clone(),
+                    handle,
+                    |this, value: SharedString, window, cx| {
+                        let action = match value.as_ref() {
+                            "discard" => TabMiddleClick::CloseDiscard,
+                            _ => TabMiddleClick::Close,
+                        };
+                        this.change_settings(window, cx, |s| s.tab_middle_click = action);
+                    },
+                ),
+            )
+            .default_value(SharedString::from("close")),
+        )
+        .description(t("settings.tab_middle_click_hint"));
         let last_tab_value: SharedString = match s.close_last_tab {
             CloseLastTab::KeepBlank => "keep",
             CloseLastTab::CloseWindow => "close",
@@ -661,6 +689,7 @@ impl Workbench {
                     .item(locale)
                     .item(close_action)
                     .item(tab_double_click)
+                    .item(tab_middle_click)
                     .item(close_last_tab),
             );
         // macOS 的「打开方式」由 .app 的 Info.plist 声明（见 scripts/bundle-macos.sh），设置页里没有这两项。
