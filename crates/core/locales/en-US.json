@@ -603,7 +603,7 @@
     "close_dirty_file_draft": "Keep as a draft",
     "close_dirty_file_hint": "Ask: save, keep as a draft or don't save. Keep as a draft: no prompt, the changes stay in History and can be restored. Draft tabs are not affected. Closing the window never asks; the changes stay in their tabs and are restored on the next start.",
     "tab_middle_click_discard": "Close and discard draft",
-    "tab_middle_click_hint": "Discarding asks for confirmation first; tabs with nothing to lose just close. Hold Shift while clicking a tab's close button or middle-clicking to do the opposite.",
+    "tab_middle_click_hint": "Discarding a draft asks for confirmation first and only applies to draft tabs; for a file, middle-click behaves like the close button and follows \"When Closing a File with Unsaved Changes\". Hold Shift while clicking a tab's close button or middle-clicking to do the opposite.",
     "close_last_tab": "When Closing the Last Tab",
     "close_last_tab_keep": "Keep a blank tab",
     "close_last_tab_close": "Close the window",

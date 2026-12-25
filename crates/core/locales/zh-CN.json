@@ -603,7 +603,7 @@
     "close_dirty_file_draft": "直接存为草稿",
     "close_dirty_file_hint": "询问：保存、存为草稿或不保存。直接存为草稿：不提示，修改留在历史里，以后可以恢复。草稿标签不受影响。关闭窗口也不询问，修改会留在标签里，下次启动原样恢复。",
     "tab_middle_click_discard": "关闭并丢弃草稿",
-    "tab_middle_click_hint": "丢弃要先确认；没有内容可丢的标签直接关闭。按住 Shift 点标签上的关闭按钮或中键，做相反的那种关闭。",
+    "tab_middle_click_hint": "丢弃草稿要先确认，只对草稿标签生效；文件标签的中键和关闭按钮一样，按「关闭有未保存修改的文件时」处理。按住 Shift 点标签上的关闭按钮或中键，做相反的那种关闭。",
     "close_last_tab": "关闭最后一个标签时",
     "close_last_tab_keep": "保留一个空标签",
     "close_last_tab_close": "关闭窗口",

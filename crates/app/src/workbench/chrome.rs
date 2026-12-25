@@ -392,9 +392,7 @@ impl Workbench {
                         cx.stop_propagation();
                         let shift = event.modifiers.shift;
                         middle_entity.update(cx, |this, cx| {
-                            let by_setting =
-                                this.settings.tab_middle_click == TabMiddleClick::CloseDiscard;
-                            if by_setting != shift {
+                            if this.middle_click_discards(id, shift) {
                                 this.close_discarding(id, window, cx);
                             } else {
                                 this.close(id, window, cx);
@@ -1080,6 +1078,14 @@ impl Workbench {
     }
 
     // ----- 标签操作 -----
+
+    /// 中键（或按住 Shift 的中键）点标签时是不是「关闭并丢弃」。设置里的「关闭并丢弃」只对草稿生效，
+    /// 文件标签和关闭按钮一样，按「关闭有未保存修改的文件时」处理；Shift 总是做相反的那种关闭。
+    pub(super) fn middle_click_discards(&self, id: TabId, shift: bool) -> bool {
+        let is_draft = self.tab(id).is_some_and(|tab| tab.file_path().is_none());
+        let by_setting = is_draft && self.settings.tab_middle_click == TabMiddleClick::CloseDiscard;
+        by_setting != shift
+    }
 
     /// 关闭除 `id` 以外的所有标签。
     pub(super) fn close_others(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {

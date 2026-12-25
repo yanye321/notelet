@@ -2570,6 +2570,28 @@ fn middle_click_can_discard_instead_of_just_closing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn middle_click_discard_only_applies_to_drafts(cx: &mut TestAppContext) {
+    let (fixture, view, cx) = open(cx);
+    let draft = view.read_with(cx, |view, _| view.session.tabs[0].id);
+    let (_, file) = open_file_tab(&fixture, &view, "mid.txt", "a\n", cx);
+    let discards = |view: &Entity<Workbench>, id, shift, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.middle_click_discards(id, shift))
+    };
+
+    // 默认：中键普通关闭，Shift + 中键丢弃。
+    assert!(!discards(&view, draft, false, cx));
+    assert!(discards(&view, draft, true, cx));
+
+    // 设成「关闭并丢弃」：草稿丢弃；文件标签仍按关闭按钮处理，Shift 才丢弃。
+    view.update(cx, |view, _| {
+        view.settings.tab_middle_click = notelet_core::settings::TabMiddleClick::CloseDiscard;
+    });
+    assert!(discards(&view, draft, false, cx));
+    assert!(!discards(&view, draft, true, cx));
+    assert!(!discards(&view, file, false, cx));
+    assert!(discards(&view, file, true, cx));
+}
+#[gpui_kit::test]
 fn shift_flips_what_middle_click_does(cx: &mut TestAppContext) {
     use gpui_kit::{Modifiers, MouseButton};
 
