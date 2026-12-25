@@ -23,7 +23,7 @@ use super::{
     About, ChangeLanguage, CommandPalette, CompareTabs, CompareWithDisk, CyclePreview, CycleTheme,
     FindInAllTabs, GoToLine, HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir,
     OpenFavorite, OpenFavorites, OpenFile, OpenHistory, OpenSettings, Quit, ReloadFromDisk,
-    ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme, ShowAllApps,
+    ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme, ShowAllApps, SwitchTab,
     ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace,
     Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
 };
@@ -285,6 +285,7 @@ impl Workbench {
             Entry::action(t("command.select_all_occurrences"), SelectAllOccurrences),
             Entry::action(t("command.find_in_all_tabs"), FindInAllTabs),
             Entry::action(t("command.go_to_line"), GoToLine),
+            Entry::action(t("command.switch_tab"), SwitchTab),
             Entry::Separator,
             Entry::action(t("command.palette"), CommandPalette),
         ];

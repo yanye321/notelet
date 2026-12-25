@@ -22,14 +22,15 @@ use super::{
     About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CompareWithDisk,
     CyclePreview, CycleTheme, FindInAllTabs, GoToLine, NewTab, OpenDataDir, OpenFavorites,
     OpenFile, OpenHistory, OpenSettings, ReloadFromDisk, RenameTab, ReopenClosedTab, RunTextOp,
-    SaveFile, SaveFileAs, SetLanguage, ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar,
-    ToggleToolbar, ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset,
+    SaveFile, SaveFileAs, SetLanguage, SwitchTab, ToggleMenuBar, ToggleMini, ToggleSoftWrap,
+    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// 面板条目对应的动作。
 enum Target {
     Action(Box<dyn Action>),
     CompareWith(TabId),
+    SwitchTo(TabId),
 }
 
 fn action(key: &'static str, action: impl Action) -> (&'static str, Target) {
@@ -63,6 +64,7 @@ impl Workbench {
                     action("command.reopen_tab", ReopenClosedTab),
                     action("command.history", OpenHistory),
                     action("command.open_favorites", OpenFavorites),
+                    action("command.switch_tab", SwitchTab),
                     action("command.compare", CompareTabs),
                     action("command.compare_with_disk", CompareWithDisk),
                     action("command.reload_from_disk", ReloadFromDisk),
@@ -118,7 +120,7 @@ impl Workbench {
                         let item = self.command_item(key);
                         match target {
                             Target::Action(action) => item.action(action.boxed_clone()),
-                            Target::CompareWith(_) => item,
+                            Target::CompareWith(_) | Target::SwitchTo(_) => item,
                         }
                     })),
             );
@@ -150,6 +152,40 @@ impl Workbench {
 
         let state = self.palette_state(false, window, cx);
         let placeholder = self.t("menu.palette_placeholder");
+        self.open_command_dialog(state, groups, targets, placeholder, window, cx);
+    }
+
+    /// 快速切换标签：列出所有标签，按标题或文件路径搜索，回车切过去。
+    pub(super) fn on_switch_tab(
+        &mut self,
+        _: &SwitchTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tabs: Vec<_> = self
+            .session
+            .tabs
+            .iter()
+            .map(|tab| {
+                (
+                    tab.id,
+                    self.display_title(tab),
+                    tab.file_path()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default(),
+                )
+            })
+            .collect();
+        let groups = vec![
+            CommandGroup::new().items(tabs.iter().map(|(_, title, path)| {
+                CommandItem::new()
+                    .label(title.clone())
+                    .keywords([path.clone()])
+            })),
+        ];
+        let targets = vec![tabs.iter().map(|(id, ..)| Target::SwitchTo(*id)).collect()];
+        let state = self.palette_state(true, window, cx);
+        let placeholder = self.t("menu.switch_tab_placeholder");
         self.open_command_dialog(state, groups, targets, placeholder, window, cx);
     }
 
@@ -295,6 +331,12 @@ impl Workbench {
                             match target {
                                 Target::Action(action) => {
                                     window.dispatch_action(action.boxed_clone(), cx);
+                                }
+                                Target::SwitchTo(id) => {
+                                    let id = *id;
+                                    workbench
+                                        .update(cx, |this, cx| this.activate(id, window, cx))
+                                        .ok();
                                 }
                                 Target::CompareWith(id) => {
                                     let id = *id;

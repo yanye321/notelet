@@ -90,6 +90,7 @@ actions!(
         OpenHistory,
         CommandPalette,
         CompareTabs,
+        SwitchTab,
         CompareWithDisk,
         ReloadFromDisk,
         RenameTab,
@@ -2051,6 +2052,7 @@ impl Render for Workbench {
             )
             .on_action(cx.listener(Self::on_command_palette))
             .on_action(cx.listener(Self::on_compare_tabs))
+            .on_action(cx.listener(Self::on_switch_tab))
             .on_action(cx.listener(Self::on_compare_with_disk))
             .on_action(cx.listener(Self::on_reload_from_disk))
             .on_action(cx.listener(Self::on_compare_with_disk))

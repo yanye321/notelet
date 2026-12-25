@@ -17,8 +17,8 @@ use notelet_shell::binding_label;
 
 use crate::workbench::{
     CloseTab, CommandPalette, CyclePreview, FindInAllTabs, GoToLine, NewTab, NextTab, OpenFile,
-    OpenHistory, OpenSettings, PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, ToggleMini,
-    ZoomIn, ZoomOut, ZoomReset,
+    OpenHistory, OpenSettings, PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, SwitchTab,
+    ToggleMini, ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
@@ -183,6 +183,14 @@ pub static COMMANDS: &[Command] = &[
     command!("redo", "command.redo", Redo, Some(INPUT), None),
     command!("find", "command.find", Search, Some(INPUT), None),
     command!("replace", "command.replace", Replace, Some(INPUT), None),
+    // 与 VS Code 的「转到文件」同键：按标题或路径搜标签并切过去。
+    command!(
+        "switch_tab",
+        "command.switch_tab",
+        SwitchTab,
+        None,
+        Some(&[primary!("p")])
+    ),
     // 与 VS Code 默认键位一致；macOS 上 VS Code 的「转到行」也是 Ctrl+G。
     command!(
         "go_to_line",
