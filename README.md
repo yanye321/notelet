@@ -13,7 +13,15 @@
 到 [Releases](https://github.com/yanye321/notelet/releases) 下载：
 
 - **Windows（x64）**：`Notelet-<版本>-windows-x64.zip`，解压后运行 `Notelet.exe`。这是便携版：草稿、会话和设置都存在程序目录下的 `data/`，整个目录可以拷走；删掉 `portable` 文件后改存到 `%LOCALAPPDATA%\Notelet`。程序暂未签名，首次运行时 SmartScreen 若提示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
-- **macOS（Apple Silicon）**：推荐 `brew tap yanye321/tap && brew trust yanye321/tap && brew install --cask notelet`（新版 Homebrew 要先信任第三方 tap；会自动去掉隔离标记，不会被拦）。也可以手动下载：在单独的预发布「Notelet <版本> (macOS)」里，`Notelet-<版本>-macos-arm64.dmg`，打开后把 Notelet 拖进「应用程序」。暂未用 Developer ID 签名与公证，首次打开会被拦下：到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。
+- **macOS（Apple Silicon）**：推荐用 Homebrew 安装，会自动去掉隔离标记，首次打开不会被拦：
+
+  ```bash
+  brew tap yanye321/tap
+  brew trust yanye321/tap   # 新版 Homebrew 要先信任第三方 tap
+  brew install --cask notelet
+  ```
+
+  升级用 `brew upgrade --cask notelet`。也可以手动下载预发布「Notelet <版本> (macOS)」里的 `Notelet-<版本>-macos-arm64.dmg`，把 Notelet 拖进「应用程序」。暂未用 Developer ID 签名与公证，手动安装首次打开会被拦下：到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。
 
 每个文件都附有 `.sha256` 校验值。
 
