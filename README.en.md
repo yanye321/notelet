@@ -13,7 +13,7 @@
 Get it from [Releases](https://github.com/yanye321/notelet/releases):
 
 - **Windows (x64)**: `Notelet-<version>-windows-x64.zip`. Unzip and run `Notelet.exe`. It is portable: drafts, session and settings live in `data/` next to the program, so the whole folder can be moved; delete the `portable` file to store them in `%LOCALAPPDATA%\Notelet` instead. The program is not signed yet; if SmartScreen says "Windows protected your PC" on first run, click "More info → Run anyway".
-- **macOS (Apple Silicon)**: `Notelet-<version>-macos-arm64.dmg` in the separate pre-release "Notelet <version> (macOS)". Open it and drag Notelet into Applications. It is not signed with a Developer ID or notarized yet, so the first launch is blocked: go to System Settings → Privacy & Security and click "Open Anyway" near the bottom.
+- **macOS (Apple Silicon)**: recommended `brew tap yanye321/tap && brew trust yanye321/tap && brew install --cask notelet` (recent Homebrew requires trusting third-party taps; removes the quarantine attribute, so no Gatekeeper prompt). Or download manually: `Notelet-<version>-macos-arm64.dmg` in the separate pre-release "Notelet <version> (macOS)". Open it and drag Notelet into Applications. It is not signed with a Developer ID or notarized yet, so the first launch is blocked: go to System Settings → Privacy & Security and click "Open Anyway" near the bottom.
 
 Each file comes with a `.sha256` checksum.
 

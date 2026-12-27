@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 变更
+
+- macOS 可通过 Homebrew tap 安装：`brew install --cask yanye321/tap/notelet`。
+
 ## [0.9.5] - 2026-12-25
 
 关闭有未保存修改的文件时先询问，切换标签（Ctrl+P），插入行、选中行、跳到匹配括号，中键关闭可设为丢弃草稿。
