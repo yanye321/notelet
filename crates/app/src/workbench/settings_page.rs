@@ -4,11 +4,13 @@
 //! 设置页随主视图每次重绘重建，字段读的是构建时拷贝的设置快照，不在渲染中途读主视图实体。
 //! 字段的写回调只拿得到 `App`，所以推迟到当前事件处理完，再经窗口句柄更新主视图，避免重入。
 
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::link::Link;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::setting::{
     NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
     Settings as SettingsView, SettingsState,
@@ -18,9 +20,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyWindowHandle, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
-    KeyDownEvent, Keystroke, Modifiers, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    Action, AnyWindowHandle, App, AppContext as _, Context, Entity, InteractiveElement as _,
+    IntoElement, KeyDownEvent, Keystroke, Modifiers, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use notelet_core::settings::{
     AccentColor, CloseAction, CloseDirtyFile, CloseLastTab, CodeTheme, ColorTheme, Settings,
@@ -30,6 +32,8 @@ use notelet_core::textops::{
     OpEnv as _, SystemEnv, TIME_FORMAT_DATETIME, TIME_FORMAT_ISO, format_local_time,
 };
 use notelet_shell::binding_label;
+
+use notelet_core::session::PreviewMode;
 
 use super::Workbench;
 use crate::explorer_menu::{self, MenuStatus};
@@ -264,6 +268,25 @@ const CLOSED_DRAFT_DAYS_RANGE: (f64, f64) = (0.0, 365.0);
 const IMAGE_CACHE_MB_RANGE: (f64, f64) = (10.0, 5000.0);
 const IMAGE_CACHE_DAYS_RANGE: (f64, f64) = (1.0, 365.0);
 
+/// 「检查更新」的进度与结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum UpdateCheck {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(notelet_core::update::Release),
+    Failed,
+}
+
+type FontSelectState = SelectState<SearchableVec<SharedString>>;
+
+/// 设置页里两个字体下拉的状态与事件订阅。
+pub(super) struct FontSelects {
+    ui: Entity<FontSelectState>,
+    mono: Entity<FontSelectState>,
+    _subscriptions: [Subscription; 2],
+}
+
 impl Workbench {
     pub(super) fn open_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.font_names.is_none() {
@@ -281,6 +304,7 @@ impl Workbench {
             ));
         }
         self.create_tools_search(window, cx);
+        self.create_font_selects(window, cx);
         if !self.settings_open {
             self.note_tab_switch();
         }
@@ -312,6 +336,89 @@ impl Workbench {
         cx.notify();
     }
 
+    /// 创建界面字体与编辑器字体两个可输入过滤的下拉；已经有就不动。
+    fn create_font_selects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.font_selects.is_some() {
+            return;
+        }
+
+        let ui_family = self.settings.ui_font_family.clone();
+        let mono_family = self.settings.font_family.clone();
+        let (ui, ui_sub) = self.new_font_select(
+            &ui_family,
+            "settings.font_system",
+            |s, v| s.ui_font_family = v,
+            window,
+            cx,
+        );
+        let (mono, mono_sub) = self.new_font_select(
+            &mono_family,
+            "settings.font_system_mono",
+            |s, v| s.font_family = v,
+            window,
+            cx,
+        );
+        self.font_selects = Some(FontSelects {
+            ui,
+            mono,
+            _subscriptions: [ui_sub, mono_sub],
+        });
+    }
+
+    /// 第一项是「跟随系统」类的默认项（对应空字符串），其后是系统字体。
+    fn new_font_select(
+        &self,
+        current: &str,
+        default_key: &str,
+        apply: fn(&mut Settings, String),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<FontSelectState>, Subscription) {
+        let default_label = SharedString::from(self.t(default_key));
+        let fonts = self.font_names.clone().unwrap_or_default();
+        let mut items = vec![default_label.clone()];
+        // 设置里写的字体本机没装时也列出来，免得下拉框显示成空白。
+        if !current.is_empty() && !fonts.iter().any(|font| font.as_ref() == current) {
+            items.push(current.to_string().into());
+        }
+        items.extend(fonts.iter().cloned());
+        let selected = if current.is_empty() {
+            0
+        } else {
+            items
+                .iter()
+                .position(|item| item.as_ref() == current)
+                .unwrap_or(0)
+        };
+
+        let state = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(items),
+                Some(IndexPath::new(selected)),
+                window,
+                cx,
+            )
+            .searchable(true)
+        });
+        let subscription = cx.subscribe_in(
+            &state,
+            window,
+            move |this, _, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
+                let SelectEvent::Confirm(Some(value)) = event else {
+                    return;
+                };
+
+                let family = if *value == default_label {
+                    String::new()
+                } else {
+                    value.to_string()
+                };
+                this.change_settings(window, cx, |s| apply(s, family));
+            },
+        );
+
+        (state, subscription)
+    }
     /// 「工具」页的搜索框；已经有就不动。
     pub(super) fn create_tools_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tools_search.is_some() {
@@ -359,6 +466,7 @@ impl Workbench {
         self.settings_open = false;
         self.settings_state = None;
         self.tools_search = None;
+        self.font_selects = None;
         if was_open {
             self.focus_content(window, cx);
         }
@@ -584,6 +692,12 @@ impl Workbench {
             .default_value(SharedString::from("ask")),
         )
         .description(t("settings.close_dirty_file_hint"));
+        let preview_value: SharedString = match s.markdown_preview {
+            PreviewMode::Edit => "edit",
+            PreviewMode::Split => "split",
+            PreviewMode::Preview => "preview",
+        }
+        .into();
         let last_tab_value: SharedString = match s.close_last_tab {
             CloseLastTab::KeepBlank => "keep",
             CloseLastTab::CloseWindow => "close",
@@ -643,48 +757,21 @@ impl Workbench {
             .default_value(SharedString::from("ask")),
         )
         .description(t(super::closing::close_key("settings.close_action_hint")));
-        let fonts = self.font_names.clone().unwrap_or_default();
-        let font_options = |current: &str, default_label: SharedString| {
-            let mut options: Vec<(SharedString, SharedString)> = vec![("".into(), default_label)];
-            // 设置里写的字体本机没装时也列出来，免得下拉框显示成空白。
-            if !current.is_empty() && !fonts.iter().any(|font| font.as_ref() == current) {
-                options.push((current.to_string().into(), current.to_string().into()));
-            }
-            options.extend(fonts.iter().map(|font| (font.clone(), font.clone())));
-            options
+        let font_field = |state: Option<Entity<FontSelectState>>| {
+            SettingField::render(move |_, _, _| {
+                div()
+                    .w(px(240.))
+                    .when_some(state.clone(), |this, state| this.child(Select::new(&state)))
+            })
         };
-        let ui_font_value: SharedString = s.ui_font_family.clone().into();
         let ui_font = SettingItem::new(
             t("settings.ui_font"),
-            SettingField::scrollable_dropdown(
-                font_options(&s.ui_font_family, t("settings.font_system")),
-                move |_| ui_font_value.clone(),
-                setter(
-                    entity.clone(),
-                    handle,
-                    |this, value: SharedString, window, cx| {
-                        this.change_settings(window, cx, |s| s.ui_font_family = value.to_string());
-                    },
-                ),
-            )
-            .default_value(SharedString::default()),
+            font_field(self.font_selects.as_ref().map(|f| f.ui.clone())),
         )
         .description(t("settings.ui_font_hint"));
-        let mono_font_value: SharedString = s.font_family.clone().into();
         let font = SettingItem::new(
             t("settings.font_family"),
-            SettingField::scrollable_dropdown(
-                font_options(&s.font_family, t("settings.font_system_mono")),
-                move |_| mono_font_value.clone(),
-                setter(
-                    entity.clone(),
-                    handle,
-                    |this, value: SharedString, window, cx| {
-                        this.change_settings(window, cx, |s| s.font_family = value.to_string());
-                    },
-                ),
-            )
-            .default_value(SharedString::default()),
+            font_field(self.font_selects.as_ref().map(|f| f.mono.clone())),
         )
         .description(t("settings.font_family_hint"));
         let locale_value: SharedString = s.locale.clone().into();
@@ -868,6 +955,35 @@ impl Workbench {
                 SettingGroup::new()
                     .title(t("settings.group_markdown"))
                     .item(
+                        SettingItem::new(
+                            t("settings.markdown_preview"),
+                            SettingField::dropdown(
+                                vec![
+                                    ("edit".into(), t("command.preview_edit")),
+                                    ("split".into(), t("command.preview_split")),
+                                    ("preview".into(), t("command.preview_only")),
+                                ],
+                                move |_| preview_value.clone(),
+                                setter(
+                                    entity.clone(),
+                                    handle,
+                                    |this, value: SharedString, window, cx| {
+                                        let mode = match value.as_ref() {
+                                            "edit" => PreviewMode::Edit,
+                                            "preview" => PreviewMode::Preview,
+                                            _ => PreviewMode::Split,
+                                        };
+                                        this.change_settings(window, cx, |s| {
+                                            s.markdown_preview = mode
+                                        });
+                                    },
+                                ),
+                            )
+                            .default_value(SharedString::from("split")),
+                        )
+                        .description(t("settings.markdown_preview_hint")),
+                    )
+                    .item(
                         switch(
                             "settings.network_images",
                             s.network_images,
@@ -967,14 +1083,102 @@ impl Workbench {
             .icon(Icon::new(gpui_kit::assets::IconName::Info))
             .resettable(false)
             .group(
-                SettingGroup::new().item(SettingItem::render(move |_, _, cx| {
-                    about_text.render(true, cx)
-                })),
+                SettingGroup::new()
+                    .item(SettingItem::render(move |_, _, cx| {
+                        about_text.render(true, cx)
+                    }))
+                    .item(self.update_check_item(entity.clone())),
             );
 
         let tools = self.tools_page(entity.clone(), cx);
 
         vec![general, appearance, editor, tools, storage, keys, about]
+    }
+
+    /// 「检查更新」：按钮加结果说明；有新版本时多一个「打开发布页」。
+    fn update_check_item(&self, entity: WeakEntity<Self>) -> SettingItem {
+        let description = match &self.update_check {
+            UpdateCheck::Idle => self.t("settings.update_check_hint"),
+            UpdateCheck::Checking => self.t("settings.update_checking"),
+            UpdateCheck::UpToDate => self.t("settings.update_up_to_date"),
+            UpdateCheck::Available(release) => notelet_core::i18n::t_args(
+                self.locale,
+                "settings.update_available",
+                &[("version", release.version.clone())],
+            ),
+            UpdateCheck::Failed => self.t("settings.update_failed"),
+        };
+        let checking = self.update_check == UpdateCheck::Checking;
+        let release_url = match &self.update_check {
+            UpdateCheck::Available(release) => Some(release.url.clone()),
+            _ => None,
+        };
+        let check_label = SharedString::from(self.t("settings.update_check"));
+        let open_label = SharedString::from(self.t("settings.update_open"));
+        let field = SettingField::render(move |_, _, _| {
+            let check_entity = entity.clone();
+            let url = release_url.clone();
+            h_flex()
+                .gap_2()
+                .when_some(url, |this, url| {
+                    this.child(
+                        Button::new("update-open")
+                            .small()
+                            .primary()
+                            .label(open_label.clone())
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                    )
+                })
+                .child(
+                    Button::new("update-check")
+                        .small()
+                        .label(check_label.clone())
+                        .disabled(checking)
+                        .on_click(move |_, _, cx| {
+                            check_entity
+                                .update(cx, |this, cx| this.check_for_updates(cx))
+                                .ok();
+                        }),
+                )
+        });
+
+        SettingItem::new(SharedString::from(self.t("settings.update_check")), field)
+            .description(SharedString::from(description))
+    }
+
+    /// 在后台线程查最新正式版本，完成后更新「关于」页的显示。
+    pub(super) fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        if self.update_check == UpdateCheck::Checking {
+            return;
+        }
+
+        self.update_check = UpdateCheck::Checking;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async { notelet_core::update::fetch_latest() })
+                .await;
+            this.update(cx, |this, cx| {
+                this.update_check = match result {
+                    Ok(release)
+                        if notelet_core::update::is_newer(
+                            &release.version,
+                            env!("CARGO_PKG_VERSION"),
+                        ) =>
+                    {
+                        UpdateCheck::Available(release)
+                    }
+                    Ok(_) => UpdateCheck::UpToDate,
+                    Err(error) => {
+                        log::warn!("checking for updates: {error}");
+                        UpdateCheck::Failed
+                    }
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// 「清除图片缓存」按钮，说明里显示当前占用。

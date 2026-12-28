@@ -30,11 +30,15 @@ pub enum CommentStyle {
 /// 语言的注释写法。纯文本与 JSON 没有注释，返回 `None`。
 pub fn comment_style(language: &str) -> Option<CommentStyle> {
     match language {
-        "rust" | "go" | "javascript" | "typescript" | "java" => Some(CommentStyle::Line("//")),
+        "rust" | "go" | "javascript" | "typescript" | "java" | "c" | "cpp" | "php" => {
+            Some(CommentStyle::Line("//"))
+        }
         // INI 的 `;` 和 `#` 都是注释；`.conf`、`.env`、`.properties` 多用 `#`。
-        "python" | "yaml" | "toml" | "ini" | "bash" | "powershell" => Some(CommentStyle::Line("#")),
+        "python" | "yaml" | "toml" | "ini" | "bash" | "powershell" | "make" | "cmake" => {
+            Some(CommentStyle::Line("#"))
+        }
         "batch" => Some(CommentStyle::Line("REM")),
-        "sql" => Some(CommentStyle::Line("--")),
+        "sql" | "lua" => Some(CommentStyle::Line("--")),
         "html" | "markdown" => Some(CommentStyle::Block("<!--", "-->")),
         "css" => Some(CommentStyle::Block("/*", "*/")),
         _ => None,

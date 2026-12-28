@@ -4,8 +4,17 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 「关于」页加「检查更新」按钮：手动查 GitHub 最新正式 Release，有新版本时可打开发布页；不自动检查。
+- 设置里可选字体的下拉支持输入过滤。
+- 设置里可选 Markdown 默认显示方式（默认分屏）。
+- 新增 C、C++、PHP、Lua、Makefile、CMake、Diff / Patch 的语法高亮，按扩展名或文件名（Makefile、CMakeLists.txt）自动识别；发布包约增加 0.6 MB。
+- 查找栏按「选中全部匹配」（Alt+Enter）把当前标签的全部匹配变成多个光标。
+
 ### 变更
 
+- 查找栏重新排版：区分大小写、全词、正则和匹配计数放进输入框右端；扩展转义、所有标签、仅选区收进「更多选项」。
 - macOS 可通过 Homebrew tap 安装：`brew install --cask yanye321/tap/notelet`。
 
 ## [0.9.5] - 2026-12-25

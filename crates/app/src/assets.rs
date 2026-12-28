@@ -97,6 +97,7 @@ gpui_kit::assets::icon_assets!(
         RemoveFormatting,
         Repeat,
         Replace,
+        ReplaceAll,
         RotateCcw,
         Rows3,
         Save,

@@ -34,7 +34,7 @@ pub(super) enum ScrollDriver {
 }
 
 /// 语言选择里列出的语言，与 tree-sitter feature 对应。
-pub(crate) const LANGUAGES: [&str; 19] = [
+pub(crate) const LANGUAGES: [&str; 26] = [
     "plain",
     "markdown",
     "json",
@@ -51,9 +51,16 @@ pub(crate) const LANGUAGES: [&str; 19] = [
     "javascript",
     "typescript",
     "java",
+    "c",
+    "cpp",
+    "php",
+    "lua",
     "html",
     "xml",
     "css",
+    "make",
+    "cmake",
+    "diff",
 ];
 
 impl Workbench {
@@ -518,7 +525,11 @@ impl Workbench {
             return;
         }
 
+        let markdown_preview = self.settings.markdown_preview;
         if let Some(tab) = self.tab_mut(id) {
+            if action.language == "markdown" && tab.language != "markdown" {
+                tab.preview = markdown_preview;
+            }
             tab.language = action.language.to_string();
         }
         if let Some(editor) = self.editors.get(&id) {

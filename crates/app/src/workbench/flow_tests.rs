@@ -743,6 +743,36 @@ fn find_and_replace_support_regex_and_extended_modes(cx: &mut TestAppContext) {
     assert!(!view.read_with(cx, |view, _| view.find_is_open()));
 }
 #[gpui_kit::test]
+fn alt_enter_in_the_find_bar_selects_every_match(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open(cx);
+    type_text(&view, "foo bar foo baz foo", cx);
+    install_default_keys(cx);
+    cx.update(|window, cx| view.update(cx, |view, cx| view.focus_content(window, cx)));
+    cx.simulate_keystrokes(&primary("f"));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.set_find_text("foo", "", window, cx));
+    });
+    cx.run_until_parked();
+
+    // 焦点在查找框里，Alt+Enter 把三处匹配都选中，主选区是当前匹配。
+    cx.simulate_keystrokes("alt-enter");
+    let selections = view.read_with(cx, |view, cx| {
+        view.active_editor()
+            .expect("editor")
+            .read(cx)
+            .selections(cx)
+    });
+    assert_eq!(selections.len(), 3);
+    let mut sorted = selections.clone();
+    sorted.sort_by_key(|range| range.start);
+    assert_eq!(sorted, vec![0..3, 8..11, 16..19]);
+    assert!(
+        view.read_with(cx, |view, _| view.find_is_open()),
+        "查找栏保持打开"
+    );
+}
+
+#[gpui_kit::test]
 fn history_lists_files_and_closed_drafts_and_reopens_them(cx: &mut TestAppContext) {
     use super::history::HistoryKey;
     use gpui_kit::component::WindowExt as _;
@@ -1152,13 +1182,23 @@ fn markdown_preview_cycles_and_is_released_when_leaving_the_tab(cx: &mut TestApp
                 window,
                 cx,
             );
-            view.on_cycle_preview(&super::CyclePreview, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    // 默认显示方式是分屏，切成 Markdown 时直接采用。
+    assert_eq!(
+        view.read_with(cx, |view, _| view.preview_mode()),
+        PreviewMode::Split
+    );
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_cycle_preview(&super::CyclePreview, window, cx)
         });
     });
     cx.run_until_parked();
     assert_eq!(
         view.read_with(cx, |view, _| view.preview_mode()),
-        PreviewMode::Split
+        PreviewMode::Preview
     );
     assert!(view.read_with(cx, |view, _| view.preview.is_some()));
 
@@ -1181,7 +1221,7 @@ fn markdown_preview_cycles_and_is_released_when_leaving_the_tab(cx: &mut TestApp
     );
     assert_eq!(
         view.read_with(cx, |view, _| view.tab(markdown).expect("tab").preview),
-        PreviewMode::Split
+        PreviewMode::Preview
     );
 }
 

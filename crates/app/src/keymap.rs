@@ -17,9 +17,9 @@ use notelet_shell::actions::{
 use notelet_shell::binding_label;
 
 use crate::workbench::{
-    CloseTab, CommandPalette, CyclePreview, FindInAllTabs, GoToLine, NewTab, NextTab, OpenFile,
-    OpenHistory, OpenSettings, PreviousTab, ReopenClosedTab, SaveFile, SaveFileAs, SwitchTab,
-    ToggleMini, ZoomIn, ZoomOut, ZoomReset,
+    CloseTab, CommandPalette, CyclePreview, FIND_KEY_CONTEXT, FindInAllTabs, GoToLine, NewTab,
+    NextTab, OpenFile, OpenHistory, OpenSettings, PreviousTab, ReopenClosedTab, SaveFile,
+    SaveFileAs, SelectAllMatches, SwitchTab, ToggleMini, ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// 加上平台主修饰键的快捷键字符串：macOS 上是 ⌘，Windows 上是 Ctrl。
@@ -207,6 +207,14 @@ pub static COMMANDS: &[Command] = &[
         FindInAllTabs,
         None,
         Some(&[primary!("shift-f")])
+    ),
+    // 与 VS Code、Zed 一致：查找栏里按 Alt+Enter 把全部匹配变成多个选区。
+    command!(
+        "select_all_matches",
+        "command.select_all_matches",
+        SelectAllMatches,
+        Some(FIND_KEY_CONTEXT),
+        Some(&["alt-enter"])
     ),
     command!(
         "toggle_comment",

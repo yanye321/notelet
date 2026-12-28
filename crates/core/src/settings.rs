@@ -279,6 +279,8 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// 按住 Ctrl（macOS 上是 ⌘）滚动滚轮缩放编辑区字体。缩放本身只在本次运行有效，不写进设置。
     pub wheel_zoom: bool,
+    /// Markdown 标签第一次变成 Markdown（打开 .md 文件、切换语言、另存为 .md）时用的显示方式；已有标签的显示方式记在会话里，不受影响。
+    pub markdown_preview: crate::session::PreviewMode,
     /// 「插入当前时间」的格式，strftime 写法，默认 ISO 8601（带本地时区）。
     pub time_format: String,
     /// 「合并行…」上次用的参数。
@@ -333,6 +335,7 @@ impl Default for Settings {
             close_last_tab: CloseLastTab::KeepBlank,
             reduce_motion: false,
             wheel_zoom: true,
+            markdown_preview: crate::session::PreviewMode::Split,
             time_format: crate::textops::TIME_FORMAT_ISO.to_string(),
             join: crate::textops::JoinOptions::default(),
             split: crate::textops::SplitOptions::default(),

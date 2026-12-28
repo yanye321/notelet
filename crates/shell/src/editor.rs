@@ -664,6 +664,13 @@ impl TextEditor {
             .update(cx, |state, cx| state.set_selected_range(range, cx));
     }
 
+    /// 一次选中多个范围（多光标），第一个是主选区；为空时不动。
+    pub fn select_ranges(&mut self, ranges: Vec<Range<usize>>, cx: &mut Context<Self>) {
+        let selections = ranges.into_iter().map(|range| (range, false)).collect();
+        self.state
+            .update(cx, |state, cx| state.set_selections(selections, cx));
+    }
+
     /// 在主光标处插入文本并选中插入的内容。
     pub fn insert_at_cursor(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let cursor = self.state.read(cx).selected_range().start;

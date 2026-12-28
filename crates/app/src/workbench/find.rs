@@ -13,6 +13,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
     v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
@@ -34,6 +35,8 @@ const MATCH_LIMIT: usize = 10_000;
 const ALL_TABS_PER_TAB: usize = 200;
 /// 「在所有标签中查找」最多列出这么多处。
 const ALL_TABS_LIMIT: usize = 1_000;
+/// 查找栏的键位上下文，「选中全部匹配」的快捷键绑在这里。
+pub(crate) const FIND_KEY_CONTEXT: &str = "FindBar";
 /// 输入查找词、编辑文档后多久重新查找。
 const REFRESH_DELAY: Duration = Duration::from_millis(120);
 
@@ -48,6 +51,8 @@ pub(super) struct TabHits {
 pub(super) struct FindBar {
     pub(super) open: bool,
     replace_mode: bool,
+    /// 第三行（扩展、所有标签、仅选区等）是否展开；用户手动开关。
+    show_options: bool,
     query: Entity<InputState>,
     replacement: Entity<InputState>,
     pub(super) options: SearchOptions,
@@ -132,6 +137,7 @@ impl Workbench {
         FindBar {
             open: false,
             replace_mode: false,
+            show_options: false,
             query,
             replacement,
             options: SearchOptions::default(),
@@ -390,6 +396,35 @@ impl Workbench {
         cx.notify();
     }
 
+    /// 把当前标签的全部匹配变成多个选区（主选区是当前匹配），焦点回到编辑区。查找栏保持打开。
+    pub(super) fn select_all_matches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .find
+            .as_ref()
+            .is_some_and(|find| find.refresh_task.is_some())
+        {
+            self.refresh_find(false, cx);
+        }
+        let Some(editor) = self.active_editor().cloned() else {
+            return;
+        };
+        let Some(find) = self.find.as_ref().filter(|find| find.open) else {
+            return;
+        };
+        if find.matches.is_empty() {
+            return;
+        }
+
+        let mut ranges = find.matches.clone();
+        if let Some(current) = find.current.filter(|&index| index < ranges.len()) {
+            let primary = ranges.remove(current);
+            ranges.insert(0, primary);
+        }
+        editor.update(cx, |editor, cx| editor.select_ranges(ranges, cx));
+        self.focus_content(window, cx);
+        cx.notify();
+    }
+
     /// 替换当前选中的匹配，然后跳到下一个；选中的不是匹配时只跳到下一个。
     pub(super) fn replace_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.active_editor().cloned() else {
@@ -504,11 +539,12 @@ impl Workbench {
     pub(super) fn render_find_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let find = self.find.as_ref().filter(|find| find.open)?;
         let theme = cx.theme();
-        let (border, popover, muted, danger) = (
+        let (border, popover, muted, danger, accent) = (
             theme.border,
             theme.popover,
             theme.muted_foreground,
             theme.danger,
+            theme.primary,
         );
         let t = |key: &str| SharedString::from(self.t(key));
 
@@ -538,6 +574,13 @@ impl Workbench {
                 Toggle::Text(text) => button.label(text),
             }
         };
+        let icon_button = |id: &'static str, icon: Lucide, tooltip: &str| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(Icon::new(icon))
+                .tooltip(t(tooltip))
+        };
 
         let mode_toggle = |mode: SearchMode| {
             cx.listener(move |this: &mut Self, _, _, cx| {
@@ -554,48 +597,18 @@ impl Workbench {
             })
         };
 
-        let search_row = h_flex()
-            .gap_1()
+        // 输入框右端：匹配计数，再是区分大小写、全词、正则三个开关。
+        let query_suffix = h_flex()
+            .gap_0p5()
             .items_center()
             .child(
-                Button::new("find-toggle-replace")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(if find.replace_mode {
-                        Lucide::ChevronDown
-                    } else {
-                        Lucide::ChevronRight
-                    }))
-                    .tooltip(t("command.replace"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(find) = this.find.as_mut() {
-                            find.replace_mode = !find.replace_mode;
-                            cx.notify();
-                        }
-                    })),
-            )
-            .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&find.query).small()),
-            );
-
-        // 替换输入框与查找输入框同宽：两行都只放输入框，其余按钮放在下面。
-        let replace_row = find.replace_mode.then(|| {
-            h_flex().gap_1().items_center().pl(px(26.)).child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&find.replacement).small()),
+                    .mr_1()
+                    .text_xs()
+                    .text_color(muted)
+                    .whitespace_nowrap()
+                    .child(count),
             )
-        });
-
-        // 选项一行，右端是关闭按钮。
-        let options_row = h_flex()
-            .gap_1()
-            .items_center()
-            .pl(px(26.))
             .child(
                 toggle(
                     "find-case",
@@ -620,53 +633,96 @@ impl Workbench {
             )
             .child(
                 toggle(
-                    "find-extended",
-                    Toggle::Text("\\n"),
-                    options.mode == SearchMode::Extended,
-                    "find.extended",
-                )
-                .on_click(mode_toggle(SearchMode::Extended)),
-            )
-            .child(
-                toggle(
                     "find-regex",
                     Toggle::Icon(Lucide::Regex),
                     options.mode == SearchMode::Regex,
                     "find.regex",
                 )
                 .on_click(mode_toggle(SearchMode::Regex)),
-            )
-            .children((options.mode == SearchMode::Regex).then(|| {
-                toggle(
-                    "find-dot-all",
-                    Toggle::Text(".\u{21b5}"),
-                    options.dot_matches_newline,
-                    "find.dot_matches_newline",
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_find_option(|o| o.dot_matches_newline = !o.dot_matches_newline, cx)
-                }))
-            }))
+            );
+
+        // 第三行收起时，里面有开着的选项就在「更多选项」上加个点，免得忘了。
+        let hidden_active = options.mode == SearchMode::Extended
+            || (options.mode == SearchMode::Regex && options.dot_matches_newline)
+            || find.all_tabs
+            || find.in_selection.is_some();
+        let more = div()
+            .relative()
             .child(
-                toggle(
-                    "find-all-tabs",
-                    Toggle::Icon(Lucide::Files),
-                    find.all_tabs,
-                    "find.all_tabs",
+                icon_button("find-more", Lucide::Ellipsis, "find.more_options")
+                    .selected(find.show_options)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(find) = this.find.as_mut() {
+                            find.show_options = !find.show_options;
+                            cx.notify();
+                        }
+                    })),
+            )
+            .when(!find.show_options && hidden_active, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top(px(2.))
+                        .right(px(2.))
+                        .size(px(5.))
+                        .rounded_full()
+                        .bg(accent),
                 )
-                .label(t("find.all_tabs_short"))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_find_all_tabs(cx))),
+            });
+
+        let no_matches = find.matches.is_empty();
+        let search_row = h_flex()
+            .gap_1()
+            .items_center()
+            .child(
+                Button::new("find-toggle-replace")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(if find.replace_mode {
+                        Lucide::ChevronDown
+                    } else {
+                        Lucide::ChevronRight
+                    }))
+                    .tooltip(t("command.replace"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(find) = this.find.as_mut() {
+                            find.replace_mode = !find.replace_mode;
+                            cx.notify();
+                        }
+                    })),
             )
             .child(
-                toggle(
-                    "find-in-selection",
-                    Toggle::Icon(Lucide::SquareDashedText),
-                    find.in_selection.is_some(),
-                    "find.in_selection",
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_in_selection(cx))),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&find.query).small().suffix(query_suffix)),
             )
-            .child(div().flex_1())
+            .child(
+                icon_button("find-prev", Lucide::ArrowUp, "find.previous")
+                    .disabled(no_matches)
+                    .on_click(cx.listener(|this, _, window, cx| this.find_step(false, window, cx))),
+            )
+            .child(
+                icon_button("find-next", Lucide::ArrowDown, "find.next")
+                    .disabled(no_matches)
+                    .on_click(cx.listener(|this, _, window, cx| this.find_step(true, window, cx))),
+            )
+            .child(
+                Button::new("find-select-all")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(Lucide::TextCursorInput))
+                    .tooltip_with_action(
+                        t("command.select_all_matches"),
+                        &super::SelectAllMatches,
+                        Some(FIND_KEY_CONTEXT),
+                    )
+                    .disabled(no_matches)
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.select_all_matches(window, cx)),
+                    ),
+            )
+            .child(more)
             .child(
                 Button::new("find-close")
                     .ghost()
@@ -676,62 +732,96 @@ impl Workbench {
                     .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
             );
 
-        // 最后一行：匹配计数与上一个 / 下一个，替换模式下再加替换按钮。
-        let action_row = h_flex()
-            .gap_1()
-            .items_center()
-            .pl(px(26.))
-            .child(
-                div()
-                    .min_w(px(56.))
-                    .text_xs()
-                    .text_color(muted)
-                    .child(count),
-            )
-            .child(
-                Button::new("find-prev")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(Lucide::ChevronUp))
-                    .tooltip(t("find.previous"))
-                    .disabled(find.matches.is_empty())
-                    .on_click(cx.listener(|this, _, window, cx| this.find_step(false, window, cx))),
-            )
-            .child(
-                Button::new("find-next")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(Lucide::ChevronDown))
-                    .tooltip(t("find.next"))
-                    .disabled(find.matches.is_empty())
-                    .on_click(cx.listener(|this, _, window, cx| this.find_step(true, window, cx))),
-            )
-            .child(div().flex_1())
-            .children(find.replace_mode.then(|| {
-                h_flex()
-                    .gap_1()
-                    .child(
-                        Button::new("find-replace-one")
-                            .xsmall()
-                            .label(t("find.replace_one"))
-                            .disabled(find.matches.is_empty())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.replace_current(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("find-replace-all")
-                            .xsmall()
-                            .label(t("find.replace_all"))
-                            .disabled(find.matches.is_empty())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.replace_all(window, cx)),
-                            ),
-                    )
-            }));
+        // 替换输入框与查找输入框左端对齐，右边是替换、全部替换。
+        let replace_row = find.replace_mode.then(|| {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .pl(px(26.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&find.replacement).small()),
+                )
+                .child(
+                    icon_button("find-replace-one", Lucide::Replace, "find.replace_one")
+                        .disabled(no_matches)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.replace_current(window, cx)),
+                        ),
+                )
+                .child(
+                    icon_button("find-replace-all", Lucide::ReplaceAll, "find.replace_all")
+                        .disabled(no_matches)
+                        .on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))),
+                )
+        });
 
+        // 不常用的选项，点「更多选项」才展开。
+        let options_row = find.show_options.then(|| {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .flex_wrap()
+                .pl(px(26.))
+                .child(
+                    toggle(
+                        "find-extended",
+                        Toggle::Text("\\n"),
+                        options.mode == SearchMode::Extended,
+                        "find.extended",
+                    )
+                    .label(SharedString::from(format!(
+                        "\\n {}",
+                        self.t("find.extended_short")
+                    )))
+                    .on_click(mode_toggle(SearchMode::Extended)),
+                )
+                .children((options.mode == SearchMode::Regex).then(|| {
+                    toggle(
+                        "find-dot-all",
+                        Toggle::Text(".\u{21b5}"),
+                        options.dot_matches_newline,
+                        "find.dot_matches_newline",
+                    )
+                    .label(t("find.dot_matches_newline"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_find_option(
+                            |o| o.dot_matches_newline = !o.dot_matches_newline,
+                            cx,
+                        )
+                    }))
+                }))
+                .child(
+                    toggle(
+                        "find-all-tabs",
+                        Toggle::Icon(Lucide::Files),
+                        find.all_tabs,
+                        "find.all_tabs",
+                    )
+                    .label(t("find.all_tabs_short"))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_find_all_tabs(cx))),
+                )
+                .child(
+                    toggle(
+                        "find-in-selection",
+                        Toggle::Icon(Lucide::SquareDashedText),
+                        find.in_selection.is_some(),
+                        "find.in_selection",
+                    )
+                    .label(t("find.in_selection"))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_in_selection(cx))),
+                )
+        });
         let panel = v_flex()
             .id("find-bar")
+            .key_context(FIND_KEY_CONTEXT)
+            .on_action(
+                cx.listener(|this, _: &super::SelectAllMatches, window, cx| {
+                    this.select_all_matches(window, cx)
+                }),
+            )
             .absolute()
             .top(px(8.))
             .right(px(style::SCROLLBAR_ALLOWANCE + 8.))
@@ -747,8 +837,7 @@ impl Workbench {
             .occlude()
             .child(search_row)
             .children(replace_row)
-            .child(options_row)
-            .child(action_row)
+            .children(options_row)
             .children(self.render_find_all_results(find, cx))
             .children(
                 find.error

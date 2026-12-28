@@ -148,7 +148,7 @@ pub fn register_languages() {
 
 /// 单引号也自动配对的语言：单引号在这些语言里是字符串的定界符（XML 的属性值也可以用单引号）。纯文本与 Markdown 里撇号常见，
 /// Rust 有生命周期 `'a`，JSON 与 INI 不用单引号，都不配对。
-const SINGLE_QUOTE_LANGUAGES: [&str; 13] = [
+const SINGLE_QUOTE_LANGUAGES: [&str; 17] = [
     "python",
     "javascript",
     "typescript",
@@ -162,6 +162,10 @@ const SINGLE_QUOTE_LANGUAGES: [&str; 13] = [
     "java",
     "xml",
     "powershell",
+    "c",
+    "cpp",
+    "php",
+    "lua",
 ];
 
 /// 一种语言的编辑规则：所有语言都配对 `()`、`[]`、`{}`、`""`，单引号只在
@@ -392,5 +396,14 @@ mod tests {
     fn python_keeps_colon_indentation() {
         assert!(editing_rules("python").indentation_rules.is_some());
         assert!(editing_rules("json").indentation_rules.is_none());
+    }
+
+    #[test]
+    fn built_in_grammars_for_common_languages_are_available() {
+        register_languages();
+        for name in ["c", "cpp", "php", "lua", "make", "cmake", "diff"] {
+            let config = LanguageRegistry::singleton().language(name);
+            assert!(config.is_some_and(|config| config.has_grammar()), "{name}");
+        }
     }
 }

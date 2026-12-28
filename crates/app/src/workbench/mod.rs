@@ -32,6 +32,7 @@ mod time_tool;
 mod toolbar;
 mod unsaved;
 
+pub(crate) use find::FIND_KEY_CONTEXT;
 pub(crate) use preview::LANGUAGES;
 pub(crate) use style::apply_palette;
 mod zoom;
@@ -110,6 +111,7 @@ actions!(
         ChangeLanguage,
         GoToLine,
         FindInAllTabs,
+        SelectAllMatches,
         OpenFavorites,
         ToggleMini,
         ToggleMiniPin,
@@ -245,6 +247,8 @@ pub struct Workbench {
     root_focus: FocusHandle,
     /// 系统字体名，第一次打开设置页时枚举。
     font_names: Option<std::rc::Rc<Vec<SharedString>>>,
+    /// 设置页的两个字体下拉（界面字体、编辑器字体），可输入过滤；关掉设置页时丢弃。
+    font_selects: Option<settings_page::FontSelects>,
     /// 主视图所在的窗口。拿不到 `Window` 的回调（如预览事件）要改编辑器时经它更新。
     window_handle: gpui_kit::AnyWindowHandle,
     /// 活动标签的 Markdown 预览，只在分屏或预览时存在。
@@ -298,6 +302,8 @@ pub struct Workbench {
     file_assoc_draft: Vec<&'static str>,
     /// 网络图片缓存占用的字节数，打开设置页和清除后刷新。
     image_cache_bytes: u64,
+    /// 「关于」页「检查更新」的状态；只在用户点按钮时变化。
+    update_check: settings_page::UpdateCheck,
 }
 
 impl Workbench {
@@ -340,6 +346,7 @@ impl Workbench {
             history: None,
             root_focus: cx.focus_handle(),
             font_names: None,
+            font_selects: None,
             window_handle: window.window_handle(),
             preview: None,
             preview_subscription: None,
@@ -377,6 +384,7 @@ impl Workbench {
             file_assoc: crate::file_assoc::AssocStatus::default(),
             file_assoc_draft: Vec::new(),
             image_cache_bytes: 0,
+            update_check: settings_page::UpdateCheck::Idle,
         };
         let status = this.status.clone();
         this.set_status(status, cx);
@@ -1167,6 +1175,7 @@ impl Workbench {
             },
             language: language_for(path).to_string(),
             carets: vec![CaretState::at(0)],
+            preview: self.settings.markdown_preview,
             ..Tab::new_draft()
         };
         let id = tab.id;
@@ -1453,6 +1462,7 @@ impl Workbench {
 
         let language = language_for(path);
         let is_large = self.large.contains(&id);
+        let markdown_preview = self.settings.markdown_preview;
         if let Some(tab) = self.tab_mut(id) {
             // 另存为新文件时标签改用文件名；覆盖保存保留用户起的名字。
             if tab.file_path() != Some(path) {
@@ -1465,6 +1475,9 @@ impl Workbench {
                 encoding,
             };
             if !is_large {
+                if language == "markdown" && tab.language != "markdown" {
+                    tab.preview = markdown_preview;
+                }
                 tab.language = language.to_string();
             }
         }
@@ -2248,6 +2261,13 @@ pub fn language_for(path: &Path) -> &'static str {
         return "ini";
     }
 
+    // Makefile、CMakeLists.txt 没有（或不靠）扩展名，按文件名认。
+    match name.as_deref() {
+        Some("makefile" | "gnumakefile") => return "make",
+        Some("cmakelists.txt") => return "cmake",
+        _ => {}
+    }
+
     let ext = path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -2272,6 +2292,13 @@ pub fn language_for(path: &Path) -> &'static str {
         Some("xml" | "xsd" | "xsl" | "xslt" | "svg" | "plist") => "xml",
         Some("css") => "css",
         Some("java") => "java",
+        Some("c" | "h") => "c",
+        Some("cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "ipp") => "cpp",
+        Some("php" | "phtml") => "php",
+        Some("lua") => "lua",
+        Some("mk" | "mak") => "make",
+        Some("cmake") => "cmake",
+        Some("diff" | "patch") => "diff",
         _ => "plain",
     }
 }
@@ -2305,6 +2332,15 @@ mod tests {
         assert_eq!(language_for(Path::new("build.PS1")), "powershell");
         assert_eq!(language_for(Path::new("run.cmd")), "batch");
         assert_eq!(language_for(Path::new("run.bat")), "batch");
+        assert_eq!(language_for(Path::new("main.C")), "c");
+        assert_eq!(language_for(Path::new("util.h")), "c");
+        assert_eq!(language_for(Path::new("a/b.hpp")), "cpp");
+        assert_eq!(language_for(Path::new("index.php")), "php");
+        assert_eq!(language_for(Path::new("init.lua")), "lua");
+        assert_eq!(language_for(Path::new("Makefile")), "make");
+        assert_eq!(language_for(Path::new("rules.mk")), "make");
+        assert_eq!(language_for(Path::new("CMakeLists.txt")), "cmake");
+        assert_eq!(language_for(Path::new("fix.patch")), "diff");
     }
 
     #[test]
