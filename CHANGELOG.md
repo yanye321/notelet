@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-28
+
+手动检查更新，查找栏重新排版，字体下拉可过滤，Markdown 默认分屏，新增 C / C++ / PHP / Lua / Makefile / CMake / Diff 语法。
+
 ### 新增
 
 - 「关于」页加「检查更新」按钮：手动查 GitHub 最新正式 Release，有新版本时可打开发布页；不自动检查。
