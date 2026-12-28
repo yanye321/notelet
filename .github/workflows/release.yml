@@ -69,8 +69,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
+          name: windows
           path: dist
-          merge-multiple: true
       - name: Create draft release
         shell: pwsh
         env:
@@ -89,7 +89,8 @@ jobs:
             'macOS（Apple Silicon）推荐 `brew tap yanye321/tap && brew trust yanye321/tap && brew install --cask notelet`（发布后 tap 一天内同步）。手动下载的 dmg 为 ad-hoc 签名，未经公证：首次打开被拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。',
             '',
             'macOS (Apple Silicon): `brew tap yanye321/tap && brew trust yanye321/tap && brew install --cask notelet` (the tap syncs within a day of publishing). The dmg is ad-hoc signed and not notarized: if the first launch is blocked, go to System Settings > Privacy & Security and click "Open Anyway".'
-          ) | Add-Content notes.md -Encoding utf8          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName --draft --title "Notelet $version" --notes-file notes.md
+          ) | Add-Content notes.md -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName --draft --title "Notelet $version" --notes-file notes.md
 
   # macOS 排队时只拖慢这一步，不影响上面 Windows 草稿的建立。
   attach-macos:
