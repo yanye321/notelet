@@ -2496,9 +2496,14 @@ fn quick_line_shortcuts_are_bound_by_default(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("z");
     assert_eq!(active_text(&view, cx), "  f(a)\nz  x");
 
+    // 跳到文档开头：macOS 是 ⌘↑，其它平台是 Ctrl+Home。
+    let doc_start = if cfg!(target_os = "macos") {
+        "cmd-up"
+    } else {
+        "ctrl-home"
+    };
     cx.simulate_keystrokes(&format!(
-        "{} right right right right {}",
-        primary("home"),
+        "{doc_start} right right right right {}",
         primary("shift-\\")
     ));
     cx.simulate_keystrokes("!");
