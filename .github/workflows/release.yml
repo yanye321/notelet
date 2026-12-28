@@ -1,12 +1,12 @@
 name: Release
 
-# 推 v* tag 时构建，两端分开发布，互不等待（GitHub 的 macOS runner 常排不上队）：
-# - Windows 便携 zip 建成 vX.Y.Z 的草稿 Release；
-# - macOS dmg 还是 ad-hoc 签名，建成 vX.Y.Z-macos 的草稿预发布（pre-release）。
-# 检查无误后在网页上手动发布。发布预发布时 GitHub 才建 vX.Y.Z-macos 这个 tag，这里排除它，免得再触发一次。
+# 推 v* tag 时构建，建成 vX.Y.Z 的草稿 Release：
+# - Windows 便携 zip 构建完就建草稿，不等 macOS（GitHub 的 macOS runner 常排不上队）；
+# - macOS dmg 构建完再追加进同一个草稿（ad-hoc 签名，主要经 Homebrew tap 分发）。
+# 发布前确认草稿里已有 dmg，再在网页上手动发布；tap 每天从正式 Release 同步 cask。
 on:
   push:
-    tags: ["v*", "!v*-macos"]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -38,8 +38,6 @@ jobs:
 
   macos:
     runs-on: macos-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -56,26 +54,11 @@ jobs:
         run: |
           cd target/bundle
           for f in *.dmg; do shasum -a 256 "$f" > "$f.sha256"; done
-      - name: Create draft pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          {
-            echo "macOS（Apple Silicon）版，推荐 \`brew tap yanye321/tap && brew trust yanye321/tap && brew install --cask notelet\`（发布后 tap 一天内同步）。手动下载的 dmg 暂为 ad-hoc 签名，未经 Developer ID 签名与公证：首次打开被拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。Windows 版见 [Notelet ${version}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME})。"
-            echo
-            echo "macOS (Apple Silicon) build. Recommended: \`brew tap yanye321/tap && brew trust yanye321/tap && brew install --cask notelet\` (the tap syncs within a day of publishing). The dmg is ad-hoc signed and not notarized: if the first launch is blocked, go to System Settings → Privacy & Security and click \"Open Anyway\"."
-            echo
-            # 发布说明取 CHANGELOG 里这个版本的一段。
-            awk -v v="$version" '
-              index($0, "## [" v "]") == 1 { found = 1; next }
-              found && /^## \[/ { exit }
-              found { print }
-            ' CHANGELOG.md
-          } > notes.md
-          gh release create "${GITHUB_REF_NAME}-macos" target/bundle/*.dmg* \
-            --draft --prerelease --target "$GITHUB_SHA" \
-            --title "Notelet ${version} (macOS)" --notes-file notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: target/bundle/*.dmg*
+          if-no-files-found: error
 
   release:
     needs: [windows]
@@ -101,4 +84,27 @@ jobs:
           $end = [array]::FindIndex($lines, $start + 1, [Predicate[string]] { param($l) $l -match '^## \[' })
           if ($end -lt 0) { $end = $lines.Length }
           $lines[($start + 1)..($end - 1)] | Set-Content notes.md -Encoding utf8
-          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName --draft --title "Notelet $version" --notes-file notes.md
+          @(
+            '',
+            'macOS（Apple Silicon）推荐 `brew tap yanye321/tap && brew trust yanye321/tap && brew install --cask notelet`（发布后 tap 一天内同步）。手动下载的 dmg 为 ad-hoc 签名，未经公证：首次打开被拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。',
+            '',
+            'macOS (Apple Silicon): `brew tap yanye321/tap && brew trust yanye321/tap && brew install --cask notelet` (the tap syncs within a day of publishing). The dmg is ad-hoc signed and not notarized: if the first launch is blocked, go to System Settings > Privacy & Security and click "Open Anyway".'
+          ) | Add-Content notes.md -Encoding utf8          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName --draft --title "Notelet $version" --notes-file notes.md
+
+  # macOS 排队时只拖慢这一步，不影响上面 Windows 草稿的建立。
+  attach-macos:
+    needs: [release, macos]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos
+          path: dist
+      - name: Attach dmg to the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName --clobber
