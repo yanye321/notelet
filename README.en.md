@@ -21,7 +21,7 @@ Get it from [Releases](https://github.com/yanye321/notelet/releases):
   brew install --cask notelet
   ```
 
-  Upgrade with `brew upgrade --cask notelet`. Or download `Notelet-<version>-macos-arm64.dmg` from the pre-release "Notelet <version> (macOS)" and drag Notelet into Applications. It is not signed with a Developer ID or notarized yet, so a manual install is blocked on first launch: go to System Settings → Privacy & Security and click "Open Anyway" near the bottom.
+  Upgrade with `brew upgrade --cask notelet`. Or download `Notelet-<version>-macos-arm64.dmg` from the Release and drag Notelet into Applications. It is not signed with a Developer ID or notarized yet, so a manual install is blocked on first launch: go to System Settings → Privacy & Security and click "Open Anyway" near the bottom.
 
 Each file comes with a `.sha256` checksum.
 

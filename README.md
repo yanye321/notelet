@@ -21,7 +21,7 @@
   brew install --cask notelet
   ```
 
-  升级用 `brew upgrade --cask notelet`。也可以手动下载预发布「Notelet <版本> (macOS)」里的 `Notelet-<版本>-macos-arm64.dmg`，把 Notelet 拖进「应用程序」。暂未用 Developer ID 签名与公证，手动安装首次打开会被拦下：到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。
+  升级用 `brew upgrade --cask notelet`。也可以手动下载 Release 里的 `Notelet-<版本>-macos-arm64.dmg`，把 Notelet 拖进「应用程序」。暂未用 Developer ID 签名与公证，手动安装首次打开会被拦下：到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。
 
 每个文件都附有 `.sha256` 校验值。
 
