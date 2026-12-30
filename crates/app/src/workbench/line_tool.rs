@@ -65,9 +65,10 @@ pub(super) struct LineTool {
     _subscriptions: Vec<Subscription>,
 }
 
-/// 合并的常用分隔符：显示名（`None` 取词条）与实际值。
-const JOIN_PRESETS: [(Option<&str>, &str); 6] = [
+/// 合并的常用分隔符：显示名（`None` 取词条）与实际值。空串是直接拼接。
+const JOIN_PRESETS: [(Option<&str>, &str); 7] = [
     (None, " "),
+    (None, ""),
     (Some(","), ","),
     (Some(", "), ", "),
     (Some(";"), ";"),
@@ -397,6 +398,7 @@ impl Workbench {
                     let label = match (name, *value) {
                         (Some(name), _) => SharedString::from(*name),
                         (None, " ") => t("line_tool.space"),
+                        (None, "") if tool.kind == LineToolKind::Join => t("line_tool.concat"),
                         (None, "") => t("line_tool.whitespace"),
                         (None, _) => t("line_tool.tab"),
                     };
