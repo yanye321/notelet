@@ -498,6 +498,7 @@ impl Workbench {
             soft_wrap: self.settings.soft_wrap && !large,
             show_whitespace: self.settings.show_whitespace,
             tab_size: self.settings.tab_size,
+            tab_inserts_spaces: self.settings.tab_inserts_spaces,
             auto_close: self.settings.auto_close,
             smart_home: self.settings.smart_home,
             selection_highlight: self.settings.selection_highlight,
@@ -1824,6 +1825,12 @@ impl Workbench {
             let enabled = settings.smart_home;
             for editor in self.editors.values() {
                 editor.update(cx, |editor, _| editor.set_smart_home(enabled));
+            }
+        }
+        if settings.tab_inserts_spaces != before.tab_inserts_spaces {
+            let spaces = settings.tab_inserts_spaces;
+            for editor in self.editors.values() {
+                editor.update(cx, |editor, cx| editor.set_tab_inserts_spaces(spaces, cx));
             }
         }
         if settings.selection_highlight != before.selection_highlight {

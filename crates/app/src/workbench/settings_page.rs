@@ -966,6 +966,17 @@ impl Workbench {
                         .description(t("settings.cursor_width_hint")),
                     )
                     .item(
+                        switch(
+                            "settings.tab_inserts_spaces",
+                            s.tab_inserts_spaces,
+                            defaults.tab_inserts_spaces,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.tab_inserts_spaces = value);
+                            },
+                        )
+                        .description(t("settings.tab_inserts_spaces_hint")),
+                    )
+                    .item(
                         number(
                             "settings.tab_size",
                             f64::from(s.tab_size),

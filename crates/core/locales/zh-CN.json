@@ -610,6 +610,8 @@
     "menu_bar_hint": "关闭时折叠为标题栏左侧的菜单按钮，按 Alt 临时展开",
     "cursor_width": "光标粗细",
     "cursor_width_hint": "单位是像素，1 到 6",
+    "tab_inserts_spaces": "Tab 键插入空格",
+    "tab_inserts_spaces_hint": "默认关闭：按 Tab 插入真正的制表符。打开后插入「制表符宽度」个空格；已有的文本不会被改动",
     "tab_size": "制表符宽度",
     "new_tabs_only": "对之后打开的标签生效",
     "persist_drafts": "保存草稿",

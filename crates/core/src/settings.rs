@@ -243,6 +243,8 @@ pub struct Settings {
     /// 行高倍数。
     pub line_height: f32,
     pub tab_size: u8,
+    /// 按 Tab 键时插入空格而不是制表符；默认关闭，插入真正的 `\t`。
+    pub tab_inserts_spaces: bool,
     /// 光标粗细，逻辑像素。
     pub cursor_width: u8,
     pub soft_wrap: bool,
@@ -322,6 +324,7 @@ impl Default for Settings {
             font_size: 14.0,
             line_height: 1.5,
             tab_size: 4,
+            tab_inserts_spaces: false,
             cursor_width: 2,
             soft_wrap: true,
             show_whitespace: false,

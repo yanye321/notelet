@@ -153,6 +153,8 @@ pub struct EditorOptions {
     pub soft_wrap: bool,
     pub show_whitespace: bool,
     pub tab_size: u8,
+    /// 按 Tab 键插入空格；否则插入制表符 `\t`。
+    pub tab_inserts_spaces: bool,
     /// 自动配对括号与引号，规则见 [`crate::register_editing_rules`]。
     pub auto_close: bool,
     /// 智能 Home：先到首个非空白字符，再到行首。
@@ -171,6 +173,7 @@ impl Default for EditorOptions {
             smart_home: true,
             selection_highlight: true,
             tab_size: 4,
+            tab_inserts_spaces: false,
         }
     }
 }
@@ -208,7 +211,7 @@ impl TextEditor {
                 .auto_close(options.auto_close)
                 .tab_size(TabSize {
                     tab_size: usize::from(options.tab_size.max(1)),
-                    hard_tabs: false,
+                    hard_tabs: !options.tab_inserts_spaces,
                 })
                 .default_value(text)
         });
@@ -292,6 +295,19 @@ impl TextEditor {
         self.brackets.set(decorations, cx);
     }
 
+    /// 切换按 Tab 键插入空格还是制表符，对已打开的标签立即生效；不改已有文本。
+    pub fn set_tab_inserts_spaces(&mut self, spaces: bool, cx: &mut Context<Self>) {
+        self.state.update(cx, |state, cx| {
+            let tab = state.indent_tab_size();
+            state.set_tab_size(
+                TabSize {
+                    hard_tabs: !spaces,
+                    ..tab
+                },
+                cx,
+            );
+        });
+    }
     /// 开关「高亮相同文字」；关掉时清掉已有的高亮。
     pub fn set_selection_highlight(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.selection_highlight = enabled;
@@ -1323,6 +1339,21 @@ mod tests {
         let cursor = editor.read_with(cx, |editor, _| editor.cursor());
         assert_eq!((cursor.line, cursor.column), (2, 5));
         assert_eq!(cursor.selected_chars, 2);
+    }
+    #[gpui_kit::test]
+    fn tab_key_inserts_a_tab_unless_spaces_are_chosen(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "", window, cx)
+        });
+        cx.update(|window, cx| editor.update(cx, |editor, cx| editor.focus(window, cx)));
+
+        cx.simulate_keystrokes("tab");
+        assert_eq!(editor.read_with(cx, |editor, cx| editor.text(cx)), "\t");
+
+        editor.update(cx, |editor, cx| editor.set_tab_inserts_spaces(true, cx));
+        cx.simulate_keystrokes("tab");
+        assert_eq!(editor.read_with(cx, |editor, cx| editor.text(cx)), "\t    ");
     }
     #[gpui_kit::test]
     fn selection_highlight_marks_other_copies_on_one_line_only(cx: &mut TestAppContext) {
