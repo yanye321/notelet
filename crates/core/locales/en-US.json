@@ -583,7 +583,6 @@
     "locale_system": "System",
     "locale_zh": "简体中文",
     "locale_en": "English",
-    "restart_required": "Takes effect after restart",
     "group_layout": "Layout",
     "page_tools": "Tools",
     "group_tools": "Text Tools",

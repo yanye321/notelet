@@ -6,6 +6,7 @@
 
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::group_box::GroupBoxVariant;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::link::Link;
@@ -533,6 +534,8 @@ impl Workbench {
         let view = SettingsView::new("settings")
             .searchable(false)
             .sidebar_width(px(200.))
+            // 每个分组画成带边框的卡片，不同分组不再混在一起。
+            .with_group_variant(GroupBoxVariant::Outline)
             .pages(pages);
         let view = match &self.settings_state {
             Some(state) => view.state(state),
@@ -794,8 +797,7 @@ impl Workbench {
                 ),
             )
             .default_value(SharedString::default()),
-        )
-        .description(t("settings.restart_required"));
+        );
 
         // 通用：和外观、编辑无关的行为，以及与系统的集成。
         let general = SettingPage::new(t("settings.page_general"))
