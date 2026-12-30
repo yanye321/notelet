@@ -656,6 +656,8 @@
     "smart_home_hint": "Home goes to the first non-blank character of the line, and to the line start when pressed again",
     "selection_highlight": "Highlight matching text",
     "selection_highlight_hint": "After selecting text, highlights the same text in the current tab; only for selections on a single line of up to 200 characters",
+    "column_selection_by_line": "Column selection ignores soft wrap",
+    "column_selection_by_line_hint": "When Alt-dragging a column selection, a line that wraps onto several rows still gets one cursor; when off, every displayed row gets one",
     "closed_draft_days": "Keep Closed Drafts (days)",
     "closed_draft_days_hint": "Closed tabs stay in Recently Closed for this many days and can be reopened any time; after that their draft files are deleted. 0 keeps them forever. Open tabs are never affected",
     "network_images": "Load Network Images",

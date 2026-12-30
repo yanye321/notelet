@@ -2346,6 +2346,7 @@ dependencies = [
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
+ "unicode-width",
  "web-time",
  "windows 0.62.2",
 ]

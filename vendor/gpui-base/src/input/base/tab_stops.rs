@@ -136,6 +136,49 @@ fn expanded_layout(layout: &LineLayout, text: &str, stop: Pixels) -> Option<Line
     })
 }
 
+/// Visual columns of one grapheme for a block selection: a wide character (CJK and the
+/// like) takes two, a tab runs to the next multiple of `tab_size` after `column`.
+///
+/// Notelet patch, with [`visual_columns`] and [`index_for_visual_column`].
+pub(crate) fn grapheme_columns(grapheme: &str, column: usize, tab_size: usize) -> usize {
+    if grapheme == "\t" {
+        let tab_size = tab_size.max(1);
+        return tab_size - column % tab_size;
+    }
+    unicode_width::UnicodeWidthStr::width(grapheme)
+}
+
+/// Visual columns of `text`, counted from column 0.
+pub(crate) fn visual_columns(text: &str, tab_size: usize) -> usize {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    text.graphemes(true).fold(0, |column, grapheme| {
+        column + grapheme_columns(grapheme, column, tab_size)
+    })
+}
+
+/// The grapheme boundary of `text` nearest to visual column `column` (a column in the
+/// middle of a wide character goes to its left edge), and whether `column` lies past the
+/// end of `text`. Past the end the index is `text.len()`.
+pub(crate) fn index_for_visual_column(text: &str, column: usize, tab_size: usize) -> (usize, bool) {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    let mut at = 0;
+    for (index, grapheme) in text.grapheme_indices(true) {
+        let width = grapheme_columns(grapheme, at, tab_size);
+        if column < at + width {
+            let index = if (column - at) * 2 <= width {
+                index
+            } else {
+                index + grapheme.len()
+            };
+            return (index, false);
+        }
+        at += width;
+    }
+    (text.len(), column > at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +222,22 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn visual_columns_count_wide_characters_twice() {
+        assert_eq!(visual_columns("ab", 4), 2);
+        assert_eq!(visual_columns("一二a", 4), 5);
+        assert_eq!(visual_columns("a\tb", 4), 5);
+        assert_eq!(visual_columns("e\u{301}", 4), 1);
+
+        // Column 5 of 「一二三四a六」 is before 「六」 and the middle of 「戊」 in 「甲乙丙丁戊」.
+        assert_eq!(index_for_visual_column("一二a六", 5, 4), ("一二a".len(), false));
+        assert_eq!(index_for_visual_column("甲乙丙", 3, 4), ("甲".len(), false));
+        assert_eq!(index_for_visual_column("甲乙丙", 4, 4), ("甲乙".len(), false));
+        assert_eq!(index_for_visual_column("ab", 2, 4), (2, false));
+        assert_eq!(index_for_visual_column("ab", 3, 4), (2, true));
+        assert_eq!(index_for_visual_column("", 0, 4), (0, false));
+        assert_eq!(index_for_visual_column("e\u{301}x", 1, 4), ("e\u{301}".len(), false));
+    }
     #[test]
     fn leaves_lines_without_tabs_alone() {
         assert!(expanded_layout(&layout("abc", 10., 0.), "abc", px(40.)).is_none());

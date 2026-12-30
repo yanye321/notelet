@@ -50,6 +50,7 @@ use crate::input::{
     EditorLineNumberRenderer, InputEdit, InputExtras as _, Position, RopeExt as _,
     element::RIGHT_MARGIN,
     layout::{InputHit, InputHitArea, LastLayout},
+    tab_stops::{index_for_visual_column, visual_columns},
 };
 use crate::overscroll::Overscroll;
 use crate::{AutoScroll, StepAction, TestSupportExt as _};
@@ -357,27 +358,47 @@ pub(crate) fn init(cx: &mut App) {
     ]);
 }
 
-/// A mouse position resolved for a columnar (block) selection.
+/// A position resolved for a columnar (block) selection.
 ///
-/// A position past the end of a short row has no glyph to land on, so `offset` clips to
-/// that row's end and `columns_past_line_end` keeps what the clip dropped. Together they
-/// say which column the pointer really reached, which is what a block spanning rows of
-/// different lengths has to be measured in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Notelet patch: a block is measured in visual columns, where a wide character (CJK and
+/// the like) takes two and a tab runs to the next tab stop, so rows of different scripts
+/// line up the way they are drawn. The point sits `extra` visual columns (fractional, as
+/// the pointer may be between glyphs or past the end of the row) after the text up to
+/// `offset`, counted from the start of the row `offset` is on.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct ColumnarPoint {
     offset: usize,
-    columns_past_line_end: usize,
+    extra: f64,
 }
 
 impl ColumnarPoint {
+    /// `offset`, and `columns_past_line_end` more columns after it.
     pub(super) fn new(offset: usize, columns_past_line_end: usize) -> Self {
         Self {
             offset,
-            columns_past_line_end,
+            extra: columns_past_line_end as f64,
+        }
+    }
+
+    /// `columns` visual columns after `row_start`, the start of a display row.
+    fn at_columns(row_start: usize, columns: f64) -> Self {
+        Self {
+            offset: row_start,
+            extra: columns,
         }
     }
 }
 
+/// Notelet patch: whether a block selection takes one range per buffer line, ignoring soft
+/// wrap (like Zed), instead of one per display row (like VS Code, and the default).
+static COLUMN_SELECTION_BY_BUFFER_LINE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Make block selections take one range per buffer line, ignoring soft wrap, or one per
+/// display row. Applies to every input from its next block selection.
+pub fn set_column_selection_by_buffer_line(enabled: bool) {
+    COLUMN_SELECTION_BY_BUFFER_LINE.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
 /// The document and selections a paste was asked to replace, taken when the
 /// `Paste` action ran so a clipboard read that resolves later can tell
 /// whether it still applies. See [`InputBaseState::paste_target`].
@@ -2928,12 +2949,13 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     /// Build a columnar (block) selection spanning the rows between the two
-    /// points, one selection per display row at the same column span.
+    /// points, one selection per row at the same visual column span.
     ///
-    /// The span keeps the columns the pointer sat past the end of a short row, so a row
-    /// that runs out of text does not narrow the block for the rows that do reach that
-    /// far. Each row is then clipped to its own end, selecting as much of the span as it
-    /// actually has.
+    /// Notelet patch: a row is a buffer line or a display row, see
+    /// [`set_column_selection_by_buffer_line`]. A row that ends before the block's left
+    /// edge takes no part, as in VS Code and Zed; a row that ends inside the block is
+    /// selected up to its end. When no row reaches the block, a caret stays where it
+    /// started.
     pub(super) fn build_columnar_selection(
         &mut self,
         start: ColumnarPoint,
@@ -2946,45 +2968,94 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         self.undo_manager.break_transaction_coalescing();
 
-        let (start_row, start_col) = self.columnar_row_column(start);
-        let (end_row, end_col) = self.columnar_row_column(end);
-        let (start_row, end_row) = (start_row.min(end_row), start_row.max(end_row));
-        let (start_col, end_col) = (start_col.min(end_col), start_col.max(end_col));
+        let by_line = COLUMN_SELECTION_BY_BUFFER_LINE.load(std::sync::atomic::Ordering::Relaxed);
+        let tab_size = self.mode.tab_size().tab_size;
+        let (start_row, start_col) = self.columnar_row_column(start, by_line, tab_size);
+        let (end_row, end_col) = self.columnar_row_column(end, by_line, tab_size);
+        let reversed = end_col < start_col;
+        let (top, bottom) = (start_row.min(end_row), start_row.max(end_row));
+        let (left, right) = (start_col.min(end_col), start_col.max(end_col));
 
-        let mut new_selections = Vec::with_capacity(end_row - start_row + 1);
-        for row in start_row..=end_row {
-            if self.display_map.is_spacer_row(row) {
+        let mut new_selections = Vec::with_capacity(bottom - top + 1);
+        for row in top..=bottom {
+            let Some(range) = self.columnar_row_range(row, by_line) else {
+                continue;
+            };
+            let text = self.text.slice(range.clone()).to_string();
+            let (left_ix, past_end) = index_for_visual_column(&text, left, tab_size);
+            if past_end {
                 continue;
             }
-            let sel_start = self
-                .display_map
-                .display_row_column_to_offset(row, start_col);
-            let sel_end = self.display_map.display_row_column_to_offset(row, end_col);
+            let (right_ix, _) = index_for_visual_column(&text, right, tab_size);
             let id = self.selections.generate_id();
-            let sel_start = self.text.clip_offset(sel_start, Bias::Left);
-            let sel_end = self.text.clip_offset(sel_end, Bias::Left);
-            new_selections.push(CursorSelection::new(id, sel_start, sel_end));
+            let mut selection = CursorSelection::new(
+                id,
+                self.text.clip_offset(range.start + left_ix, Bias::Left),
+                self.text.clip_offset(range.start + right_ix, Bias::Left),
+            );
+            selection.reversed = reversed && selection.start < selection.end;
+            new_selections.push(selection);
+        }
+
+        if new_selections.is_empty()
+            && let Some(range) = self.columnar_row_range(start_row, by_line)
+        {
+            let text = self.text.slice(range.clone()).to_string();
+            let (ix, _) = index_for_visual_column(&text, start_col, tab_size);
+            let offset = self.text.clip_offset(range.start + ix, Bias::Left);
+            let id = self.selections.generate_id();
+            new_selections.push(CursorSelection::new(id, offset, offset));
+        }
+        if new_selections.is_empty() {
+            return;
         }
 
         self.selections.replace_all(new_selections);
         cx.notify();
     }
 
-    /// Resolve a columnar point to the display row it is on and the column it reaches,
-    /// counting the columns beyond the row's end so a short row keeps the full span.
-    fn columnar_row_column(&self, point: ColumnarPoint) -> (usize, usize) {
-        let display_point = self.display_map.offset_to_wrap_display_point(point.offset);
-        let row = self
-            .display_map
-            .wrap_row_to_display_row(display_point.row)
-            .unwrap_or_else(|| {
-                self.display_map
-                    .nearest_visible_display_row(display_point.row)
-            });
+    /// The row a columnar point is on (a buffer line, or a display row) and the visual
+    /// column it reaches, rounded to a whole column.
+    fn columnar_row_column(
+        &self,
+        point: ColumnarPoint,
+        by_line: bool,
+        tab_size: usize,
+    ) -> (usize, usize) {
+        let offset = point.offset.min(self.text.len());
+        let (row, row_start) = if by_line {
+            let row = self.text.offset_to_point(offset).row;
+            (row, self.text.line_start_offset(row))
+        } else {
+            let row = self.display_map.offset_to_display_row(offset, false);
+            (row, self.display_map.display_row_column_to_offset(row, 0))
+        };
+        let before = self.text.slice(row_start.min(offset)..offset).to_string();
+        let column = visual_columns(&before, tab_size) as f64 + point.extra;
 
-        (row, display_point.column + point.columns_past_line_end)
+        (row, column.round().max(0.) as usize)
     }
 
+    /// The text range of a row of a columnar selection, without its line break; `None` for
+    /// a spacer row, which has no text.
+    fn columnar_row_range(&self, row: usize, by_line: bool) -> Option<Range<usize>> {
+        if by_line {
+            if row >= self.text.lines_len() {
+                return None;
+            }
+            let start = self.text.line_start_offset(row);
+            return Some(start..start + self.text.line_len(row));
+        }
+
+        if self.display_map.is_spacer_row(row) {
+            return None;
+        }
+        let start = self.display_map.display_row_column_to_offset(row, 0);
+        let end = self
+            .display_map
+            .display_row_column_to_offset(row, self.text.len());
+        Some(start..end.max(start))
+    }
     pub(super) fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
@@ -3039,8 +3110,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         self.selecting = true;
-        let (offset, line_end_affinity, columns_past_line_end) =
-            self.resolve_mouse_position(event.position);
+        let (offset, line_end_affinity, columnar) = self.resolve_mouse_position(event.position);
 
         if M::on_click(self, event, offset, window, cx) {
             return;
@@ -3082,7 +3152,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             {
                 // Alt+Shift starts a block; Linux also accepts Ghostty's Ctrl+Alt.
                 // Mark selecting so the drag handler extends the block.
-                self.column_select_start = Some(ColumnarPoint::new(offset, columns_past_line_end));
+                self.column_select_start = Some(columnar);
                 self.selecting = true;
                 self.move_to_with_affinity(offset, None, line_end_affinity, cx);
                 return;
@@ -3090,7 +3160,7 @@ impl<M: InputModeKind> InputBaseState<M> {
                 self.add_cursor_at(offset, cx);
                 // Keep click-to-add behavior, but use this press as the block
                 // anchor if the user continues dragging with the left button.
-                self.column_select_start = Some(ColumnarPoint::new(offset, columns_past_line_end));
+                self.column_select_start = Some(columnar);
                 return;
             }
         }
@@ -4505,21 +4575,25 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     /// Resolve a mouse position to a text offset, the caret affinity to use for it, and
-    /// how many columns the pointer sits past the end of that row.
+    /// where it is for a columnar selection (Notelet patch: see [`ColumnarPoint`]).
     ///
     /// Only a columnar selection needs the third value; everywhere else a position past
     /// the end of a row means the end of that row, and
     /// [`Self::index_for_mouse_position`] is the call to make.
-    pub(super) fn resolve_mouse_position(&self, position: Point<Pixels>) -> (usize, bool, usize) {
+    pub(super) fn resolve_mouse_position(
+        &self,
+        position: Point<Pixels>,
+    ) -> (usize, bool, ColumnarPoint) {
+        let tab_size = self.mode.tab_size().tab_size;
         // If the text is empty, always return 0
         if self.text.len() == 0 {
-            return (0, false, 0);
+            return (0, false, ColumnarPoint::new(0, 0));
         }
 
         let (Some(bounds), Some(last_layout)) =
             (self.last_bounds.as_ref(), self.last_layout.as_ref())
         else {
-            return (0, false, 0);
+            return (0, false, ColumnarPoint::new(0, 0));
         };
 
         let line_height = last_layout.line_height;
@@ -4573,25 +4647,28 @@ impl<M: InputModeKind> InputBaseState<M> {
             if self.is_single_line() {
                 let local_index = line_layout.closest_index_for_x(pos.x, last_layout);
                 // A single line never wraps, so there is no boundary to disambiguate.
-                return (
-                    self.resolve_index(line_start_offset + local_index),
-                    false,
-                    0,
-                );
+                let offset = self.resolve_index(line_start_offset + local_index);
+                return (offset, false, ColumnarPoint::new(offset, 0));
             }
 
             // Check if mouse is in this line's bounds
             if let Some((local_index, line_end_affinity)) =
                 line_layout.closest_index_for_position(pos, last_layout)
             {
-                return (
-                    self.resolve_index(line_start_offset + local_index),
-                    line_end_affinity,
-                    line_layout.columns_past_line_end(pos, last_layout),
-                );
+                let offset = self.resolve_index(line_start_offset + local_index);
+                let columnar = line_layout
+                    .columnar_position(pos, last_layout, tab_size)
+                    .map_or(ColumnarPoint::new(offset, 0), |(row_start, columns)| {
+                        ColumnarPoint::at_columns(
+                            self.resolve_index(line_start_offset + row_start),
+                            columns,
+                        )
+                    });
+                return (offset, line_end_affinity, columnar);
             } else if pos.y < px(0.) {
                 // Mouse is above this line, return start of this line
-                return (self.resolve_index(line_start_offset), false, 0);
+                let offset = self.resolve_index(line_start_offset);
+                return (offset, false, ColumnarPoint::new(offset, 0));
             }
 
             y_offset += height + ghost_height + spacer_below;
@@ -4608,14 +4685,16 @@ impl<M: InputModeKind> InputBaseState<M> {
             .map(|((line_layout, pos), line_start)| {
                 let last_row_top = (line_layout.size(line_height).height - line_height).max(px(0.));
                 let pos = point(pos.x, last_row_top);
-                (
-                    self.resolve_index(line_start + line_layout.len()),
-                    false,
-                    line_layout.columns_past_line_end(pos, last_layout),
-                )
+                let offset = self.resolve_index(line_start + line_layout.len());
+                let columnar = line_layout
+                    .columnar_position(pos, last_layout, tab_size)
+                    .map_or(ColumnarPoint::new(offset, 0), |(row_start, columns)| {
+                        ColumnarPoint::at_columns(self.resolve_index(line_start + row_start), columns)
+                    });
+                (offset, false, columnar)
             });
 
-        last_position.unwrap_or((self.text.len(), false, 0))
+        last_position.unwrap_or((self.text.len(), false, ColumnarPoint::new(self.text.len(), 0)))
     }
 
     /// Map a display byte index back to a text offset, undoing the mask expansion when the input
@@ -4957,11 +5036,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         self.auto_scroll.last_drag_position = Some(event.position);
-        let (offset, line_end_affinity, columns_past_line_end) =
-            self.resolve_mouse_position(event.position);
+        let (offset, line_end_affinity, columnar) = self.resolve_mouse_position(event.position);
         if let Some(start) = self.column_select_start {
-            let end = ColumnarPoint::new(offset, columns_past_line_end);
-            self.build_columnar_selection(start, end, cx);
+            self.build_columnar_selection(start, columnar, cx);
         } else {
             self.select_to_with_affinity(offset, line_end_affinity, cx);
         }
@@ -4973,11 +5050,9 @@ impl<M: InputModeKind> InputBaseState<M> {
             self.auto_scroll.set(scroll_delta, cx, |delta, state, cx| {
                 state.scroll_by_y_f64(f64::from(f32::from(delta)), cx);
                 if let Some(pos) = state.auto_scroll.last_drag_position {
-                    let (offset, line_end_affinity, columns_past_line_end) =
-                        state.resolve_mouse_position(pos);
+                    let (offset, line_end_affinity, columnar) = state.resolve_mouse_position(pos);
                     if let Some(start) = state.column_select_start {
-                        let end = ColumnarPoint::new(offset, columns_past_line_end);
-                        state.build_columnar_selection(start, end, cx);
+                        state.build_columnar_selection(start, columnar, cx);
                     } else {
                         state.select_to_with_affinity(offset, line_end_affinity, cx);
                     }
@@ -15449,6 +15524,156 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn test_columnar_selection_skips_rows_short_of_the_block(cx: &mut TestAppContext) {
+        let view = multi_line(cx);
+        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        let input = view.input;
+
+        // Notelet patch: the empty row and the two-character row end before column 4.
+        // `setup_cursors` drops empty lines, so the text is set directly.
+        cx.update(|window, cx| {
+            input.update(cx, |state, cx| {
+                state.set_value("abcdef\n\nab\nabcdef", window, cx);
+                state.build_columnar_selection(
+                    ColumnarPoint::new(4, 0),
+                    ColumnarPoint::new(15, 0),
+                    cx,
+                );
+                let ranges: Vec<_> = state.selections.iter().map(|s| (s.start, s.end)).collect();
+                assert_eq!(ranges, vec![(4, 4), (15, 15)]);
+
+                // No row reaches the block: a caret stays where it started.
+                state.build_columnar_selection(
+                    ColumnarPoint::new(7, 3),
+                    ColumnarPoint::new(8, 5),
+                    cx,
+                );
+                let ranges: Vec<_> = state.selections.iter().map(|s| (s.start, s.end)).collect();
+                assert_eq!(ranges, vec![(7, 7)]);
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn test_columnar_selection_counts_wide_characters_twice(cx: &mut TestAppContext) {
+        let view = multi_line(cx);
+        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        let input = view.input;
+
+        // Notelet patch: before 「六」 is column 9; it falls in the middle of 「戊」 and 「硼」.
+        let text = "一二三四a六七八九\n甲乙丙丁戊已庚辛\n氢氦锂铍硼碳氮氧氟氖";
+        setup_cursors(&mut cx, &input, text);
+        let second = "一二三四a六七八九\n".len();
+        let third = second + "甲乙丙丁戊已庚辛\n".len();
+        cx.update(|_, cx| {
+            input.update(cx, |state, cx| {
+                state.build_columnar_selection(
+                    ColumnarPoint::new("一二三四a".len(), 0),
+                    ColumnarPoint::new(third, 9),
+                    cx,
+                );
+                let ranges: Vec<_> = state.selections.iter().map(|s| (s.start, s.end)).collect();
+                let before_six = "一二三四a".len();
+                let before_wu = second + "甲乙丙丁".len();
+                let before_peng = third + "氢氦锂铍".len();
+                assert_eq!(
+                    ranges,
+                    vec![
+                        (before_six, before_six),
+                        (before_wu, before_wu),
+                        (before_peng, before_peng)
+                    ]
+                );
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn test_alt_drag_over_wide_characters_leaves_carets(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let view = InputView::<EditorMode>::new(cx);
+        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        setup_cursors(&mut cx, &view.input, "|一二三四a六七八九\n甲乙丙丁戊已庚辛\n氢氦锂铍硼碳氮氧氟氖");
+        cx.update(|window, cx| {
+            view.input.update(cx, |state, cx| state.focus(window, cx));
+        });
+        // In a real font a CJK glyph is a little narrower than two narrow ones, so the x
+        // before 「六」 falls in the middle of 「硼」 two rows down. The test font draws every
+        // glyph one width, so the drag ends in the middle of 「硼」 to stand for that.
+        let (start, end) = view.input.read_with(&cx, |state, _| {
+            let layout = state.last_layout.as_ref().unwrap();
+            let origin = state.last_bounds.unwrap().origin;
+            let x_of = |row: usize, index: usize| {
+                layout.line_number_width
+                    + layout.lines[row]
+                        .position_for_index(index, layout, false)
+                        .unwrap()
+                        .x
+            };
+            let peng = "氢氦锂铍".len();
+            let middle = (x_of(2, peng) + x_of(2, peng + "硼".len())) / 2.;
+            (
+                origin + point(x_of(0, "一二三四a".len()), layout.line_height * 0.5),
+                origin + point(middle, layout.line_height * 2.5),
+            )
+        });
+        let modifiers = gpui::Modifiers {
+            alt: true,
+            shift: true,
+            ..Default::default()
+        };
+        cx.simulate_mouse_down(start, MouseButton::Left, modifiers);
+        cx.simulate_mouse_move(end, MouseButton::Left, modifiers);
+        cx.simulate_mouse_up(end, MouseButton::Left, modifiers);
+        view.input.read_with(&cx, |state, _| {
+            assert_eq!(state.selections.len(), 3);
+            assert!(state.selections.iter().all(|s| s.start == s.end));
+        });
+    }
+
+    #[gpui::test]
+    fn test_columnar_selection_by_buffer_line_ignores_soft_wrap(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let view = InputView::<EditorMode>::build_editor(cx, |state| state.soft_wrap(true));
+        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        let input = view.input;
+
+        let long = "word ".repeat(200);
+        let text = format!("{long}\nab\ncd");
+        cx.update(|window, cx| {
+            input.update(cx, |state, cx| state.set_value(text, window, cx));
+        });
+        cx.run_until_parked();
+        let last = long.len() + "\nab\n".len();
+        let wrapped = input.read_with(&cx, |state, _| state.display_map.wrap_row_count());
+        assert!(wrapped > 3, "the long line must wrap");
+
+        let rows = |by_line: bool, cx: &mut VisualTestContext| {
+            set_column_selection_by_buffer_line(by_line);
+            let ranges = cx.update(|_, cx| {
+                input.update(cx, |state, cx| {
+                    state.build_columnar_selection(
+                        ColumnarPoint::new(1, 0),
+                        ColumnarPoint::new(last + 1, 0),
+                        cx,
+                    );
+                    state
+                        .selections
+                        .iter()
+                        .map(|s| (s.start, s.end))
+                        .collect::<Vec<_>>()
+                })
+            });
+            set_column_selection_by_buffer_line(false);
+            ranges
+        };
+        assert_eq!(
+            rows(true, &mut cx),
+            vec![(1, 1), (long.len() + 2, long.len() + 2), (last + 1, last + 1)]
+        );
+        assert_eq!(rows(false, &mut cx).len(), wrapped);
+    }
     #[gpui::test]
     fn test_multi_cursor_paste_distributes_lines(cx: &mut TestAppContext) {
         let view = multi_line(cx);

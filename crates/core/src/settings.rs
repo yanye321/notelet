@@ -253,6 +253,8 @@ pub struct Settings {
     pub smart_home: bool,
     /// 选中一段文字后，高亮当前标签里相同的文字（限制见 `notelet-shell`）。
     pub selection_highlight: bool,
+    /// 列选择（Alt 拖动）按逻辑行放光标，忽略软换行；关掉时每个显示行各放一个。
+    pub column_selection_by_line: bool,
     /// 自动保存防抖时间，毫秒。
     pub autosave_ms: u64,
     /// 是否持久化草稿；关闭后退出即丢弃，适合处理敏感内容。
@@ -326,6 +328,7 @@ impl Default for Settings {
             auto_close: true,
             smart_home: true,
             selection_highlight: true,
+            column_selection_by_line: true,
             autosave_ms: 500,
             persist_drafts: true,
             closed_draft_days: 7,

@@ -656,6 +656,8 @@
     "smart_home_hint": "Home 先到行首的第一个非空白字符，再按一次到行首",
     "selection_highlight": "高亮相同文字",
     "selection_highlight_hint": "选中一段文字后，高亮当前标签里相同的文字；只在单行、不超过 200 个字符的选区上生效",
+    "column_selection_by_line": "列选择忽略软换行",
+    "column_selection_by_line_hint": "按住 Alt 拖动做列选择时，一行折成几行显示也只放一个光标；关闭后每个显示行各放一个",
     "closed_draft_days": "关闭的草稿保留天数",
     "closed_draft_days_hint": "关闭的标签会在「最近关闭」里保留这么多天，可随时重新打开；过期后删除它的草稿文件。0 表示永久保留。打开着的标签不受影响",
     "network_images": "加载网络图片",

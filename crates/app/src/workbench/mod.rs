@@ -1791,6 +1791,7 @@ impl Workbench {
             || settings.font_family != before.font_family
             || settings.font_size != before.font_size
             || settings.cursor_width != before.cursor_width
+            || settings.column_selection_by_line != before.column_selection_by_line
         {
             apply_settings(settings, Some(window), cx);
             // apply_settings 按设置里的字号设回 100%，缩放着的要重新套上。
@@ -2203,7 +2204,7 @@ const CURSOR_BLINK_IDLE: Duration = Duration::from_secs(10);
 /// 主题自带的界面字体，用户清空界面字体设置时恢复它。
 static DEFAULT_UI_FONT: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
 
-/// 应用设置中的主题、字体与光标闪烁。界面语言只在启动时决定。
+/// 应用设置中的主题、字体与光标闪烁。光标粗细与列选择方式也在这里设置。界面语言由 `change_settings` 处理。
 pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut App) {
     match settings.theme {
         ThemeSetting::System => Theme::sync_system_appearance(window, cx),
@@ -2233,6 +2234,7 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
 
     set_cursor_blink(true, cx);
     gpui_kit::base::input::set_cursor_width(f32::from(settings.cursor_width));
+    gpui_kit::base::input::set_column_selection_by_buffer_line(settings.column_selection_by_line);
 }
 
 /// 窗口在前台时光标按 [`CURSOR_BLINK_INTERVAL`] 闪烁，失去焦点后常亮。

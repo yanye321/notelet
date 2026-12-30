@@ -940,6 +940,19 @@ impl Workbench {
                         .description(t("settings.selection_highlight_hint")),
                     )
                     .item(
+                        switch(
+                            "settings.column_selection_by_line",
+                            s.column_selection_by_line,
+                            defaults.column_selection_by_line,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| {
+                                    s.column_selection_by_line = value
+                                });
+                            },
+                        )
+                        .description(t("settings.column_selection_by_line_hint")),
+                    )
+                    .item(
                         number(
                             "settings.cursor_width",
                             f64::from(s.cursor_width),
