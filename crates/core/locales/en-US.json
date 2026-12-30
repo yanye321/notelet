@@ -172,6 +172,7 @@
     "json_validate": "Validate JSON",
     "json_escape": "Escape JSON string",
     "json_unescape": "Unescape JSON string",
+    "unescape_loose": "Lenient unescape",
     "url_encode": "URL encode",
     "url_decode": "URL decode",
     "base64_encode": "Base64 encode",

@@ -134,6 +134,7 @@ fn default_icon_name(op: &dyn TextOp) -> &'static str {
         "json_to_toml" => "repeat",
         "json_to_yaml" => "repeat",
         "json_unescape" => "remove-formatting",
+        "unescape_loose" => "remove-formatting",
         "json_validate" => "shield-check",
         "jwt_decode" => "key",
         "kebab_case" => "minus",

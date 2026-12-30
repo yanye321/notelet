@@ -281,6 +281,83 @@ impl TextOp for JsonUnescape {
     }
 }
 
+/// 宽松去转义：只还原常见的反斜杠写法，不要求整体是合法的 JSON 字符串。
+///
+/// 处理 `\n \r \t \0 \" \' \/ \\ \<空格>`、`\xHH` 与 `\uXXXX`；别的反斜杠序列原样保留，不报错。
+/// 适合 YAML 双引号串（如 kubectl 输出）这类夹着 `\ ` 或没转义引号的文本。
+pub struct UnescapeLoose;
+
+impl TextOp for UnescapeLoose {
+    fn id(&self) -> &'static str {
+        "unescape_loose"
+    }
+
+    fn label_key(&self) -> &'static str {
+        "op.unescape_loose"
+    }
+
+    fn category(&self) -> OpCategory {
+        OpCategory::Json
+    }
+
+    fn scope(&self) -> OpScope {
+        OpScope::Selection
+    }
+
+    fn apply(&self, input: OpInput<'_>) -> OpResult {
+        Ok(OpOutput::replace(unescape_loose(input.text)))
+    }
+}
+
+/// 见 [`UnescapeLoose`]。
+fn unescape_loose(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+
+        let Some(&next) = chars.peek() else {
+            out.push('\\');
+            break;
+        };
+        let simple = match next {
+            'n' => Some('\n'),
+            'r' => Some('\r'),
+            't' => Some('\t'),
+            '0' => Some('\0'),
+            '"' | '\'' | '/' | '\\' | ' ' => Some(next),
+            _ => None,
+        };
+        if let Some(simple) = simple {
+            out.push(simple);
+            chars.next();
+            continue;
+        }
+
+        let digits = match next {
+            'x' => 2,
+            'u' => 4,
+            _ => 0,
+        };
+        let mut ahead = chars.clone();
+        ahead.next();
+        let hex: String = ahead.by_ref().take(digits).collect();
+        let decoded = (digits > 0 && hex.len() == digits)
+            .then(|| u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32))
+            .flatten();
+        match decoded {
+            Some(decoded) => {
+                out.push(decoded);
+                chars = ahead;
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
 #[cfg(test)]
 mod tests {
     use super::{JsonEscape, JsonFormat, JsonMinify, JsonUnescape, JsonValidate};
@@ -355,6 +432,12 @@ mod tests {
         assert_eq!(run(&JsonUnescape, &format!("\"{escaped}\"")), raw);
     }
 
+    #[test]
+    fn loose_unescape_handles_yaml_double_quoted_text() {
+        use super::UnescapeLoose;
+        let input = r#"a\n\ \ b \"q\" \\ \x41\u4e2d \q \"#;
+        assert_eq!(run(&UnescapeLoose, input), "a\n  b \"q\" \\ A中 \\q \\");
+    }
     #[test]
     fn unescape_rejects_broken_escapes() {
         let error = apply(&JsonUnescape, "bad \\x escape").expect_err("invalid");

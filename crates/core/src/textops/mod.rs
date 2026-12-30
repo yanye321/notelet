@@ -281,6 +281,7 @@ pub fn registry() -> Vec<Box<dyn TextOp>> {
         Box::new(json::JsonValidate),
         Box::new(json::JsonEscape),
         Box::new(json::JsonUnescape),
+        Box::new(json::UnescapeLoose),
         Box::new(convert::JsonToYaml),
         Box::new(convert::JsonToToml),
         Box::new(convert::YamlToJson),

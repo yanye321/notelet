@@ -172,6 +172,7 @@
     "json_validate": "JSON 校验",
     "json_escape": "JSON 转义",
     "json_unescape": "JSON 去转义",
+    "unescape_loose": "宽松去转义",
     "url_encode": "URL 编码",
     "url_decode": "URL 解码",
     "base64_encode": "Base64 编码",
