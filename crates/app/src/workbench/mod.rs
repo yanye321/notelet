@@ -286,6 +286,8 @@ pub struct Workbench {
     find_decorated: Option<TabId>,
     /// 设置页里「插入时间格式」选了自定义：格式串恰好等于预设时也保持显示输入框。
     time_format_custom: bool,
+    /// Markdown 分屏里编辑器与预览的宽度分配；放在这里才能在切标签、切显示方式后保持。
+    preview_split: Entity<gpui_kit::component::ResizableState>,
     /// 实际生效的窗口材质（系统不支持时是 `None`），见 [`material::effective`]。
     material: WindowMaterial,
     /// 标签悬停与切换动画的状态。
@@ -376,6 +378,7 @@ impl Workbench {
             find: None,
             find_decorated: None,
             time_format_custom: false,
+            preview_split: cx.new(|_| gpui_kit::component::ResizableState::default()),
             material: WindowMaterial::None,
             tab_motion: motion::TabMotionState::default(),
             mini: None,

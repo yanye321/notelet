@@ -7,11 +7,13 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, h_resizable, resizable_panel,
+};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
 use notelet_core::session::PreviewMode;
 use notelet_core::session::TabId;
@@ -20,6 +22,9 @@ use notelet_shell::{
 };
 
 use super::{ChangeLanguage, CyclePreview, SetLanguage, SetPreview, Workbench};
+
+/// 分屏时编辑器与预览各自最窄的宽度。
+const SPLIT_MIN_WIDTH: f32 = 200.;
 
 /// 编辑后重新解析预览的防抖时间。
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -416,19 +421,25 @@ impl Workbench {
         // 按住 Ctrl 滚动滚轮缩放：只拦编辑器上的滚轮，预览照常滚动。
         let wheel = self.render_zoom_wheel_layer(cx);
         match (self.preview_mode(), preview) {
-            (PreviewMode::Split, Some(preview)) => h_flex()
-                .size_full()
+            // 中间的分隔条可以拖动，调整编辑器与预览的宽度。
+            (PreviewMode::Split, Some(preview)) => h_resizable("preview-split")
+                .with_state(&self.preview_split)
                 .child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .children(editor)
-                        .children(wheel),
+                    resizable_panel()
+                        .size_range(px(SPLIT_MIN_WIDTH)..Pixels::MAX)
+                        .child(
+                            div()
+                                .relative()
+                                .size_full()
+                                .children(editor)
+                                .children(wheel),
+                        ),
                 )
-                .child(div().w(px(1.)).h_full().bg(cx.theme().border))
-                .child(div().flex_1().min_w_0().h_full().child(preview))
+                .child(
+                    resizable_panel()
+                        .size_range(px(SPLIT_MIN_WIDTH)..Pixels::MAX)
+                        .child(div().size_full().child(preview)),
+                )
                 .into_any_element(),
             (PreviewMode::Preview, Some(preview)) => {
                 div().size_full().child(preview).into_any_element()
