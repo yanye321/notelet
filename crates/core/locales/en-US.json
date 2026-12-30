@@ -653,6 +653,8 @@
     "auto_close_hint": "Typing ( [ { \" adds the closing one; single quotes only in code languages. Not before text, or inside strings and comments",
     "smart_home": "Smart Home",
     "smart_home_hint": "Home goes to the first non-blank character of the line, and to the line start when pressed again",
+    "selection_highlight": "Highlight matching text",
+    "selection_highlight_hint": "After selecting text, highlights the same text in the current tab; only for selections on a single line of up to 200 characters",
     "closed_draft_days": "Keep Closed Drafts (days)",
     "closed_draft_days_hint": "Closed tabs stay in Recently Closed for this many days and can be reopened any time; after that their draft files are deleted. 0 keeps them forever. Open tabs are never affected",
     "network_images": "Load Network Images",

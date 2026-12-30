@@ -133,6 +133,9 @@ pub struct TextEditor {
     brackets: RangeDecorationCollection,
     /// 查找的全部匹配，由应用的查找栏设置。
     search_matches: RangeDecorationCollection,
+    /// 与选中文字相同的其他文字，见 [`Self::update_selection_matches`]。
+    selection_matches: RangeDecorationCollection,
+    selection_highlight: bool,
     /// 文本改过，括号方框要重新算。
     brackets_stale: bool,
     /// 智能 Home，见 [`Self::on_home`]。
@@ -154,6 +157,8 @@ pub struct EditorOptions {
     pub auto_close: bool,
     /// 智能 Home：先到首个非空白字符，再到行首。
     pub smart_home: bool,
+    /// 选中一段文字后高亮标签里相同的文字，限制见 [`SELECTION_HIGHLIGHT_MAX_CHARS`]。
+    pub selection_highlight: bool,
 }
 
 impl Default for EditorOptions {
@@ -164,10 +169,18 @@ impl Default for EditorOptions {
             show_whitespace: false,
             auto_close: true,
             smart_home: true,
+            selection_highlight: true,
             tab_size: 4,
         }
     }
 }
+
+/// 高亮相同文字的选区最多这么多个字符，且不能跨行（与 Zed、VS Code 一致）。
+const SELECTION_HIGHLIGHT_MAX_CHARS: usize = 200;
+/// 文档超过这么多字节就不高亮，免得每次选区变化都扫一遍大文件。
+const SELECTION_HIGHLIGHT_MAX_DOC_BYTES: usize = 1 << 20;
+/// 最多标出这么多处。
+const SELECTION_HIGHLIGHT_MAX_MATCHES: usize = 2000;
 
 /// 恢复滚动位置时，等待首次布局完成的最多帧数。
 const SCROLL_RESTORE_FRAMES: u32 = 10;
@@ -210,6 +223,7 @@ impl TextEditor {
             let cursor = cursor_info(&state, cx);
             if cursor != this.cursor || this.brackets_stale {
                 this.update_brackets(cx);
+                this.update_selection_matches(cx);
             }
             if cursor != this.cursor {
                 this.cursor = cursor;
@@ -218,8 +232,9 @@ impl TextEditor {
             this.report_scroll(cx);
         });
         let cursor = cursor_info(&state, cx);
-        let (brackets, search_matches) = state.update(cx, |state, cx| {
+        let (brackets, search_matches, selection_matches) = state.update(cx, |state, cx| {
             (
+                state.create_range_decorations_collection(Vec::new(), cx),
                 state.create_range_decorations_collection(Vec::new(), cx),
                 state.create_range_decorations_collection(Vec::new(), cx),
             )
@@ -234,6 +249,8 @@ impl TextEditor {
             pending_scroll: None,
             brackets,
             search_matches,
+            selection_matches,
+            selection_highlight: options.selection_highlight,
             brackets_stale: false,
             smart_home: options.smart_home,
             context_menu: None,
@@ -275,6 +292,64 @@ impl TextEditor {
         self.brackets.set(decorations, cx);
     }
 
+    /// 开关「高亮相同文字」；关掉时清掉已有的高亮。
+    pub fn set_selection_highlight(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.selection_highlight = enabled;
+        self.update_selection_matches(cx);
+    }
+
+    /// 选区是单行、非空白、不超过 [`SELECTION_HIGHLIGHT_MAX_CHARS`] 个字符时，
+    /// 给文档里其他相同的文字（区分大小写）画上底色。文档太大时不画。
+    fn update_selection_matches(&mut self, cx: &mut Context<Self>) {
+        let matches = self.selection_highlight_ranges(cx);
+        if matches.is_empty() && self.selection_matches.get_ranges(cx).is_empty() {
+            return;
+        }
+
+        let color = cx.theme().muted_foreground.opacity(0.4);
+        let decorations = matches
+            .into_iter()
+            .map(|range| {
+                RangeDecoration::new(range)
+                    .with_style(RangeDecorationStyle::Fill)
+                    .with_color(color)
+            })
+            .collect();
+        self.selection_matches.set(decorations, cx);
+    }
+
+    fn selection_highlight_ranges(&self, cx: &App) -> Vec<Range<usize>> {
+        if !self.selection_highlight {
+            return Vec::new();
+        }
+        let state = self.state.read(cx);
+        let rope = state.text();
+        let selections = state.selections();
+        let [(range, _)] = selections.as_slice() else {
+            return Vec::new();
+        };
+        if range.is_empty()
+            || range.len() > SELECTION_HIGHLIGHT_MAX_CHARS * 4
+            || rope.len() > SELECTION_HIGHLIGHT_MAX_DOC_BYTES
+        {
+            return Vec::new();
+        }
+
+        let selected = rope.slice(range.clone()).to_string();
+        if selected.contains('\n')
+            || selected.trim().is_empty()
+            || selected.chars().count() > SELECTION_HIGHLIGHT_MAX_CHARS
+        {
+            return Vec::new();
+        }
+
+        rope.to_string()
+            .match_indices(selected.as_str())
+            .map(|(start, found)| start..start + found.len())
+            .filter(|found| found != range)
+            .take(SELECTION_HIGHLIGHT_MAX_MATCHES)
+            .collect()
+    }
     /// 主光标的位置与选区大小。
     pub fn cursor(&self) -> CursorInfo {
         self.cursor
@@ -1248,6 +1323,40 @@ mod tests {
         let cursor = editor.read_with(cx, |editor, _| editor.cursor());
         assert_eq!((cursor.line, cursor.column), (2, 5));
         assert_eq!(cursor.selected_chars, 2);
+    }
+    #[gpui_kit::test]
+    fn selection_highlight_marks_other_copies_on_one_line_only(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let long = "x".repeat(super::SELECTION_HIGHLIGHT_MAX_CHARS + 1);
+        let text = format!("ab x ab\nab\n{long} {long}");
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), &text, window, cx)
+        });
+        let marked = |editor: &gpui_kit::Entity<TextEditor>,
+                      cx: &mut gpui_kit::VisualTestContext| {
+            cx.run_until_parked();
+            editor.read_with(cx, |editor, cx| editor.selection_matches.get_ranges(cx))
+        };
+
+        editor.update(cx, |editor, cx| editor.select_range(0..2, cx));
+        assert_eq!(marked(&editor, cx), vec![5..7, 8..10]);
+
+        // 跨行、过长、空白都不标。
+        editor.update(cx, |editor, cx| editor.select_range(0..10, cx));
+        assert!(marked(&editor, cx).is_empty());
+        let start = "ab x ab\nab\n".len();
+        editor.update(cx, |editor, cx| {
+            editor.select_range(start..start + long.len(), cx)
+        });
+        assert!(marked(&editor, cx).is_empty());
+        editor.update(cx, |editor, cx| editor.select_range(2..3, cx));
+        assert!(marked(&editor, cx).is_empty());
+
+        // 关掉开关后清掉。
+        editor.update(cx, |editor, cx| editor.select_range(0..2, cx));
+        assert_eq!(marked(&editor, cx).len(), 2);
+        editor.update(cx, |editor, cx| editor.set_selection_highlight(false, cx));
+        assert!(marked(&editor, cx).is_empty());
     }
     #[gpui_kit::test]
     fn single_edit_reselects_and_undoes_in_one_step(cx: &mut TestAppContext) {

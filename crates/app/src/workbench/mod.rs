@@ -497,6 +497,7 @@ impl Workbench {
             tab_size: self.settings.tab_size,
             auto_close: self.settings.auto_close,
             smart_home: self.settings.smart_home,
+            selection_highlight: self.settings.selection_highlight,
         }
     }
 
@@ -1818,6 +1819,12 @@ impl Workbench {
             let enabled = settings.smart_home;
             for editor in self.editors.values() {
                 editor.update(cx, |editor, _| editor.set_smart_home(enabled));
+            }
+        }
+        if settings.selection_highlight != before.selection_highlight {
+            let enabled = settings.selection_highlight;
+            for editor in self.editors.values() {
+                editor.update(cx, |editor, cx| editor.set_selection_highlight(enabled, cx));
             }
         }
         if !settings.persist_drafts && before.persist_drafts {

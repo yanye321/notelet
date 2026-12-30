@@ -249,6 +249,8 @@ pub struct Settings {
     pub auto_close: bool,
     /// 按 Home 先到行首的第一个非空白字符，再按一次到行首。
     pub smart_home: bool,
+    /// 选中一段文字后，高亮当前标签里相同的文字（限制见 `notelet-shell`）。
+    pub selection_highlight: bool,
     /// 自动保存防抖时间，毫秒。
     pub autosave_ms: u64,
     /// 是否持久化草稿；关闭后退出即丢弃，适合处理敏感内容。
@@ -320,6 +322,7 @@ impl Default for Settings {
             show_whitespace: false,
             auto_close: true,
             smart_home: true,
+            selection_highlight: true,
             autosave_ms: 500,
             persist_drafts: true,
             closed_draft_days: 7,

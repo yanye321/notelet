@@ -926,6 +926,17 @@ impl Workbench {
                         .description(t("settings.smart_home_hint")),
                     )
                     .item(
+                        switch(
+                            "settings.selection_highlight",
+                            s.selection_highlight,
+                            defaults.selection_highlight,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.selection_highlight = value);
+                            },
+                        )
+                        .description(t("settings.selection_highlight_hint")),
+                    )
+                    .item(
                         number(
                             "settings.tab_size",
                             f64::from(s.tab_size),
