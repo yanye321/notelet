@@ -250,6 +250,7 @@ fn setter<T: 'static>(
 /// 字号与制表符宽度的取值范围。
 const FONT_SIZE_RANGE: (f64, f64) = (8.0, 48.0);
 const TAB_SIZE_RANGE: (f64, f64) = (1.0, 16.0);
+const CURSOR_WIDTH_RANGE: (f64, f64) = (1.0, 6.0);
 const AUTOSAVE_RANGE: (f64, f64) = (100.0, 10_000.0);
 /// 「外观」页排第几，见 `setting_pages` 末尾。
 const PAGE_APPEARANCE: usize = 1;
@@ -935,6 +936,19 @@ impl Workbench {
                             },
                         )
                         .description(t("settings.selection_highlight_hint")),
+                    )
+                    .item(
+                        number(
+                            "settings.cursor_width",
+                            f64::from(s.cursor_width),
+                            f64::from(defaults.cursor_width),
+                            CURSOR_WIDTH_RANGE,
+                            1.0,
+                            |this, value, window, cx| {
+                                this.change_settings(window, cx, |s| s.cursor_width = value as u8);
+                            },
+                        )
+                        .description(t("settings.cursor_width_hint")),
                     )
                     .item(
                         number(

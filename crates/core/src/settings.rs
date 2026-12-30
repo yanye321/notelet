@@ -243,6 +243,8 @@ pub struct Settings {
     /// 行高倍数。
     pub line_height: f32,
     pub tab_size: u8,
+    /// 光标粗细，逻辑像素。
+    pub cursor_width: u8,
     pub soft_wrap: bool,
     pub show_whitespace: bool,
     /// 输入开括号或引号时自动补上闭合的那一个。
@@ -318,6 +320,7 @@ impl Default for Settings {
             font_size: 14.0,
             line_height: 1.5,
             tab_size: 4,
+            cursor_width: 2,
             soft_wrap: true,
             show_whitespace: false,
             auto_close: true,

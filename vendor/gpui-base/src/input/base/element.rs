@@ -24,7 +24,7 @@ use crate::{
     Scrollbar, ScrollbarPlacement, Side,
     input::{
         RopeExt as _,
-        blink_cursor::CURSOR_WIDTH,
+        blink_cursor::cursor_width,
         display_map::{FontSpan, LineLayout, WINDOWED_LINE_MIN_BYTES},
         long_lines::window_columns,
     },
@@ -592,7 +592,7 @@ pub(super) fn clamp_horizontal_scroll_offset(
     let caret_clearance = if text_align == TextAlign::Left {
         px(0.)
     } else {
-        -CURSOR_WIDTH
+        -cursor_width()
     };
     let min_offset = (input_width - scroll_width + caret_clearance).min(caret_clearance);
     offset.clamp(min_offset, px(0.))
@@ -1571,7 +1571,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
                         let safety_margin = match last_layout.text_align {
                             TextAlign::Left => RIGHT_MARGIN,
                             TextAlign::Right => px(0.),
-                            TextAlign::Center => CURSOR_WIDTH,
+                            TextAlign::Center => cursor_width(),
                         };
                         scroll_offset.x = if scroll_offset.x + cursor_pos.x
                             > (last_layout.text_width - safety_margin)
@@ -1610,7 +1610,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
                         cursor_x,
                         bounds.top() + cursor_pos.y + ((line_height - cursor_height) / 2.),
                     ),
-                    size(CURSOR_WIDTH, cursor_height),
+                    size(cursor_width(), cursor_height),
                 ),
                 is_active,
             });
@@ -1628,7 +1628,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
         for info in &mut cursor_infos {
             info.bounds.origin.x += scroll_offset.x;
             if last_layout.text_align == TextAlign::Right {
-                info.bounds.origin.x = info.bounds.origin.x.min(bounds.right() - CURSOR_WIDTH);
+                info.bounds.origin.x = info.bounds.origin.x.min(bounds.right() - cursor_width());
             }
         }
 
@@ -8224,7 +8224,7 @@ mod tests {
                     let minimum = if alignment == TextAlign::Left {
                         -overflow
                     } else {
-                        -overflow - CURSOR_WIDTH
+                        -overflow - cursor_width()
                     };
                     editor.update(cx, |state, _| {
                         state.text_align = alignment;

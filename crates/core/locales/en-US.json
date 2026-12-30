@@ -609,6 +609,8 @@
     "toolbar_empty": "No buttons; only the command palette is left",
     "menu_bar_pinned": "Always Show Menu Bar",
     "menu_bar_hint": "When off, the menu folds into the button at the left of the title bar; press Alt to show it",
+    "cursor_width": "Cursor Width",
+    "cursor_width_hint": "In pixels, 1 to 6",
     "tab_size": "Tab Width",
     "new_tabs_only": "Applies to tabs opened afterwards",
     "persist_drafts": "Save Drafts",

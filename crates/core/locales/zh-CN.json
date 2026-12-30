@@ -609,6 +609,8 @@
     "toolbar_empty": "没有按钮，只剩命令面板",
     "menu_bar_pinned": "菜单栏常驻展开",
     "menu_bar_hint": "关闭时折叠为标题栏左侧的菜单按钮，按 Alt 临时展开",
+    "cursor_width": "光标粗细",
+    "cursor_width_hint": "单位是像素，1 到 6",
     "tab_size": "制表符宽度",
     "new_tabs_only": "对之后打开的标签生效",
     "persist_drafts": "保存草稿",

@@ -1,3 +1,113 @@
+diff --git a/src/input/base/blink_cursor.rs b/src/input/base/blink_cursor.rs
+index 009d0fa..501218e 100644
+--- a/src/input/base/blink_cursor.rs
++++ b/src/input/base/blink_cursor.rs
+@@ -5,7 +5,24 @@ use web_time::Instant;
+ static INTERVAL: Duration = Duration::from_millis(500);
+ static PAUSE_DELAY: Duration = Duration::from_millis(300);
+ 
+-pub(super) const CURSOR_WIDTH: Pixels = px(1.);
++/// The caret width in logical pixels, stored as `f32` bits. Notelet patch: it was a constant 1 px.
++static CURSOR_WIDTH_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
++
++/// The width of the text caret.
++pub(super) fn cursor_width() -> Pixels {
++    px(f32::from_bits(
++        CURSOR_WIDTH_BITS.load(std::sync::atomic::Ordering::Relaxed),
++    ))
++}
++
++/// Set the width of the text caret in logical pixels, from 1 to 8. Every input
++/// reads it when it paints, so the caller only has to ask for a redraw.
++pub fn set_cursor_width(width: f32) {
++    CURSOR_WIDTH_BITS.store(
++        width.clamp(1., 8.).to_bits(),
++        std::sync::atomic::Ordering::Relaxed,
++    );
++}
+ 
+ /// Application-wide caret visibility policy.
+ ///
+diff --git a/src/input/base/element.rs b/src/input/base/element.rs
+index 8015a50..99a5b82 100644
+--- a/src/input/base/element.rs
++++ b/src/input/base/element.rs
+@@ -24,7 +24,7 @@ use crate::{
+     Scrollbar, ScrollbarPlacement, Side,
+     input::{
+         RopeExt as _,
+-        blink_cursor::CURSOR_WIDTH,
++        blink_cursor::cursor_width,
+         display_map::{FontSpan, LineLayout, WINDOWED_LINE_MIN_BYTES},
+         long_lines::window_columns,
+     },
+@@ -592,7 +592,7 @@ pub(super) fn clamp_horizontal_scroll_offset(
+     let caret_clearance = if text_align == TextAlign::Left {
+         px(0.)
+     } else {
+-        -CURSOR_WIDTH
++        -cursor_width()
+     };
+     let min_offset = (input_width - scroll_width + caret_clearance).min(caret_clearance);
+     offset.clamp(min_offset, px(0.))
+@@ -1571,7 +1571,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+                         let safety_margin = match last_layout.text_align {
+                             TextAlign::Left => RIGHT_MARGIN,
+                             TextAlign::Right => px(0.),
+-                            TextAlign::Center => CURSOR_WIDTH,
++                            TextAlign::Center => cursor_width(),
+                         };
+                         scroll_offset.x = if scroll_offset.x + cursor_pos.x
+                             > (last_layout.text_width - safety_margin)
+@@ -1610,7 +1610,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+                         cursor_x,
+                         bounds.top() + cursor_pos.y + ((line_height - cursor_height) / 2.),
+                     ),
+-                    size(CURSOR_WIDTH, cursor_height),
++                    size(cursor_width(), cursor_height),
+                 ),
+                 is_active,
+             });
+@@ -1628,7 +1628,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+         for info in &mut cursor_infos {
+             info.bounds.origin.x += scroll_offset.x;
+             if last_layout.text_align == TextAlign::Right {
+-                info.bounds.origin.x = info.bounds.origin.x.min(bounds.right() - CURSOR_WIDTH);
++                info.bounds.origin.x = info.bounds.origin.x.min(bounds.right() - cursor_width());
+             }
+         }
+ 
+@@ -8224,7 +8224,7 @@ mod tests {
+                     let minimum = if alignment == TextAlign::Left {
+                         -overflow
+                     } else {
+-                        -overflow - CURSOR_WIDTH
++                        -overflow - cursor_width()
+                     };
+                     editor.update(cx, |state, _| {
+                         state.text_align = alignment;
+diff --git a/src/input/base/state.rs b/src/input/base/state.rs
+index b2f4a58..365640a 100644
+--- a/src/input/base/state.rs
++++ b/src/input/base/state.rs
+@@ -41,7 +41,7 @@ use super::{
+ use crate::ScrollbarPlacement;
+ use crate::Side;
+ use crate::actions::{SelectDown, SelectLeft, SelectRight, SelectUp};
+-use crate::input::blink_cursor::CURSOR_WIDTH;
++use crate::input::blink_cursor::cursor_width;
+ use crate::input::movement::MoveDirection;
+ use crate::input::rope_ext::{
+     next_grapheme_boundary, next_word_end, previous_grapheme_boundary, previous_word_start,
+@@ -3569,7 +3569,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+         let safety_margin = match last_layout.text_align {
+             TextAlign::Left => RIGHT_MARGIN,
+             TextAlign::Right => px(0.),
+-            TextAlign::Center => CURSOR_WIDTH,
++            TextAlign::Center => cursor_width(),
+         };
+         if let Some(vi) = last_layout
+             .visible_buffer_lines
 diff --git a/src/input/editor/display_map/display_map.rs b/src/input/editor/display_map/display_map.rs
 index 1153d6c..232357a 100644
 --- a/src/input/editor/display_map/display_map.rs
@@ -595,3 +705,16 @@ index 3f75b02..dbbf8ed 100644
          self.wrapper.line(row)
      }
  
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index a3b0f99..81cc86f 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -97,7 +97,7 @@ pub(crate) fn init(cx: &mut App) {
+ 
+ pub use crate::number_input::{NumberInputEvent, NumberStep};
+ pub use base::{InputBase, InputContextMenuCapabilities, InputStyles};
+-pub use blink_cursor::CursorBlink;
++pub use blink_cursor::{CursorBlink, set_cursor_width};
+ pub use cursor::Selection;
+ pub use decorations::{
+     GutterDecoration, GutterDecorationCollection, OverviewRulerDecoration,

@@ -1790,6 +1790,7 @@ impl Workbench {
             || settings.ui_font_family != before.ui_font_family
             || settings.font_family != before.font_family
             || settings.font_size != before.font_size
+            || settings.cursor_width != before.cursor_width
         {
             apply_settings(settings, Some(window), cx);
             // apply_settings 按设置里的字号设回 100%，缩放着的要重新套上。
@@ -2231,6 +2232,7 @@ pub fn apply_settings(settings: &Settings, window: Option<&mut Window>, cx: &mut
     });
 
     set_cursor_blink(true, cx);
+    gpui_kit::base::input::set_cursor_width(f32::from(settings.cursor_width));
 }
 
 /// 窗口在前台时光标按 [`CURSOR_BLINK_INTERVAL`] 闪烁，失去焦点后常亮。

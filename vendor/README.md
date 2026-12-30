@@ -40,7 +40,7 @@ $d = $d.Replace("a/target/pristine/src/", "a/crates/gpui_platform_windows/src/")
 
 - 来源：crates.io `gpui-base` 1.0.0（gpui-kit 的输入框与编辑器所在的 crate）。
 - 只拷了 `src/`、`Cargo.toml`（去掉了 `[[test]]`、`[[bench]]`，对应的目录没拷）和 `LICENSE-APACHE`。
-- 改动：`gpui-base.patch`，相对原版 `src/` 生成。只改了 `input/editor/display_map/` 下的 `text_wrapper.rs`、`wrap_map.rs`、`display_map.rs`。
+- 改动：`gpui-base.patch`，相对原版 `src/` 生成。改了两处：`input/editor/display_map/` 下的 `text_wrapper.rs`、`wrap_map.rs`、`display_map.rs`（见下）；`input/base/blink_cursor.rs` 等把光标宽度从常量 1 px 改成可设置的 `set_cursor_width`（设置里的「光标粗细」，上游没有这个选项）。
 
 ### 为什么打补丁
 

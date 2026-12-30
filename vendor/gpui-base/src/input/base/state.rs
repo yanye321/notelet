@@ -41,7 +41,7 @@ use super::{
 use crate::ScrollbarPlacement;
 use crate::Side;
 use crate::actions::{SelectDown, SelectLeft, SelectRight, SelectUp};
-use crate::input::blink_cursor::CURSOR_WIDTH;
+use crate::input::blink_cursor::cursor_width;
 use crate::input::movement::MoveDirection;
 use crate::input::rope_ext::{
     next_grapheme_boundary, next_word_end, previous_grapheme_boundary, previous_word_start,
@@ -3569,7 +3569,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         let safety_margin = match last_layout.text_align {
             TextAlign::Left => RIGHT_MARGIN,
             TextAlign::Right => px(0.),
-            TextAlign::Center => CURSOR_WIDTH,
+            TextAlign::Center => cursor_width(),
         };
         if let Some(vi) = last_layout
             .visible_buffer_lines

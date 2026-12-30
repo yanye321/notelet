@@ -5,7 +5,24 @@ use web_time::Instant;
 static INTERVAL: Duration = Duration::from_millis(500);
 static PAUSE_DELAY: Duration = Duration::from_millis(300);
 
-pub(super) const CURSOR_WIDTH: Pixels = px(1.);
+/// The caret width in logical pixels, stored as `f32` bits. Notelet patch: it was a constant 1 px.
+static CURSOR_WIDTH_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// The width of the text caret.
+pub(super) fn cursor_width() -> Pixels {
+    px(f32::from_bits(
+        CURSOR_WIDTH_BITS.load(std::sync::atomic::Ordering::Relaxed),
+    ))
+}
+
+/// Set the width of the text caret in logical pixels, from 1 to 8. Every input
+/// reads it when it paints, so the caller only has to ask for a redraw.
+pub fn set_cursor_width(width: f32) {
+    CURSOR_WIDTH_BITS.store(
+        width.clamp(1., 8.).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
 
 /// Application-wide caret visibility policy.
 ///
