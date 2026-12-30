@@ -2123,19 +2123,27 @@ impl Render for Workbench {
             .children(toolbar)
             .child(
                 div()
-                    .relative()
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
                     .bg(surface)
-                    .child(body)
-                    .children(status)
-                    .children(self.render_report(cx))
-                    .children(self.render_line_tool(cx))
-                    .children(self.render_time_tool(cx))
+                    // 查找栏贴在正文顶部，占位而不浮在文本上，匹配不会被它盖住。
                     .children(
                         (!self.page_open() && self.compare.is_none())
                             .then(|| self.render_find_bar(cx))
                             .flatten(),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .child(body)
+                            .children(status)
+                            .children(self.render_report(cx))
+                            .children(self.render_line_tool(cx))
+                            .children(self.render_time_tool(cx)),
                     ),
             )
     }
