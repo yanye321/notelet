@@ -120,6 +120,7 @@
     "copy_line_up": "Copy Line Up",
     "copy_line_down": "Copy Line Down",
     "delete_line": "Delete Line",
+    "join_lines": "Join Lines",
     "select_next_occurrence": "Add Next Occurrence",
     "select_all_occurrences": "Select All Occurrences",
     "select_all_matches": "Select All Find Matches",

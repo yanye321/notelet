@@ -32,6 +32,7 @@ actions!(
         CopyLineUp,
         CopyLineDown,
         DeleteLine,
+        JoinLines,
         InsertLineBelow,
         InsertLineAbove,
         SelectLine,
@@ -844,6 +845,10 @@ impl TextEditor {
         self.run_line_command(editing::delete_lines, window, cx);
     }
 
+    fn on_join_lines(&mut self, _: &JoinLines, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_line_command(editing::join_lines, window, cx);
+    }
+
     fn on_insert_line_below(
         &mut self,
         _: &InsertLineBelow,
@@ -1105,6 +1110,7 @@ impl Render for TextEditor {
             .on_action(cx.listener(Self::on_copy_line_up))
             .on_action(cx.listener(Self::on_copy_line_down))
             .on_action(cx.listener(Self::on_delete_line))
+            .on_action(cx.listener(Self::on_join_lines))
             .on_action(cx.listener(Self::on_insert_line_below))
             .on_action(cx.listener(Self::on_insert_line_above))
             .on_action(cx.listener(Self::on_select_line))

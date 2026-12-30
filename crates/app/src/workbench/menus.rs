@@ -14,7 +14,7 @@ use notelet_core::session::PreviewMode;
 use notelet_core::settings::Theme as ThemeSetting;
 use notelet_core::textops::OpScope;
 use notelet_shell::actions::{
-    Copy, CopyLineDown, CopyLineUp, Cut, DeleteLine, InsertLineAbove, InsertLineBelow,
+    Copy, CopyLineDown, CopyLineUp, Cut, DeleteLine, InsertLineAbove, InsertLineBelow, JoinLines,
     JumpToBracket, MoveLineDown, MoveLineUp, Paste, Redo, Replace, Search, SelectAll,
     SelectAllOccurrences, SelectLine, SelectNextOccurrence, ToggleLineComment, Undo,
 };
@@ -279,6 +279,7 @@ impl Workbench {
                     Entry::action(t("command.copy_line_up"), CopyLineUp),
                     Entry::action(t("command.copy_line_down"), CopyLineDown),
                     Entry::action(t("command.delete_line"), DeleteLine),
+                    Entry::action(t("command.join_lines"), JoinLines),
                     Entry::action(t("command.insert_line_below"), InsertLineBelow),
                     Entry::action(t("command.insert_line_above"), InsertLineAbove),
                     Entry::action(t("command.select_line"), SelectLine),

@@ -1,4 +1,4 @@
-//! 编辑器的行级命令：切换注释、移动行、复制行、删除行、选中相同的词、跳转到行。
+//! 编辑器的行级命令：切换注释、移动行、复制行、删除行、合并行、选中相同的词、跳转到行。
 //!
 //! 都是纯函数：输入一段文本和其中的光标，输出一次替换（或一组新光标）。一次替换只占一步撤销。
 //! 调用方可以只传文档的一部分，只要包含光标所在的所有行，以及上下各一整行（移动、删除行时用到）。
@@ -407,6 +407,77 @@ pub fn delete_lines(text: &str, carets: &[CaretState]) -> Option<LineEdit> {
     Some(compose(text, &edits, carets))
 }
 
+/// 合并行（VS Code 的 `Ctrl+J`）：光标所在行与下一行合并；选区覆盖多行时合并选区内的所有行。
+///
+/// 接缝处去掉下一行的行首空白，补一个空格；当前行为空、已以空白结尾，或下一行是空行时不补。
+/// 光标留在接缝处；有选区时选区保留。已在最后一行且没有可合并的行时返回 `None`。
+pub fn join_lines(text: &str, carets: &[CaretState]) -> Option<LineEdit> {
+    let lines = Lines::new(text);
+    let mut blocks: Vec<(usize, usize)> = Vec::new();
+    for (first, last) in row_blocks(&lines, carets, false) {
+        let last = if first == last {
+            (last + 1).min(lines.count() - 1)
+        } else {
+            last
+        };
+        if last == first {
+            continue;
+        }
+        match blocks.last_mut() {
+            Some(prev) if first <= prev.1 => prev.1 = prev.1.max(last),
+            _ => blocks.push((first, last)),
+        }
+    }
+    if blocks.is_empty() {
+        return None;
+    }
+
+    // 每个接缝的替换，以及每块最后一个接缝在替换后的位置。
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let mut seams: Vec<usize> = Vec::with_capacity(blocks.len());
+    let mut shift = 0isize;
+    for &(first, last) in &blocks {
+        let mut seam = 0;
+        for row in first..last {
+            let end = lines.end(row);
+            let next = lines.line(row + 1);
+            let content = next.trim_start_matches([' ', '\t']);
+            let current = lines.line(row);
+            let separator =
+                if content.is_empty() || current.is_empty() || current.ends_with([' ', '\t']) {
+                    ""
+                } else {
+                    " "
+                };
+            let range = end..lines.start(row + 1) + (next.len() - content.len());
+            seam = (end as isize + shift) as usize;
+            shift += separator.len() as isize - range.len() as isize;
+            edits.push((range, separator.to_string()));
+        }
+        seams.push(seam);
+    }
+
+    let mut result: Vec<CaretState> = Vec::with_capacity(carets.len());
+    for caret in carets {
+        let mapped = (|| {
+            if caret.is_caret() {
+                let block = block_of(&blocks, &lines, caret);
+                if let Some(&seam) = seams.get(block)
+                    && lines.row_of(caret.offset) >= blocks[block].0
+                    && lines.row_of(caret.offset) <= blocks[block].1
+                {
+                    return CaretState::at(seam);
+                }
+            }
+            map_caret(caret, |offset, after| map_offset(&edits, offset, after))
+        })();
+        // 合并成一块的多个光标落在同一个接缝上，只留一个。
+        if !result.contains(&mapped) {
+            result.push(mapped);
+        }
+    }
+    Some(compose(text, &edits, result))
+}
 /// 在光标所在行的下方（`below`）或上方插入一个新行，光标落在新行上，缩进与所在行相同
 /// （VS Code 的 `Ctrl+Enter` 与 `Ctrl+Shift+Enter`）。同一行上的多个光标只插入一行。
 pub fn insert_line(text: &str, carets: &[CaretState], below: bool) -> Option<LineEdit> {
@@ -767,6 +838,28 @@ mod tests {
     const SLASHES: CommentStyle = CommentStyle::Line("//");
     const HTML: CommentStyle = CommentStyle::Block("<!--", "-->");
 
+    #[test]
+    fn join_merges_the_caret_line_with_the_next() {
+        assert_eq!(run("a|bc\n  de\nf", join_lines), "abc| de\nf");
+        assert_eq!(run("a\n|\nb", join_lines), "a\n|b");
+        assert_eq!(run("a| \n  b", join_lines), "a |b");
+    }
+
+    #[test]
+    fn join_does_nothing_on_the_last_line() {
+        assert_eq!(run("a\nb|", join_lines), "a\nb|");
+    }
+
+    #[test]
+    fn join_merges_every_line_of_a_selection() {
+        assert_eq!(run("[a\n b\n c]\nd", join_lines), "[a b c]\nd");
+    }
+
+    #[test]
+    fn join_handles_several_carets() {
+        assert_eq!(run("a|\nb\nc|\nd\ne", join_lines), "a| b\nc| d\ne");
+        assert_eq!(run("a|\nb|\nc", join_lines), "a b| c");
+    }
     #[test]
     fn comment_adds_marker_at_minimum_indent() {
         let comment = |t: &str, c: &[CaretState]| toggle_comment(t, c, SLASHES);

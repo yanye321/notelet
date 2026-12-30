@@ -120,6 +120,7 @@
     "copy_line_up": "向上复制行",
     "copy_line_down": "向下复制行",
     "delete_line": "删除行",
+    "join_lines": "合并下一行",
     "select_next_occurrence": "选中下一个匹配项",
     "select_all_occurrences": "选中所有匹配项",
     "select_all_matches": "选中全部查找结果",

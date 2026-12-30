@@ -10,9 +10,9 @@ use gpui_kit::{Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keys
 use notelet_core::settings::Settings;
 use notelet_shell::EDITOR_KEY_CONTEXT as EDITOR;
 use notelet_shell::actions::{
-    CopyLineDown, CopyLineUp, DeleteLine, InsertLineAbove, InsertLineBelow, JumpToBracket,
-    MoveLineDown, MoveLineUp, Redo, Replace, Search, SelectAllOccurrences, SelectLine,
-    SelectNextOccurrence, ToggleLineComment, Undo,
+    CopyLineDown, CopyLineUp, DeleteLine, InsertLineAbove, InsertLineBelow, JoinLines,
+    JumpToBracket, MoveLineDown, MoveLineUp, Redo, Replace, Search, SelectAllOccurrences,
+    SelectLine, SelectNextOccurrence, ToggleLineComment, Undo,
 };
 use notelet_shell::binding_label;
 
@@ -258,6 +258,13 @@ pub static COMMANDS: &[Command] = &[
         DeleteLine,
         Some(EDITOR),
         Some(&[primary!("shift-k")])
+    ),
+    command!(
+        "join_lines",
+        "command.join_lines",
+        JoinLines,
+        Some(EDITOR),
+        Some(&[primary!("j")])
     ),
     // VS Code 的 Ctrl+Enter / Ctrl+Shift+Enter。
     command!(
