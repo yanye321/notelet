@@ -1,10 +1,12 @@
 //! Mermaid 图表：源码转 SVG。纯函数，不依赖 UI；预览负责显示与缓存。
 //!
-//! 只启用 merman 的精简引擎，支持流程图（`flowchart` / `graph`）与时序图（`sequenceDiagram`），
-//! 其它图种、HTML 标签等精简引擎画不了的写法都会报错，调用方退回显示代码块。
-//! 精简引擎输出的 SVG 颜色是写死的浅色配色，暗色主题用 [`recolor`] 换成跟随主题的颜色。
+//! 启用 merman 的完整引擎，但只带流程图（`flowchart` / `graph`）与时序图（`sequenceDiagram`）两种，
+//! 其它图种与写错的源码报错，调用方退回显示代码块。
+//! 不给配色时用 Mermaid 默认的浅色配色；暗色主题传入 [`Palette`]，由 merman 的主题编译器
+//! 按这几种颜色推出整套配色，排版也跟着主题的字号重新算，所以暗色图与浅色图尺寸可能不同。
 
 use merman::Renderer;
+use merman::theme::{Appearance, ThemeCompiler, ThemeDocument, ThemeSelection};
 use thiserror::Error;
 
 /// 图表源码的长度上限，超过的不渲染。
@@ -13,7 +15,7 @@ const MAX_SOURCE_BYTES: usize = 64 * 1024;
 /// 渲染好的图表，尺寸单位是像素（SVG 自带的用户单位）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct MermaidImage {
-    /// 自包含的 SVG 文本，文字是 `<text>`，用的是浅色配色。
+    /// 自包含的 SVG 文本，文字是 `<text>`，根元素带像素宽高。
     pub svg: String,
     pub width: f32,
     pub height: f32,
@@ -24,85 +26,175 @@ pub struct MermaidImage {
 pub enum MermaidError {
     #[error("图表无法渲染：{0}")]
     Render(String),
+    #[error("图表配色无效：{0}")]
+    Theme(String),
     #[error("图表源码太长")]
     TooLong,
     #[error("图表输出没有尺寸")]
     NoSize,
 }
 
-/// 把 Mermaid 源码渲染成 SVG（浅色配色）。
-pub fn render_mermaid(source: &str) -> Result<MermaidImage, MermaidError> {
+/// 暗色配色的种子颜色（RGB），其余颜色由 merman 推出来。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Palette {
+    /// 画布，即预览背景。
+    pub canvas: [u8; 3],
+    /// 节点填充。
+    pub surface: [u8; 3],
+    /// 文字与连线。
+    pub text: [u8; 3],
+    /// 强调色（边框、激活条等）。
+    pub accent: [u8; 3],
+    pub warning: [u8; 3],
+    pub danger: [u8; 3],
+}
+
+/// 把 Mermaid 源码渲染成 SVG。`palette` 为 `None` 时用浅色默认配色。
+pub fn render_mermaid(
+    source: &str,
+    palette: Option<&Palette>,
+) -> Result<MermaidImage, MermaidError> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(MermaidError::TooLong);
     }
 
-    // 第三方排版代码遇到异常输入时 panic 不能拖垮预览。
-    let rendered = std::panic::catch_unwind(|| Renderer::new().render_compact_svg(source))
-        .map_err(|_| MermaidError::Render("panic".into()))?
+    let mut builder = Renderer::builder();
+    if let Some(palette) = palette {
+        builder = builder.with_native_theme(dark_theme(palette)?);
+    }
+    let renderer = builder
+        .build()
         .map_err(|error| MermaidError::Render(error.to_string()))?;
-    let (width, height) = svg_size(&rendered).ok_or(MermaidError::NoSize)?;
+
+    // 第三方排版代码遇到异常输入时 panic 不能拖垮预览。
+    let rendered = std::panic::catch_unwind(|| {
+        renderer
+            .render_svg(source)
+            .map(|output| output.svg().to_string())
+    })
+    .map_err(|_| MermaidError::Render("panic".into()))?
+    .map_err(|error| MermaidError::Render(error.to_string()))?;
+
+    with_pixel_size(rendered)
+}
+
+/// 用种子颜色编出暗色主题。
+fn dark_theme(palette: &Palette) -> Result<ThemeSelection, MermaidError> {
+    let hex = |rgb: [u8; 3]| format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+    let document = serde_json::json!({
+        "schema_version": 2,
+        "seed": {
+            "canvas": hex(palette.canvas),
+            "surface": hex(palette.surface),
+            "ink": hex(palette.text),
+            "accent": hex(palette.accent),
+            "warn": hex(palette.warning),
+            "danger": hex(palette.danger),
+        },
+        "appearances": { "dark": {} },
+    });
+    let document: ThemeDocument =
+        serde_json::from_value(document).map_err(|error| MermaidError::Theme(error.to_string()))?;
+    let theme = ThemeCompiler::new()
+        .with_auto_fix_contrast(true)
+        .compile(&document, Some(Appearance::Dark))
+        .map_err(|error| MermaidError::Theme(error.to_string()))?;
+
+    Ok(ThemeSelection::compiled(theme))
+}
+
+/// 读出图表尺寸，并保证根元素带像素宽高。
+///
+/// 两种输出写法不同：精简输出的根元素直接带 `width` / `height`；兼容 Mermaid 的输出写的是
+/// `width="100%"`，尺寸只在 `viewBox` 里，这时把宽高补成像素，免得按容器宽度缩放。
+fn with_pixel_size(svg: String) -> Result<MermaidImage, MermaidError> {
+    let start = svg.find("<svg ").ok_or(MermaidError::NoSize)?;
+    let end = start + svg[start..].find('>').ok_or(MermaidError::NoSize)?;
+    let tag = &svg[start..end];
+
+    if let (Some(width), Some(height)) = (attribute(tag, "width"), attribute(tag, "height")) {
+        if width > 0. && height > 0. {
+            return Ok(MermaidImage { svg, width, height });
+        }
+        return Err(MermaidError::NoSize);
+    }
+
+    let (width, height) = view_box_size(tag).ok_or(MermaidError::NoSize)?;
+    if width <= 0. || height <= 0. {
+        return Err(MermaidError::NoSize);
+    }
+    let fixed_tag = format!(
+        "<svg width=\"{width}\" height=\"{height}\"{}",
+        strip_attribute(&strip_attribute(&tag[4..], "width"), "height")
+    );
 
     Ok(MermaidImage {
-        svg: rendered,
+        svg: format!("{}{fixed_tag}{}", &svg[..start], &svg[end..]),
         width,
         height,
     })
 }
 
-/// 暗色配色：精简引擎写死的几种颜色换成这里给的 RGB。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Palette {
-    /// 文字与连线（默认 `#333333`、`#000000`）。
-    pub text: [u8; 3],
-    /// 节点填充（默认 `#ECECFF`）。
-    pub node_fill: [u8; 3],
-    /// 节点边框（默认 `#9370DB`）。
-    pub node_stroke: [u8; 3],
-    /// 连线标签底色（默认 `#E8E8E8`）。
-    pub label_fill: [u8; 3],
-}
-
-/// 换掉 SVG 里写死的颜色。只替换带引号的属性值，不认识的颜色保持原样。
-pub fn recolor(svg: &str, palette: &Palette) -> String {
-    let hex = |rgb: [u8; 3]| format!("\"#{:02X}{:02X}{:02X}\"", rgb[0], rgb[1], rgb[2]);
-
-    svg.replace("\"#333333\"", &hex(palette.text))
-        .replace("\"#000000\"", &hex(palette.text))
-        .replace("\"#ECECFF\"", &hex(palette.node_fill))
-        .replace("\"#9370DB\"", &hex(palette.node_stroke))
-        .replace("\"#E8E8E8\"", &hex(palette.label_fill))
-}
-
-/// 读根元素的 `width` / `height`。
-fn svg_size(svg: &str) -> Option<(f32, f32)> {
-    let start = svg.find("<svg ")?;
-    let tag = &svg[start..start + svg[start..].find('>')?];
-    let width = attribute(tag, "width")?;
-    let height = attribute(tag, "height")?;
-
-    (width > 0. && height > 0.).then_some((width, height))
-}
-
-/// 取 `name="123.4"` 的数值，单位后缀（如 `px`）忽略。` width=` 前要有空白，避免匹配到 `stroke-width`。
+/// 取 `name="123.4"` 的数值，`px` 后缀忽略，百分比等其它写法返回 `None`。
+/// ` width=` 前要有空白，避免匹配到 `stroke-width`。
 fn attribute(tag: &str, name: &str) -> Option<f32> {
+    let value = attribute_value(tag, name)?;
+
+    value.strip_suffix("px").unwrap_or(value).parse().ok()
+}
+
+fn attribute_value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let key = format!(" {name}=\"");
     let rest = &tag[tag.find(&key)? + key.len()..];
-    let value = &rest[..rest.find('"')?];
 
-    value
-        .trim_end_matches(|c: char| c.is_ascii_alphabetic())
-        .parse()
-        .ok()
+    Some(&rest[..rest.find('"')?])
+}
+
+/// `viewBox="x y w h"` 里的宽高。
+fn view_box_size(tag: &str) -> Option<(f32, f32)> {
+    let mut numbers = attribute_value(tag, "viewBox")?
+        .split([' ', ','])
+        .filter(|part| !part.is_empty())
+        .skip(2)
+        .map(|part| part.parse::<f32>().ok());
+
+    Some((numbers.next()??, numbers.next()??))
+}
+
+/// 去掉 ` name="…"` 属性，没有就原样返回。
+fn strip_attribute(tag: &str, name: &str) -> String {
+    let key = format!(" {name}=\"");
+    let Some(start) = tag.find(&key) else {
+        return tag.to_string();
+    };
+    let value_start = start + key.len();
+    let Some(len) = tag[value_start..].find('"') else {
+        return tag.to_string();
+    };
+
+    format!("{}{}", &tag[..start], &tag[value_start + len + 1..])
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MermaidError, Palette, recolor, render_mermaid};
+    use super::{MermaidError, Palette, render_mermaid, with_pixel_size};
+
+    const DARK: Palette = Palette {
+        canvas: [16, 16, 16],
+        surface: [32, 32, 48],
+        text: [224, 224, 224],
+        accent: [48, 112, 240],
+        warning: [208, 160, 0],
+        danger: [224, 64, 64],
+    };
 
     #[test]
     fn flowchart_renders_with_size() {
-        let image = render_mermaid("flowchart LR\n  A[开始] --> B{判断}\n  B -->|是| C[结束]")
-            .expect("render");
+        let image = render_mermaid(
+            "flowchart LR\n  A[开始] --> B{判断}\n  B -->|是| C[结束]",
+            None,
+        )
+        .expect("render");
         assert!(image.svg.starts_with("<svg"));
         assert!(!image.svg.contains("foreignObject"));
         assert!(image.width > 50. && image.height > 20.);
@@ -110,37 +202,77 @@ mod tests {
 
     #[test]
     fn sequence_diagram_renders() {
-        let image = render_mermaid("sequenceDiagram\n  用户->>服务: 请求\n  服务-->>用户: 响应")
-            .expect("render");
+        let image = render_mermaid(
+            "sequenceDiagram\n  用户->>服务: 请求\n  服务-->>用户: 响应",
+            None,
+        )
+        .expect("render");
         assert!(image.svg.contains("请求"));
+    }
+
+    /// 精简引擎画不了的写法：Mermaid 官方示例里的异步箭头、`actor`、`box`、子图与样式等。
+    #[test]
+    fn full_engine_syntax_renders() {
+        let sources = [
+            "sequenceDiagram\n  Alice->>John: Hello John, how are you?\n  John-->>Alice: Great!\n  Alice-)John: See you later!",
+            "sequenceDiagram\n  actor U\n  U->>S: hi\n  A-xB: cross",
+            "sequenceDiagram\n  box Aqua G\n  participant A\n  participant B\n  end\n  A->>B: hi",
+            "sequenceDiagram\n  A->>B: hi\n  create participant C\n  B->>C: new",
+            "flowchart TB\n  subgraph S\n  A --> B\n  end\n  style A fill:#f9f\n  classDef c fill:#bbf\n  class B c",
+            "flowchart LR\n  A@{ shape: cloud, label: x } --> B[\"<b>bold</b>\"]",
+        ];
+        for source in sources {
+            let image = render_mermaid(source, None).unwrap_or_else(|e| panic!("{source}: {e}"));
+            assert!(image.width > 0. && image.height > 0., "{source}");
+            assert!(!image.svg.contains("width=\"100%\""), "{source}");
+        }
+    }
+
+    #[test]
+    fn dark_palette_colors_reach_the_svg() {
+        for source in ["flowchart LR\n  A --> B", "sequenceDiagram\n  A-)B: async"] {
+            let image = render_mermaid(source, Some(&DARK)).expect("render");
+            let svg = image.svg.to_ascii_lowercase();
+            assert!(svg.contains("#e0e0e0"), "{source}");
+            assert!(!svg.contains("#ececff"), "{source}");
+        }
     }
 
     #[test]
     fn unsupported_diagrams_and_garbage_are_errors() {
         assert!(matches!(
-            render_mermaid("pie title x\n  \"a\" : 1"),
+            render_mermaid("pie title x\n  \"a\" : 1", None),
             Err(MermaidError::Render(_))
         ));
-        assert!(render_mermaid("这不是图表").is_err());
+        assert!(render_mermaid("这不是图表", None).is_err());
         assert_eq!(
-            render_mermaid(&"a".repeat(70_000)),
+            render_mermaid(&"a".repeat(70_000), None),
             Err(MermaidError::TooLong)
         );
     }
 
     #[test]
-    fn recolor_replaces_known_colors_only() {
-        let palette = Palette {
-            text: [1, 2, 3],
-            node_fill: [4, 5, 6],
-            node_stroke: [7, 8, 9],
-            label_fill: [10, 11, 12],
-        };
-        let svg = r##"<rect fill="#ECECFF" stroke="#9370DB"/><text fill="#333333"/><path fill="#123456"/>"##;
-        let out = recolor(svg, &palette);
-        assert!(out.contains("fill=\"#040506\""));
-        assert!(out.contains("stroke=\"#070809\""));
-        assert!(out.contains("fill=\"#010203\""));
-        assert!(out.contains("#123456"));
+    fn percentage_width_is_replaced_with_view_box_pixels() {
+        let svg = r#"<svg id="m" width="100%" style="max-width: 450px;" viewBox="-50 -10 450 263"><g/></svg>"#;
+        let image = with_pixel_size(svg.to_string()).expect("size");
+        assert_eq!((image.width, image.height), (450., 263.));
+        assert!(
+            image
+                .svg
+                .starts_with(r#"<svg width="450" height="263" id="m" style="#)
+        );
+        assert!(image.svg.ends_with("<g/></svg>"));
+    }
+
+    #[test]
+    fn pixel_size_attributes_are_kept() {
+        let svg = r#"<svg viewBox="0 0 10 10" stroke-width="2" width="120px" height="80"></svg>"#;
+        let image = with_pixel_size(svg.to_string()).expect("size");
+        assert_eq!((image.width, image.height), (120., 80.));
+        assert_eq!(image.svg, svg);
+        assert_eq!(
+            with_pixel_size("<svg viewBox=\"0 0 0 5\"></svg>".into()),
+            Err(MermaidError::NoSize)
+        );
     }
 }

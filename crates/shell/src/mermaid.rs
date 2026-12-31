@@ -1,8 +1,8 @@
 //! Mermaid 插件：把 ` ```mermaid ` 代码块画成流程图或时序图。
 //!
-//! 排版在 `notelet_core::mermaid`（精简引擎，只支持流程图与时序图）。源码在解析阶段渲染，
+//! 排版在 `notelet_core::mermaid`（只支持流程图与时序图）。源码在解析阶段按浅色配色渲染，
 //! 失败（不支持的图种、语法错误）时不接管，TextView 照常显示成代码块。
-//! 精简引擎输出的是写死的浅色配色，暗色主题在显示时换成跟随主题的颜色。
+//! 暗色主题在第一次显示时按主题色重新渲染一遍（一张图不到 1 ms），结果按源码与配色缓存。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -13,7 +13,7 @@ use gpui_kit::{
     App, Hsla, Image, ImageFormat, ImageSource, IntoElement, ObjectFit, ParentElement as _,
     Styled as _, StyledImage as _, Window, div, img, px,
 };
-use notelet_core::mermaid::{MermaidImage, Palette, recolor, render_mermaid};
+use notelet_core::mermaid::{MermaidImage, Palette, render_mermaid};
 
 const NODE_NAME: &str = "mermaid";
 /// 缓存里最多放这么多张图，满了整体清空。
@@ -50,7 +50,7 @@ impl MarkdownPlugin for MermaidPlugin {
             return None;
         }
 
-        let image = render_mermaid(&code.value).ok()?;
+        let image = render_mermaid(&code.value, None).ok()?;
 
         Some(
             MarkdownNode::new(NODE_NAME, Diagram(image))
@@ -69,11 +69,16 @@ impl MarkdownPlugin for MermaidPlugin {
         let font_px = f32::from(text.font_size.to_pixels(window.rem_size()));
         let factor = font_px / f32::from(cx.theme().font_size).max(1.);
 
-        let palette = cx.theme().mode.is_dark().then(|| {
-            let theme = cx.theme();
-            palette_from(theme.background, theme.foreground, theme.primary)
+        let theme = cx.theme();
+        let palette = theme.mode.is_dark().then(|| Palette {
+            canvas: rgb(theme.background),
+            surface: mix(theme.background, theme.primary, 0.22),
+            text: rgb(theme.foreground),
+            accent: rgb(theme.primary),
+            warning: rgb(theme.warning),
+            danger: rgb(theme.danger),
         });
-        let source = cached_image(node.as_text(), diagram, palette);
+        let shown = cached_image(node.as_text(), diagram, palette);
 
         div()
             .w_full()
@@ -81,9 +86,9 @@ impl MarkdownPlugin for MermaidPlugin {
             .justify_center()
             .py_2()
             .child(
-                img(ImageSource::Image(source))
-                    .w(px(diagram.width * factor))
-                    .h(px(diagram.height * factor))
+                img(ImageSource::Image(shown.image.clone()))
+                    .w(px(shown.width * factor))
+                    .h(px(shown.height * factor))
                     .max_w_full()
                     .object_fit(ObjectFit::Contain),
             )
@@ -91,42 +96,53 @@ impl MarkdownPlugin for MermaidPlugin {
     }
 }
 
-/// 从主题色算出暗色配色：节点填充与连线标签底色是背景向前景靠一点。
-fn palette_from(background: Hsla, foreground: Hsla, accent: Hsla) -> Palette {
-    let rgb = |color: Hsla| {
-        let rgb = color.to_rgb();
-        [rgb.r, rgb.g, rgb.b]
-    };
-    let (bg, fg, accent) = (rgb(background), rgb(foreground), rgb(accent));
-    let mix = |toward: [f32; 3], amount: f32| {
-        let channel =
-            |i: usize| ((bg[i] + (toward[i] - bg[i]) * amount).clamp(0., 1.) * 255.).round() as u8;
-        [channel(0), channel(1), channel(2)]
-    };
-    let solid = |color: [f32; 3]| color.map(|c| (c.clamp(0., 1.) * 255.).round() as u8);
+fn rgb(color: Hsla) -> [u8; 3] {
+    let rgb = color.to_rgb();
+    let channel = |c: f32| (c.clamp(0., 1.) * 255.).round() as u8;
 
-    Palette {
-        text: solid(fg),
-        node_fill: mix(accent, 0.22),
-        node_stroke: solid(accent),
-        label_fill: mix(fg, 0.16),
-    }
+    [channel(rgb.r), channel(rgb.g), channel(rgb.b)]
+}
+
+/// 从 `from` 向 `toward` 靠 `amount`（0 到 1）。
+fn mix(from: Hsla, toward: Hsla, amount: f32) -> [u8; 3] {
+    let (from, toward) = (rgb(from), rgb(toward));
+    let channel = |i: usize| {
+        (f32::from(from[i]) + (f32::from(toward[i]) - f32::from(from[i])) * amount).round() as u8
+    };
+
+    [channel(0), channel(1), channel(2)]
+}
+
+/// 要显示的图片与它的尺寸。暗色图按主题字号重新排版，尺寸可能和解析阶段的浅色图不同。
+struct Shown {
+    image: Arc<Image>,
+    width: f32,
+    height: f32,
 }
 
 /// 图表源码与配色对应的图片。
-type ImageCache = HashMap<(String, Option<Palette>), Arc<Image>>;
+type ImageCache = HashMap<(String, Option<Palette>), Arc<Shown>>;
 
-/// 按图表源码与配色缓存解码后的图片，没有就换色并建出来。
-fn cached_image(source: &str, diagram: &MermaidImage, palette: Option<Palette>) -> Arc<Image> {
+/// 按图表源码与配色缓存解码后的图片。暗色图没有就按配色重新渲染，失败时退回浅色图。
+fn cached_image(source: &str, diagram: &MermaidImage, palette: Option<Palette>) -> Arc<Shown> {
     static CACHE: OnceLock<Mutex<ImageCache>> = OnceLock::new();
 
     let build = || {
-        let svg = match &palette {
-            Some(palette) => recolor(&diagram.svg, palette),
-            None => diagram.svg.clone(),
-        };
+        let themed = palette.and_then(|palette| {
+            render_mermaid(source, Some(&palette))
+                .inspect_err(|error| log::warn!("暗色 Mermaid 图渲染失败：{error}"))
+                .ok()
+        });
+        let image = themed.as_ref().unwrap_or(diagram);
 
-        Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
+        Arc::new(Shown {
+            image: Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                image.svg.clone().into_bytes(),
+            )),
+            width: image.width,
+            height: image.height,
+        })
     };
     let Ok(mut cache) = CACHE.get_or_init(Default::default).lock() else {
         return build();

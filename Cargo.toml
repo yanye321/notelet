@@ -24,7 +24,7 @@ env_logger = { version = "0.11", default-features = false, features = ["auto-col
 base64 = "0.22"
 latex-rust = "3"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "win-system-proxy"] }
-merman = { version = "0.13", default-features = false, features = ["lean-flowchart", "lean-sequence", "layout-shoal", "lean-compact-svg"] }
+merman = { version = "0.13", default-features = false, features = ["diagram-flowchart", "diagram-sequence", "svg", "layout-shoal", "native-compact", "parity-svg"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 getrandom = "0.4"
 futures = "0.3"
@@ -132,3 +132,50 @@ lto = "thin"
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Mermaid（merman 系列）与 LaTeX（latex-rust）只在 Markdown 预览解析时用，不在按键与绘制的热路径上，
+# 降到 s：exe 小约 4.1 MB、zip 小约 1.9 MB，排版耗时与 3 相同（一张图约 0.2 到 1 ms，见 docs/binary-size.md）。
+[profile.release.package.merman]
+opt-level = "s"
+
+[profile.release.package.merman-core]
+opt-level = "s"
+
+[profile.release.package.merman-core-flow]
+opt-level = "s"
+
+[profile.release.package.merman-core-preprocess]
+opt-level = "s"
+
+[profile.release.package.merman-core-sequence]
+opt-level = "s"
+
+[profile.release.package.merman-layout-shoal]
+opt-level = "s"
+
+[profile.release.package.merman-markup]
+opt-level = "s"
+
+[profile.release.package.merman-model]
+opt-level = "s"
+
+[profile.release.package.merman-render]
+opt-level = "s"
+
+[profile.release.package.merman-render-core]
+opt-level = "s"
+
+[profile.release.package.merman-render-flow]
+opt-level = "s"
+
+[profile.release.package.merman-render-sequence]
+opt-level = "s"
+
+[profile.release.package.merman-theme-contract]
+opt-level = "s"
+
+[profile.release.package.merman-unicode-linebreak]
+opt-level = "s"
+
+[profile.release.package.latex-rust]
+opt-level = "s"

@@ -76,6 +76,24 @@ cargo-bloat 只统计代码段，量不出数据，所以语法表的大小是**
 
 要采用时写进根 `Cargo.toml` 的 `[profile.release]` 与 `[profile.release.package."<crate>"]`，名单见上，改完更新本节。
 
+### 已采用：merman 与 latex-rust 降到 `s`（2026-12-31，Windows x64，release，`lto = "thin"`）
+
+Mermaid 换成完整引擎（只带流程图与时序图）时做的。只降 merman 系列（`merman`、`merman-core*`、`merman-render*`、`merman-layout-shoal`、`merman-markup`、`merman-model`、`merman-theme-contract`、`merman-unicode-linebreak`）与 `latex-rust`，名单在根 `Cargo.toml`。zip 用 PowerShell 的 `Compress-Archive` 只压 exe，v0.9.7 的 exe 这样压出 16.96 MB，与 CI 的包相差不到 0.1 MB。
+
+| 配置 | exe 字节 | zip 字节 |
+| --- | --- | --- |
+| v0.9.7 发布包（精简引擎） | 58,711,040 | 16,964,208 |
+| 完整引擎，全部 `opt-level = 3` | 67,844,608 | 20,968,097（超出 20 MB 预算） |
+| 完整引擎，上述依赖 `s` | 63,707,136 | 19,102,876 |
+
+merman 的代码压缩率远低于语法表：exe 多出的 9.1 MB 压缩后还有 4 MB。
+
+排版耗时（`cargo test --release` 计时，同一台机器，3 → `s`）：小流程图 171 → 175 µs，60 个节点的流程图 1.21 → 1.10 ms（暗色 1.15 → 1.15 ms），80 条消息的时序图 0.69 → 0.82 ms；块级公式 341 → 369 µs，行内公式 60 → 66 µs。都在 1 ms 上下，而且只在解析时算一次，所以采用。
+
+Cargo 的按包配置不支持通配符，名单要一个个写；升级 merman 后用 `cargo tree -p merman` 重新对一遍，新增的子 crate 不会报错，只会悄悄留在 3，被删的名字 Cargo 会警告。只降列出的包，它们依赖的第三方库（html5ever、cssparser 等）仍是 3。
+
+剩下的图片解码器、resvg、usvg、tiny-skia 仍是 3：resvg 也画界面图标，图片解码的耗时还没量。离预算只剩约 0.9 MB，下次加依赖前先量 zip。
+
 ## 3. 外挂语法（暂不做）
 
 ### 做法
