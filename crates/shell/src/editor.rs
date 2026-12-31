@@ -665,11 +665,17 @@ impl TextEditor {
         self.len(cx) == 0
     }
 
-    /// 取 `range` 内的文本。
+    /// 取 `range` 内的文本。端点不在字符边界上时向前对齐到边界。
     pub fn text_in(&self, range: Range<usize>, cx: &App) -> String {
         let rope = self.state.read(cx).text();
-        let end = range.end.min(rope.len());
-        let start = range.start.min(end);
+        let mut end = range.end.min(rope.len());
+        while !rope.is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut start = range.start.min(end);
+        while !rope.is_char_boundary(start) {
+            start -= 1;
+        }
         rope.slice(start..end).to_string()
     }
 
@@ -1340,6 +1346,22 @@ mod tests {
         assert_eq!((cursor.line, cursor.column), (2, 5));
         assert_eq!(cursor.selected_chars, 2);
     }
+
+    /// 按固定字节数取开头（标签摘要取前 4096 字节）时，端点可能落在多字节字符中间。
+    #[gpui_kit::test]
+    fn text_in_clips_ranges_to_char_boundaries(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            TextEditor::new(&EditorOptions::default(), "a中文🎉", window, cx)
+        });
+
+        let text_in = |range| editor.read_with(cx, |editor, cx| editor.text_in(range, cx));
+        assert_eq!(text_in(0..2), "a");
+        assert_eq!(text_in(2..5), "中");
+        assert_eq!(text_in(4..9), "文");
+        assert_eq!(text_in(0..4096), "a中文🎉");
+    }
+
     #[gpui_kit::test]
     fn tab_key_inserts_a_tab_unless_spaces_are_chosen(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
