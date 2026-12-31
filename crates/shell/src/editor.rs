@@ -152,6 +152,10 @@ pub struct EditorOptions {
     pub language: String,
     pub soft_wrap: bool,
     pub show_whitespace: bool,
+    /// 在以换行结尾的行末画一个 `↵`。
+    pub show_line_breaks: bool,
+    /// 左侧的行号栏。
+    pub line_numbers: bool,
     pub tab_size: u8,
     /// 按 Tab 键插入空格；否则插入制表符 `\t`。
     pub tab_inserts_spaces: bool,
@@ -169,6 +173,8 @@ impl Default for EditorOptions {
             language: "plain".to_string(),
             soft_wrap: false,
             show_whitespace: false,
+            show_line_breaks: false,
+            line_numbers: true,
             auto_close: true,
             smart_home: true,
             selection_highlight: true,
@@ -203,11 +209,12 @@ impl TextEditor {
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language)
-                .line_number(true)
+                .line_number(options.line_numbers)
                 // 查找替换由应用自己做（支持扩展转义与正则），Ctrl+F / Ctrl+H 冒泡给应用。
                 .searchable(false)
                 .soft_wrap(options.soft_wrap)
                 .show_whitespaces(options.show_whitespace)
+                .show_line_breaks(options.show_line_breaks)
                 .auto_close(options.auto_close)
                 .tab_size(TabSize {
                     tab_size: usize::from(options.tab_size.max(1)),
@@ -460,6 +467,23 @@ impl TextEditor {
     pub fn set_show_whitespace(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.state
             .update(cx, |state, cx| state.set_show_whitespaces(show, window, cx));
+    }
+
+    /// 打开或关闭换行符显示。
+    pub fn set_show_line_breaks(
+        &mut self,
+        show: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.state
+            .update(cx, |state, cx| state.set_show_line_breaks(show, window, cx));
+    }
+
+    /// 显示或隐藏行号栏。
+    pub fn set_line_numbers(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |state, cx| state.set_line_number(show, window, cx));
     }
 
     /// 右键松开前（捕获阶段）调用：让这一次右键弹出 gpui-kit 画的菜单，而不是系统原生菜单。

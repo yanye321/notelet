@@ -103,6 +103,7 @@ actions!(
         ToggleStatusBar,
         ToggleSoftWrap,
         ToggleWhitespace,
+        ToggleLineBreaks,
         CycleTheme,
         OpenDataDir,
         About,
@@ -497,6 +498,8 @@ impl Workbench {
             language: if large { "plain" } else { language }.to_string(),
             soft_wrap: self.settings.soft_wrap && !large,
             show_whitespace: self.settings.show_whitespace,
+            show_line_breaks: self.settings.show_line_breaks,
+            line_numbers: self.settings.show_line_numbers,
             tab_size: self.settings.tab_size,
             tab_inserts_spaces: self.settings.tab_inserts_spaces,
             auto_close: self.settings.auto_close,
@@ -1815,6 +1818,20 @@ impl Workbench {
                 });
             }
         }
+        if settings.show_line_breaks != before.show_line_breaks {
+            let show = settings.show_line_breaks;
+            for editor in self.editors.values() {
+                editor.update(cx, |editor, cx| {
+                    editor.set_show_line_breaks(show, window, cx)
+                });
+            }
+        }
+        if settings.show_line_numbers != before.show_line_numbers {
+            let show = settings.show_line_numbers;
+            for editor in self.editors.values() {
+                editor.update(cx, |editor, cx| editor.set_line_numbers(show, window, cx));
+            }
+        }
         if settings.auto_close != before.auto_close {
             let enabled = settings.auto_close;
             for editor in self.editors.values() {
@@ -1924,6 +1941,10 @@ impl Workbench {
         self.change_settings(window, cx, |s| s.show_whitespace = !s.show_whitespace);
     }
 
+    fn toggle_line_breaks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_settings(window, cx, |s| s.show_line_breaks = !s.show_line_breaks);
+    }
+
     fn set_theme(&mut self, theme: ThemeSetting, window: &mut Window, cx: &mut Context<Self>) {
         self.change_settings(window, cx, |s| s.theme = theme);
     }
@@ -1948,6 +1969,15 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.toggle_whitespace(window, cx);
+    }
+
+    fn on_toggle_line_breaks(
+        &mut self,
+        _: &ToggleLineBreaks,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_line_breaks(window, cx);
     }
 
     fn on_toggle_menu_bar(&mut self, _: &ToggleMenuBar, _: &mut Window, cx: &mut Context<Self>) {
@@ -2102,6 +2132,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::on_toggle_status_bar))
             .on_action(cx.listener(Self::on_toggle_soft_wrap))
             .on_action(cx.listener(Self::on_toggle_whitespace))
+            .on_action(cx.listener(Self::on_toggle_line_breaks))
             .on_action(cx.listener(Self::on_set_theme))
             .on_action(cx.listener(Self::on_cycle_theme))
             .on_action(cx.listener(Self::on_open_data_dir))

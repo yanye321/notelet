@@ -2097,9 +2097,10 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
         (state.is_multi_line() && state.soft_wrap).then(|| text_width - RIGHT_MARGIN)
     }
 
-    /// Layout shaped lines for whitespace indicators (space and tab).
+    /// Layout shaped lines for whitespace indicators (space, tab and line break).
     ///
-    /// Returns `WhitespaceIndicators` with shaped lines for space and tab characters.
+    /// Returns `WhitespaceIndicators` with shaped lines for space and tab characters,
+    /// and for the line break mark when line breaks are shown.
     fn layout_whitespace_indicators(
         state: &InputBaseState<M>,
         text_size: Pixels,
@@ -2107,7 +2108,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
         window: &mut Window,
         _cx: &App,
     ) -> Option<WhitespaceIndicators> {
-        if !state.show_whitespaces {
+        if !state.show_whitespaces && !state.show_line_breaks {
             return None;
         }
 
@@ -2149,7 +2150,29 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
             None,
         );
 
-        Some(WhitespaceIndicators { space, tab })
+        let line_break = state.show_line_breaks.then(|| {
+            let text = SharedString::new_static("↵");
+            window.text_system().shape_line(
+                text.clone(),
+                text_size,
+                &[TextRun {
+                    len: text.len(),
+                    font: style.font(),
+                    color: invisible_color,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                }],
+                None,
+            )
+        });
+
+        Some(WhitespaceIndicators {
+            space,
+            tab,
+            spaces: state.show_whitespaces,
+            line_break,
+        })
     }
 
     /// Compute inline completion ghost lines for rendering.
@@ -3422,7 +3445,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
             {
                 // +1 for the `\n`
                 run_offset += line.len() + 1;
-                lines.push(line);
+                lines.push(line.with_line_break(buffer_line + 1 < display_text.lines_len()));
                 continue;
             }
             let line_text: String = display_text.slice_line(buffer_line).into();
@@ -3560,7 +3583,8 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
                 .inline_lines(wrapped_lines)
                 .wrap_indent(wrap_indent)
                 .with_background(line_has_background)
-                .with_whitespaces(whitespace_indicators.clone());
+                .with_whitespaces(whitespace_indicators.clone())
+                .with_line_break(buffer_line + 1 < display_text.lines_len());
             lines.push(line_layout);
 
             // +1 for the `\n`

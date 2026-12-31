@@ -29,7 +29,7 @@ index 009d0fa..501218e 100644
  /// Application-wide caret visibility policy.
  ///
 diff --git a/src/input/base/element.rs b/src/input/base/element.rs
-index 8015a50..99a5b82 100644
+index 8015a50..3512c94 100644
 --- a/src/input/base/element.rs
 +++ b/src/input/base/element.rs
 @@ -24,7 +24,7 @@ use crate::{
@@ -77,7 +77,79 @@ index 8015a50..99a5b82 100644
              }
          }
  
-@@ -8224,7 +8224,7 @@ mod tests {
+@@ -2097,9 +2097,10 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+         (state.is_multi_line() && state.soft_wrap).then(|| text_width - RIGHT_MARGIN)
+     }
+ 
+-    /// Layout shaped lines for whitespace indicators (space and tab).
++    /// Layout shaped lines for whitespace indicators (space, tab and line break).
+     ///
+-    /// Returns `WhitespaceIndicators` with shaped lines for space and tab characters.
++    /// Returns `WhitespaceIndicators` with shaped lines for space and tab characters,
++    /// and for the line break mark when line breaks are shown.
+     fn layout_whitespace_indicators(
+         state: &InputBaseState<M>,
+         text_size: Pixels,
+@@ -2107,7 +2108,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+         window: &mut Window,
+         _cx: &App,
+     ) -> Option<WhitespaceIndicators> {
+-        if !state.show_whitespaces {
++        if !state.show_whitespaces && !state.show_line_breaks {
+             return None;
+         }
+ 
+@@ -2149,7 +2150,29 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+             None,
+         );
+ 
+-        Some(WhitespaceIndicators { space, tab })
++        let line_break = state.show_line_breaks.then(|| {
++            let text = SharedString::new_static("↵");
++            window.text_system().shape_line(
++                text.clone(),
++                text_size,
++                &[TextRun {
++                    len: text.len(),
++                    font: style.font(),
++                    color: invisible_color,
++                    background_color: None,
++                    underline: None,
++                    strikethrough: None,
++                }],
++                None,
++            )
++        });
++
++        Some(WhitespaceIndicators {
++            space,
++            tab,
++            spaces: state.show_whitespaces,
++            line_break,
++        })
+     }
+ 
+     /// Compute inline completion ghost lines for rendering.
+@@ -3422,7 +3445,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+             {
+                 // +1 for the `\n`
+                 run_offset += line.len() + 1;
+-                lines.push(line);
++                lines.push(line.with_line_break(buffer_line + 1 < display_text.lines_len()));
+                 continue;
+             }
+             let line_text: String = display_text.slice_line(buffer_line).into();
+@@ -3560,7 +3583,8 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+                 .inline_lines(wrapped_lines)
+                 .wrap_indent(wrap_indent)
+                 .with_background(line_has_background)
+-                .with_whitespaces(whitespace_indicators.clone());
++                .with_whitespaces(whitespace_indicators.clone())
++                .with_line_break(buffer_line + 1 < display_text.lines_len());
+             lines.push(line_layout);
+ 
+             // +1 for the `\n`
+@@ -8224,7 +8248,7 @@ mod tests {
                      let minimum = if alignment == TextAlign::Left {
                          -overflow
                      } else {
@@ -86,8 +158,23 @@ index 8015a50..99a5b82 100644
                      };
                      editor.update(cx, |state, _| {
                          state.text_align = alignment;
+diff --git a/src/input/base/layout.rs b/src/input/base/layout.rs
+index 6c7a245..9c596e5 100644
+--- a/src/input/base/layout.rs
++++ b/src/input/base/layout.rs
+@@ -10,6 +10,10 @@ use super::{WrappingIndent, display_map::LineLayout};
+ pub(crate) struct WhitespaceIndicators {
+     pub(crate) space: ShapedLine,
+     pub(crate) tab: ShapedLine,
++    /// Whether spaces and tabs are marked; `false` when only line breaks are.
++    pub(crate) spaces: bool,
++    /// The mark painted after a line that ends with `\n`, when line breaks are shown.
++    pub(crate) line_break: Option<ShapedLine>,
+ }
+ 
+ /// A column of the editor's gutter, ordered from the text outward with
 diff --git a/src/input/base/state.rs b/src/input/base/state.rs
-index b2f4a58..e08cd8a 100644
+index b2f4a58..5572465 100644
 --- a/src/input/base/state.rs
 +++ b/src/input/base/state.rs
 @@ -41,7 +41,7 @@ use super::{
@@ -163,7 +250,42 @@ index b2f4a58..e08cd8a 100644
  /// The document and selections a paste was asked to replace, taken when the
  /// `Paste` action ran so a clipboard read that resolves later can tell
  /// whether it still applies. See [`InputBaseState::paste_target`].
-@@ -2928,12 +2949,13 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -547,6 +568,7 @@ pub struct InputBaseState<M: InputModeKind> {
+     pub(super) autocorrect: Option<bool>,
+     pub(super) autocapitalize: Option<Autocapitalize>,
+     pub(super) show_whitespaces: bool,
++    pub(super) show_line_breaks: bool,
+     /// This flag tells the renderer to prefer the end of the current visual line.
+     pub(crate) cursor_line_end_affinity: bool,
+     pub(super) pattern: Option<regex::Regex>,
+@@ -1115,6 +1137,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+             autocorrect: None,
+             autocapitalize: None,
+             show_whitespaces: false,
++            show_line_breaks: false,
+             loading: false,
+             pattern: None,
+             validate: None,
+@@ -1716,6 +1739,18 @@ impl<M: InputModeKind> InputBaseState<M> {
+         cx.notify();
+     }
+ 
++    /// Set whether to mark the end of each line that ends with a line break.
++    pub fn show_line_breaks(mut self, show: bool) -> Self {
++        self.show_line_breaks = show;
++        self
++    }
++
++    /// Update whether to mark the end of each line that ends with a line break.
++    pub fn set_show_line_breaks(&mut self, show: bool, _: &mut Window, cx: &mut Context<Self>) {
++        self.show_line_breaks = show;
++        cx.notify();
++    }
++
+     /// Empty rows reserved below the last line of content ("scroll
+     /// beyond last line"), code-editor mode only. Mirrors VSCode's
+     /// `editor.scrollBeyondLastLine` / Zed's `scroll_beyond_last_line`.
+@@ -2928,12 +2963,13 @@ impl<M: InputModeKind> InputBaseState<M> {
      }
  
      /// Build a columnar (block) selection spanning the rows between the two
@@ -182,7 +304,7 @@ index b2f4a58..e08cd8a 100644
      pub(super) fn build_columnar_selection(
          &mut self,
          start: ColumnarPoint,
-@@ -2946,45 +2968,94 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -2946,45 +2982,94 @@ impl<M: InputModeKind> InputBaseState<M> {
  
          self.undo_manager.break_transaction_coalescing();
  
@@ -217,10 +339,7 @@ index b2f4a58..e08cd8a 100644
 -                .display_row_column_to_offset(row, start_col);
 -            let sel_end = self.display_map.display_row_column_to_offset(row, end_col);
 +            let (right_ix, _) = index_for_visual_column(&text, right, tab_size);
-             let id = self.selections.generate_id();
--            let sel_start = self.text.clip_offset(sel_start, Bias::Left);
--            let sel_end = self.text.clip_offset(sel_end, Bias::Left);
--            new_selections.push(CursorSelection::new(id, sel_start, sel_end));
++            let id = self.selections.generate_id();
 +            let mut selection = CursorSelection::new(
 +                id,
 +                self.text.clip_offset(range.start + left_ix, Bias::Left),
@@ -236,7 +355,10 @@ index b2f4a58..e08cd8a 100644
 +            let text = self.text.slice(range.clone()).to_string();
 +            let (ix, _) = index_for_visual_column(&text, start_col, tab_size);
 +            let offset = self.text.clip_offset(range.start + ix, Bias::Left);
-+            let id = self.selections.generate_id();
+             let id = self.selections.generate_id();
+-            let sel_start = self.text.clip_offset(sel_start, Bias::Left);
+-            let sel_end = self.text.clip_offset(sel_end, Bias::Left);
+-            new_selections.push(CursorSelection::new(id, sel_start, sel_end));
 +            new_selections.push(CursorSelection::new(id, offset, offset));
 +        }
 +        if new_selections.is_empty() {
@@ -304,7 +426,7 @@ index b2f4a58..e08cd8a 100644
      pub(super) fn on_mouse_down(
          &mut self,
          event: &MouseDownEvent,
-@@ -3039,8 +3110,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -3039,8 +3124,7 @@ impl<M: InputModeKind> InputBaseState<M> {
          }
  
          self.selecting = true;
@@ -314,7 +436,7 @@ index b2f4a58..e08cd8a 100644
  
          if M::on_click(self, event, offset, window, cx) {
              return;
-@@ -3082,7 +3152,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -3082,7 +3166,7 @@ impl<M: InputModeKind> InputBaseState<M> {
              {
                  // Alt+Shift starts a block; Linux also accepts Ghostty's Ctrl+Alt.
                  // Mark selecting so the drag handler extends the block.
@@ -323,7 +445,7 @@ index b2f4a58..e08cd8a 100644
                  self.selecting = true;
                  self.move_to_with_affinity(offset, None, line_end_affinity, cx);
                  return;
-@@ -3090,7 +3160,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -3090,7 +3174,7 @@ impl<M: InputModeKind> InputBaseState<M> {
                  self.add_cursor_at(offset, cx);
                  // Keep click-to-add behavior, but use this press as the block
                  // anchor if the user continues dragging with the left button.
@@ -332,7 +454,7 @@ index b2f4a58..e08cd8a 100644
                  return;
              }
          }
-@@ -3569,7 +3639,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -3569,7 +3653,7 @@ impl<M: InputModeKind> InputBaseState<M> {
          let safety_margin = match last_layout.text_align {
              TextAlign::Left => RIGHT_MARGIN,
              TextAlign::Right => px(0.),
@@ -341,7 +463,7 @@ index b2f4a58..e08cd8a 100644
          };
          if let Some(vi) = last_layout
              .visible_buffer_lines
-@@ -4505,21 +4575,25 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -4505,21 +4589,25 @@ impl<M: InputModeKind> InputBaseState<M> {
      }
  
      /// Resolve a mouse position to a text offset, the caret affinity to use for it, and
@@ -371,7 +493,7 @@ index b2f4a58..e08cd8a 100644
          };
  
          let line_height = last_layout.line_height;
-@@ -4573,25 +4647,28 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -4573,25 +4661,28 @@ impl<M: InputModeKind> InputBaseState<M> {
              if self.is_single_line() {
                  let local_index = line_layout.closest_index_for_x(pos.x, last_layout);
                  // A single line never wraps, so there is no boundary to disambiguate.
@@ -411,7 +533,7 @@ index b2f4a58..e08cd8a 100644
              }
  
              y_offset += height + ghost_height + spacer_below;
-@@ -4608,14 +4685,16 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -4608,14 +4699,16 @@ impl<M: InputModeKind> InputBaseState<M> {
              .map(|((line_layout, pos), line_start)| {
                  let last_row_top = (line_layout.size(line_height).height - line_height).max(px(0.));
                  let pos = point(pos.x, last_row_top);
@@ -434,7 +556,7 @@ index b2f4a58..e08cd8a 100644
      }
  
      /// Map a display byte index back to a text offset, undoing the mask expansion when the input
-@@ -4957,11 +5036,9 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -4957,11 +5050,9 @@ impl<M: InputModeKind> InputBaseState<M> {
          }
  
          self.auto_scroll.last_drag_position = Some(event.position);
@@ -448,7 +570,7 @@ index b2f4a58..e08cd8a 100644
          } else {
              self.select_to_with_affinity(offset, line_end_affinity, cx);
          }
-@@ -4973,11 +5050,9 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -4973,11 +5064,9 @@ impl<M: InputModeKind> InputBaseState<M> {
              self.auto_scroll.set(scroll_delta, cx, |delta, state, cx| {
                  state.scroll_by_y_f64(f64::from(f32::from(delta)), cx);
                  if let Some(pos) = state.auto_scroll.last_drag_position {
@@ -462,7 +584,7 @@ index b2f4a58..e08cd8a 100644
                      } else {
                          state.select_to_with_affinity(offset, line_end_affinity, cx);
                      }
-@@ -15449,6 +15524,156 @@ mod tests {
+@@ -15449,6 +15538,156 @@ mod tests {
          });
      }
  
@@ -710,7 +832,7 @@ index 1153d6c..232357a 100644
      }
  
 diff --git a/src/input/editor/display_map/text_wrapper.rs b/src/input/editor/display_map/text_wrapper.rs
-index a968e7a..548655a 100644
+index a968e7a..6733197 100644
 --- a/src/input/editor/display_map/text_wrapper.rs
 +++ b/src/input/editor/display_map/text_wrapper.rs
 @@ -24,7 +24,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
@@ -1169,7 +1291,44 @@ index a968e7a..548655a 100644
  /// A display point within the soft-wrapped text.
  ///
  /// This represents a position in the text after soft-wrapping,
-@@ -2007,37 +2314,57 @@ impl LineLayout {
+@@ -1745,6 +2052,8 @@ pub(crate) struct LineLayout {
+     pub(crate) whitespace_indicators: Option<WhitespaceIndicators>,
+     /// Whitespace indicators: (line_index, x_position, the tab's width, or `None` for a space)
+     pub(crate) whitespace_chars: Vec<(usize, Pixels, Option<Pixels>)>,
++    /// Whether a `\n` follows this line, so the line break mark is painted after it.
++    line_break: bool,
+     /// Whether any run of this line carries a background color, so [`Self::paint_background`]
+     /// can skip the glyph walk for the common case of a line without highlights.
+     has_background: bool,
+@@ -1760,10 +2069,17 @@ impl LineLayout {
+             wrap_indent: px(0.),
+             whitespace_chars: Vec::new(),
+             whitespace_indicators: None,
++            line_break: false,
+             has_background: false,
+         }
+     }
+ 
++    /// Record whether a `\n` follows this line.
++    pub(crate) fn with_line_break(mut self, line_break: bool) -> Self {
++        self.line_break = line_break;
++        self
++    }
++
+     /// Record whether any run of this line carries a background color.
+     pub(crate) fn with_background(mut self, has_background: bool) -> Self {
+         self.has_background = has_background;
+@@ -1853,6 +2169,9 @@ impl LineLayout {
+         let Some(indicators) = self.whitespace_indicators.as_ref() else {
+             return self;
+         };
++        if !indicators.spaces {
++            return self;
++        }
+ 
+         let space_indicator_offset = indicators.space.width.half();
+ 
+@@ -2007,37 +2326,57 @@ impl LineLayout {
          Some((offset + ix, line_end_affinity))
      }
  
@@ -1247,7 +1406,26 @@ index a968e7a..548655a 100644
      pub(crate) fn index_for_position(
          &self,
          pos: Point<Pixels>,
-@@ -2566,6 +2893,119 @@ mod tests {
+@@ -2144,6 +2483,18 @@ impl LineLayout {
+                     }
+                 }
+             }
++
++            // The mark goes after the end of the last visual row.
++            if self.line_break
++                && let Some(mark) = indicators.line_break.as_ref()
++                && let Some(last) = self.wrapped_lines.len().checked_sub(1)
++            {
++                let origin = point(
++                    pos.x + self.row_x(last, content_width) + self.wrapped_lines[last].width,
++                    pos.y + last as f32 * line_height,
++                );
++                _ = mark.paint(origin, line_height, TextAlign::Left, None, window, cx);
++            }
+         }
+     }
+ }
+@@ -2566,6 +2917,119 @@ mod tests {
          assert_eq!(&*wrapper.font_spans, &[bold(4..5)]);
      }
  

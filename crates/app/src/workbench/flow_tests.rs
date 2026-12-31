@@ -198,7 +198,9 @@ fn view_toggles_are_saved_to_settings(cx: &mut TestAppContext) {
         view.update(cx, |view, cx| {
             view.on_toggle_toolbar(&super::ToggleToolbar, window, cx);
             view.toggle_soft_wrap(window, cx);
+            view.toggle_line_breaks(window, cx);
             view.cycle_theme(window, cx);
+            view.change_settings(window, cx, |s| s.show_line_numbers = false);
         });
     });
 
@@ -206,6 +208,8 @@ fn view_toggles_are_saved_to_settings(cx: &mut TestAppContext) {
     // 两项默认都开着，切换一次后关闭。
     assert!(!settings.show_toolbar);
     assert!(!settings.soft_wrap);
+    assert!(settings.show_line_breaks);
+    assert!(!settings.show_line_numbers);
     assert_eq!(settings.theme, notelet_core::settings::Theme::Light);
 }
 

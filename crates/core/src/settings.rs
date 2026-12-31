@@ -249,6 +249,10 @@ pub struct Settings {
     pub cursor_width: u8,
     pub soft_wrap: bool,
     pub show_whitespace: bool,
+    /// 在以换行结尾的行末显示 `↵`。
+    pub show_line_breaks: bool,
+    /// 编辑器左侧的行号，默认显示。
+    pub show_line_numbers: bool,
     /// 输入开括号或引号时自动补上闭合的那一个。
     pub auto_close: bool,
     /// 按 Home 先到行首的第一个非空白字符，再按一次到行首。
@@ -328,6 +332,8 @@ impl Default for Settings {
             cursor_width: 2,
             soft_wrap: true,
             show_whitespace: false,
+            show_line_breaks: false,
+            show_line_numbers: true,
             auto_close: true,
             smart_home: true,
             selection_highlight: true,
@@ -397,6 +403,8 @@ mod tests {
         assert!(settings.show_toolbar, "工具栏默认显示");
         assert!(settings.soft_wrap, "默认软换行");
         assert!(settings.show_status_bar);
+        assert!(settings.show_line_numbers, "默认显示行号");
+        assert!(!settings.show_line_breaks);
     }
 
     #[test]

@@ -568,6 +568,7 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) autocorrect: Option<bool>,
     pub(super) autocapitalize: Option<Autocapitalize>,
     pub(super) show_whitespaces: bool,
+    pub(super) show_line_breaks: bool,
     /// This flag tells the renderer to prefer the end of the current visual line.
     pub(crate) cursor_line_end_affinity: bool,
     pub(super) pattern: Option<regex::Regex>,
@@ -1136,6 +1137,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             autocorrect: None,
             autocapitalize: None,
             show_whitespaces: false,
+            show_line_breaks: false,
             loading: false,
             pattern: None,
             validate: None,
@@ -1734,6 +1736,18 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Update whether to show whitespace characters.
     pub fn set_show_whitespaces(&mut self, show: bool, _: &mut Window, cx: &mut Context<Self>) {
         self.show_whitespaces = show;
+        cx.notify();
+    }
+
+    /// Set whether to mark the end of each line that ends with a line break.
+    pub fn show_line_breaks(mut self, show: bool) -> Self {
+        self.show_line_breaks = show;
+        self
+    }
+
+    /// Update whether to mark the end of each line that ends with a line break.
+    pub fn set_show_line_breaks(&mut self, show: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.show_line_breaks = show;
         cx.notify();
     }
 

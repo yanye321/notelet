@@ -23,8 +23,9 @@ use super::{
     About, ChangeLanguage, CloseOtherTabs, CloseTab, CommandPalette, CompareTabs, CompareWithDisk,
     CyclePreview, CycleTheme, FindInAllTabs, GoToLine, NewTab, OpenDataDir, OpenFavorites,
     OpenFile, OpenHistory, OpenSettings, ReloadFromDisk, RenameTab, ReopenClosedTab, RunTextOp,
-    SaveFile, SaveFileAs, SetLanguage, SwitchTab, ToggleMenuBar, ToggleMini, ToggleSoftWrap,
-    ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset,
+    SaveFile, SaveFileAs, SetLanguage, SwitchTab, ToggleLineBreaks, ToggleMenuBar, ToggleMini,
+    ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace, Workbench, ZoomIn, ZoomOut,
+    ZoomReset,
 };
 
 /// 面板条目对应的动作。
@@ -105,6 +106,7 @@ impl Workbench {
                     action("command.zoom_reset", ZoomReset),
                     action("command.toggle_soft_wrap", ToggleSoftWrap),
                     action("command.toggle_whitespace", ToggleWhitespace),
+                    action("command.toggle_line_breaks", ToggleLineBreaks),
                     action("command.cycle_theme", CycleTheme),
                     action("command.toggle_toolbar", ToggleToolbar),
                     action("command.toggle_status_bar", ToggleStatusBar),

@@ -93,6 +93,7 @@
     "toggle_status_bar": "Status Info",
     "toggle_soft_wrap": "Word Wrap",
     "toggle_whitespace": "Show Whitespace",
+    "toggle_line_breaks": "Show Line Breaks",
     "cycle_theme": "Switch Theme",
     "open_data_dir": "Open Data Folder",
     "about": "About Notelet",
@@ -546,7 +547,8 @@
   },
   "about": {
     "version": "Version {version}",
-    "releases": "Download new versions:",
+    "repository": "GitHub",
+    "releases": "Releases",
     "data_dir": "Data folder: {path}",
     "description": "A lightweight multi-tab notepad: start typing the moment it opens, in a clean, modern window. Drafts save themselves, so closing never loses text."
   },
@@ -653,6 +655,7 @@
     "time_format_pattern": "Format string",
     "time_format_pattern_hint": "strftime syntax: %Y year, %m month, %d day, %H hour, %M minute, %S second, %:z offset, e.g. %Y-%m-%d %H:%M",
     "wheel_zoom_hint": "Hold Ctrl (⌘ on macOS) and scroll to zoom the editor font, for this session only",
+    "show_line_numbers": "Show line numbers",
     "auto_close": "Auto-close brackets and quotes",
     "auto_close_hint": "Typing ( [ { \" adds the closing one; single quotes only in code languages. Not before text, or inside strings and comments",
     "smart_home": "Smart Home",

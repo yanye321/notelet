@@ -154,17 +154,17 @@ pub(super) struct AboutText {
     tagline: SharedString,
     description: SharedString,
     version: SharedString,
-    /// 发布页那一行的说明，如「下载新版本」。
+    /// 源代码仓库链接的文字。
+    repository: SharedString,
+    /// 发布页链接的文字。
     releases: SharedString,
 }
 
 impl AboutText {
-    /// 名称（`with_name` 为假时省略，对话框标题里已经有了）、简介、说明、版本、源代码与发布页链接。
+    /// 名称（`with_name` 为假时省略，对话框标题里已经有了）、简介、说明、版本，最后一行并排放源代码与发布页链接。
     pub(super) fn render(&self, with_name: bool, cx: &App) -> gpui_kit::Div {
         let muted = cx.theme().muted_foreground;
-        let repository = REPOSITORY_URL.trim_start_matches("https://");
         let releases_url = format!("{REPOSITORY_URL}/releases");
-        let releases = releases_url.trim_start_matches("https://").to_string();
 
         v_flex()
             .gap_1()
@@ -189,21 +189,19 @@ impl AboutText {
                     .child(self.version.clone()),
             )
             .child(
-                div().text_sm().child(
-                    Link::new("about-repository")
-                        .href(REPOSITORY_URL)
-                        .child(repository.to_string()),
-                ),
-            )
-            .child(
                 h_flex()
-                    .gap_1()
-                    .text_sm()
-                    .child(div().text_color(muted).child(self.releases.clone()))
+                    .pt_1()
+                    .gap_4()
+                    .text_xs()
+                    .child(
+                        Link::new("about-repository")
+                            .href(REPOSITORY_URL)
+                            .child(self.repository.clone()),
+                    )
                     .child(
                         Link::new("about-releases")
-                            .href(releases_url.clone())
-                            .child(releases),
+                            .href(releases_url)
+                            .child(self.releases.clone()),
                     ),
             )
     }
@@ -221,6 +219,7 @@ impl Workbench {
             tagline: self.t("app.tagline").into(),
             description: self.t("about.description").into(),
             version: version.into(),
+            repository: self.t("about.repository").into(),
             releases: self.t("about.releases").into(),
         }
     }
@@ -906,6 +905,22 @@ impl Workbench {
                             this.change_settings(window, cx, |s| s.show_whitespace = value);
                         },
                     ))
+                    .item(switch(
+                        "command.toggle_line_breaks",
+                        s.show_line_breaks,
+                        defaults.show_line_breaks,
+                        |this, value, window, cx| {
+                            this.change_settings(window, cx, |s| s.show_line_breaks = value);
+                        },
+                    ))
+                    .item(switch(
+                        "settings.show_line_numbers",
+                        s.show_line_numbers,
+                        defaults.show_line_numbers,
+                        |this, value, window, cx| {
+                            this.change_settings(window, cx, |s| s.show_line_numbers = value);
+                        },
+                    ))
                     .item(
                         switch(
                             "settings.auto_close",
@@ -1134,12 +1149,11 @@ impl Workbench {
             .icon(Icon::new(gpui_kit::assets::IconName::Info))
             .resettable(false)
             .group(
-                SettingGroup::new()
-                    .item(SettingItem::render(move |_, _, cx| {
-                        about_text.render(true, cx)
-                    }))
-                    .item(self.update_check_item(entity.clone())),
-            );
+                SettingGroup::new().item(SettingItem::render(move |_, _, cx| {
+                    about_text.render(true, cx)
+                })),
+            )
+            .group(SettingGroup::new().item(self.update_check_item(entity.clone())));
 
         let tools = self.tools_page(entity.clone(), cx);
 

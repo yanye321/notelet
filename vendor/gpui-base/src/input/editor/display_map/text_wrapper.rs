@@ -2052,6 +2052,8 @@ pub(crate) struct LineLayout {
     pub(crate) whitespace_indicators: Option<WhitespaceIndicators>,
     /// Whitespace indicators: (line_index, x_position, the tab's width, or `None` for a space)
     pub(crate) whitespace_chars: Vec<(usize, Pixels, Option<Pixels>)>,
+    /// Whether a `\n` follows this line, so the line break mark is painted after it.
+    line_break: bool,
     /// Whether any run of this line carries a background color, so [`Self::paint_background`]
     /// can skip the glyph walk for the common case of a line without highlights.
     has_background: bool,
@@ -2067,8 +2069,15 @@ impl LineLayout {
             wrap_indent: px(0.),
             whitespace_chars: Vec::new(),
             whitespace_indicators: None,
+            line_break: false,
             has_background: false,
         }
+    }
+
+    /// Record whether a `\n` follows this line.
+    pub(crate) fn with_line_break(mut self, line_break: bool) -> Self {
+        self.line_break = line_break;
+        self
     }
 
     /// Record whether any run of this line carries a background color.
@@ -2160,6 +2169,9 @@ impl LineLayout {
         let Some(indicators) = self.whitespace_indicators.as_ref() else {
             return self;
         };
+        if !indicators.spaces {
+            return self;
+        }
 
         let space_indicator_offset = indicators.space.width.half();
 
@@ -2470,6 +2482,18 @@ impl LineLayout {
                         );
                     }
                 }
+            }
+
+            // The mark goes after the end of the last visual row.
+            if self.line_break
+                && let Some(mark) = indicators.line_break.as_ref()
+                && let Some(last) = self.wrapped_lines.len().checked_sub(1)
+            {
+                let origin = point(
+                    pos.x + self.row_x(last, content_width) + self.wrapped_lines[last].width,
+                    pos.y + last as f32 * line_height,
+                );
+                _ = mark.paint(origin, line_height, TextAlign::Left, None, window, cx);
             }
         }
     }

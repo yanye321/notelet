@@ -93,6 +93,7 @@
     "toggle_status_bar": "状态信息",
     "toggle_soft_wrap": "自动换行",
     "toggle_whitespace": "显示空白符",
+    "toggle_line_breaks": "显示换行符",
     "cycle_theme": "切换主题",
     "open_data_dir": "打开数据目录",
     "about": "关于 Notelet",
@@ -546,7 +547,8 @@
   },
   "about": {
     "version": "版本 {version}",
-    "releases": "下载新版本：",
+    "repository": "GitHub",
+    "releases": "发布页",
     "data_dir": "数据目录：{path}",
     "description": "轻量的多标签记事本，打开就能写，界面现代、干净。草稿自动保存，关掉也不丢。"
   },
@@ -653,6 +655,7 @@
     "time_format_pattern": "格式串",
     "time_format_pattern_hint": "strftime 写法：%Y 年、%m 月、%d 日、%H 时、%M 分、%S 秒、%:z 时区，如 %Y-%m-%d %H:%M",
     "wheel_zoom_hint": "按住 Ctrl（macOS 上是 ⌘）滚动滚轮缩放编辑区字体，只在本次运行有效",
+    "show_line_numbers": "显示行号",
     "auto_close": "自动配对括号与引号",
     "auto_close_hint": "输入 ( [ { \" 时补上闭合的那个，单引号只在代码类语言里配对；光标后是文字时、在字符串与注释里不配对",
     "smart_home": "智能 Home",

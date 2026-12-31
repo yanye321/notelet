@@ -10,6 +10,10 @@ use super::{WrappingIndent, display_map::LineLayout};
 pub(crate) struct WhitespaceIndicators {
     pub(crate) space: ShapedLine,
     pub(crate) tab: ShapedLine,
+    /// Whether spaces and tabs are marked; `false` when only line breaks are.
+    pub(crate) spaces: bool,
+    /// The mark painted after a line that ends with `\n`, when line breaks are shown.
+    pub(crate) line_break: Option<ShapedLine>,
 }
 
 /// A column of the editor's gutter, ordered from the text outward with

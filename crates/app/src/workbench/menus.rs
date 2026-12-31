@@ -24,8 +24,8 @@ use super::{
     FindInAllTabs, GoToLine, HideApp, HideOtherApps, MinimizeWindow, NewTab, OpenDataDir,
     OpenFavorite, OpenFavorites, OpenFile, OpenHistory, OpenSettings, Quit, ReloadFromDisk,
     ReopenClosed, RunTextOp, SaveFile, SaveFileAs, SetPreview, SetTheme, ShowAllApps, SwitchTab,
-    ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar, ToggleWhitespace,
-    Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
+    ToggleLineBreaks, ToggleMenuBar, ToggleMini, ToggleSoftWrap, ToggleStatusBar, ToggleToolbar,
+    ToggleWhitespace, Workbench, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
 };
 
 /// 菜单里的一项。
@@ -341,6 +341,11 @@ impl Workbench {
                 t("command.toggle_whitespace"),
                 self.settings.show_whitespace,
                 ToggleWhitespace,
+            ),
+            Entry::check(
+                t("command.toggle_line_breaks"),
+                self.settings.show_line_breaks,
+                ToggleLineBreaks,
             ),
             Entry::Separator,
             Entry::action(t("command.zoom_in"), ZoomIn),

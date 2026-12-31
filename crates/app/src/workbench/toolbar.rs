@@ -13,8 +13,8 @@ use notelet_shell::actions::{Redo, Replace, Search, Undo};
 
 use super::{
     CompareTabs, CyclePreview, FindInAllTabs, GoToLine, NewTab, OpenFavorites, OpenFile,
-    OpenHistory, OpenSettings, RunTextOp, SaveFile, SaveFileAs, ToggleMini, ToggleSoftWrap,
-    ToggleWhitespace, ZoomIn, ZoomOut,
+    OpenHistory, OpenSettings, RunTextOp, SaveFile, SaveFileAs, ToggleLineBreaks, ToggleMini,
+    ToggleSoftWrap, ToggleWhitespace, ZoomIn, ZoomOut,
 };
 
 /// 算子按钮的 id 前缀。
@@ -97,6 +97,13 @@ static COMMAND_TOOLS: &[CommandTool] = &[
         "command.toggle_whitespace",
         ToggleWhitespace,
         |s| s.show_whitespace
+    ),
+    tool!(
+        "toggle_line_breaks",
+        CornerDownLeft,
+        "command.toggle_line_breaks",
+        ToggleLineBreaks,
+        |s| s.show_line_breaks
     ),
     tool!(
         "cycle_preview",
