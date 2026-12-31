@@ -7,6 +7,8 @@
 //!   session.json        会话元数据：标签顺序、活动标签、光标、滚动、窗口、最近关闭
 //!   settings.json       用户设置
 //!   drafts/<id>.txt     每个标签的正文，原文存储
+//!   crash.log           panic 记录，超过 1 MB 时改名成 crash.old.log 再写
+//!   crash.pending       panic 时留下的标记，下次启动发现后提示一次并删除
 //! ```
 //!
 //! 每个文件都原子写入，但文件之间没有事务：崩溃后可能出现会话引用的草稿缺失，或者
@@ -14,7 +16,7 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
@@ -50,6 +52,9 @@ pub struct LoadedSession {
     /// `session.json` 无法解析时，原文件被改名保存到这里，会话从草稿重建。
     pub broken_backup: Option<PathBuf>,
 }
+
+/// `crash.log` 超过这个大小时先改名成 `crash.old.log` 再写，两份合计约 2 MB。
+const CRASH_LOG_LIMIT: u64 = 1 << 20;
 
 /// 一个数据目录。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +98,43 @@ impl DataDir {
     /// 网络图片的缓存目录，里面的文件可以随时删除。
     pub fn image_cache_dir(&self) -> PathBuf {
         self.root.join("cache").join("images")
+    }
+
+    pub fn crash_log_path(&self) -> PathBuf {
+        self.root.join("crash.log")
+    }
+
+    fn crash_marker_path(&self) -> PathBuf {
+        self.root.join("crash.pending")
+    }
+
+    /// 记一次 panic：把 `entry` 追加到 `crash.log`，并留下标记，下次启动由
+    /// [`DataDir::take_crash_marker`] 发现。在 panic 钩子里调用，只做几次文件操作。
+    pub fn record_crash(&self, entry: &str) -> io::Result<()> {
+        let log = self.crash_log_path();
+        if fs::metadata(&log).is_ok_and(|meta| meta.len() > CRASH_LOG_LIMIT) {
+            fs::rename(&log, self.root.join("crash.old.log"))?;
+        }
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)?
+            .write_all(entry.as_bytes())?;
+
+        File::create(self.crash_marker_path())?;
+        Ok(())
+    }
+
+    /// 上次运行是否 panic 过。有标记就删掉，同一次崩溃只报告一次。
+    pub fn take_crash_marker(&self) -> bool {
+        match fs::remove_file(self.crash_marker_path()) {
+            Ok(()) => true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => {
+                log::warn!("removing crash marker: {error}");
+                true
+            }
+        }
     }
 
     pub fn drafts_dir(&self) -> PathBuf {
@@ -277,6 +319,40 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let data = DataDir::new(dir.path().join("Notelet"));
         (dir, data)
+    }
+
+    #[test]
+    fn a_recorded_crash_is_reported_once() {
+        let (_guard, data) = temp_dir();
+        std::fs::create_dir_all(data.root()).expect("root");
+        assert!(!data.take_crash_marker());
+
+        data.record_crash("first\n").expect("record");
+        data.record_crash("second\n").expect("record");
+        assert_eq!(
+            std::fs::read_to_string(data.crash_log_path()).expect("log"),
+            "first\nsecond\n"
+        );
+        assert!(data.take_crash_marker());
+        assert!(!data.take_crash_marker());
+    }
+
+    #[test]
+    fn a_full_crash_log_moves_aside() {
+        let (_guard, data) = temp_dir();
+        std::fs::create_dir_all(data.root()).expect("root");
+        let full = "x".repeat(super::CRASH_LOG_LIMIT as usize + 1);
+        std::fs::write(data.crash_log_path(), &full).expect("full log");
+
+        data.record_crash("new\n").expect("record");
+        assert_eq!(
+            std::fs::read_to_string(data.crash_log_path()).expect("log"),
+            "new\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(data.root().join("crash.old.log")).expect("old log"),
+            full
+        );
     }
 
     #[test]

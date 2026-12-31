@@ -234,6 +234,7 @@
     "saved": "已保存：{path}",
     "recovered": "已从草稿恢复 {count} 个标签",
     "session_broken": "会话文件损坏，已备份到 {path}，标签已从草稿恢复",
+    "crashed": "上次意外退出，原因记录在 {path}",
     "settings_reloaded": "设置已重新加载",
     "shortcut_needs_modifier": "快捷键要带 Ctrl、Alt 等修饰键，功能键（F1–F12）除外",
     "shortcut_invalid": "这些快捷键设置无效，已改用默认值：{commands}",

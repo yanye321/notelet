@@ -234,6 +234,7 @@
     "saved": "Saved: {path}",
     "recovered": "Recovered {count} tabs from drafts",
     "session_broken": "The session file was damaged and backed up to {path}; tabs were recovered from drafts",
+    "crashed": "Notelet quit unexpectedly last time; details are in {path}",
     "settings_reloaded": "Settings reloaded",
     "shortcut_needs_modifier": "A shortcut needs a modifier such as Ctrl or Alt, except function keys (F1–F12)",
     "shortcut_invalid": "These shortcut settings are invalid and use the defaults: {commands}",

@@ -59,19 +59,14 @@ fn data_root() -> PathBuf {
 }
 
 /// release 版没有控制台，`panic = "abort"` 下 panic 后进程直接结束。把 panic 信息追加到数据目录的
-/// `crash.log`，排查问题时有据可查。只写本机，不上传。
-fn install_crash_log(path: PathBuf) {
+/// `crash.log` 并留下标记，下次启动时提示一次，排查问题时有据可查。只写本机，不上传。
+fn install_crash_log(data: DataDir) {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default_hook(info);
         let entry = format!("{} {info}\n", Utc::now().to_rfc3339());
-        let written = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .and_then(|mut file| std::io::Write::write_all(&mut file, entry.as_bytes()));
-        if let Err(error) = written {
-            eprintln!("writing {}: {error}", path.display());
+        if let Err(error) = data.record_crash(&entry) {
+            eprintln!("writing {}: {error}", data.crash_log_path().display());
         }
     }));
 }
@@ -199,7 +194,7 @@ fn main() {
     let bench = Bench::from_env();
 
     let data = DataDir::new(data_root());
-    install_crash_log(data.root().join("crash.log"));
+    install_crash_log(data.clone());
     let settings = data.load_settings().unwrap_or_else(|error| {
         log::warn!("loading settings: {error}");
         Settings::default()
@@ -244,7 +239,18 @@ fn main() {
         log::warn!("listening for other instances: {error}");
     }
 
+    // 拿锁之后再取标记：交给已有实例的进程不该把标记吃掉。
+    let crashed = data.take_crash_marker();
     let (session, persist, status) = load_session(&data, &settings, locale);
+    let status = status.or_else(|| {
+        crashed.then(|| {
+            i18n::t_args(
+                locale,
+                "status.crashed",
+                &[("path", data.crash_log_path().display().to_string())],
+            )
+        })
+    });
 
     let application = gpui_kit::application().with_assets(AppAssets);
     // macOS：点程序坞图标时恢复窗口。应用被隐藏（关闭窗口时「保留在程序坞」）时系统会自己取消隐藏，
